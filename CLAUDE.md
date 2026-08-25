@@ -1,0 +1,40 @@
+# pyrometer — public-role code repo
+
+Shared-core package `pyrometer` for steady-state effective temperatures of activated ions.
+This is the **public-role half of a two-repo arrangement** (lab record, task 39): it carries
+`src/pyrometer/`, the project files, and the public self-check — nothing else. The project's
+narrative and data live in the private sibling **`bushgroup/pyrometer-lab`** (tasks, notes,
+explorations, `data-project/`, `data-experiment/`, and the working CLAUDE.md with the full
+scientific state, standing caveats and never-do list).
+
+**Sessions are based here.** A gitignored `CLAUDE.local.md` imports the lab repo's CLAUDE.md;
+if you are reading this file *without* that import, you have a public clone — the package and
+`tools/check_public.py` are fully usable, the lab material is not yours to see.
+
+## Rules that live with the code
+
+- **Run anything with `uv run <path/to/script.py>`** — no flags, no venv activation. Never
+  rely on the `python` on PATH.
+- **`uv run tools/check_public.py`** after touching `src/pyrometer/` — data-free, seeded, and
+  it exercises the external-dependent layers when `external/` is present. The lab-side
+  regression (`check_core.py`, run from the lab repo root) is the stronger gate; run both
+  when you have the lab checkout.
+- **`external/` is read-only reference material** (two other labs' published code, fetched by
+  `uv run tools/bootstrap.py` at pinned commits). Never vendor, edit or reformat it.
+  `pyrometer.external` is the only module that knows its layout.
+- **Lab-side paths resolve through `pyrometer._lab_dir`**: `$PYROMETER_LAB`, then this root,
+  then the sibling `../pyrometer-lab`. Code in `src/` must keep referring to lab material in
+  opaque form ("lab record, task NN"), never by a path that only resolves lab-side.
+- **Public commit messages are self-contained statements of the change.** Task IDs may appear
+  as opaque references ("lab record, task 39") at most. Trailer is `Assisted-by: <model
+  name>`, no email — never `Co-Authored-By:`. `.githooks/commit-msg` rewrites,
+  `.githooks/pre-commit` rejects staged files over 5 MiB; both need
+  `git config core.hooksPath .githooks` once per clone.
+- **`.gitattributes` pins `* text=auto eol=lf`.**
+- **No license while private**; licensing and the go-public date are open decisions recorded
+  in the lab repo (task 39).
+
+## Maintaining this file
+
+This file stays lean: rules for working *in this repo*, nothing about the science. Findings,
+caveats and conventions belong in the lab repo's CLAUDE.md and notes. Keep it under 60 lines.

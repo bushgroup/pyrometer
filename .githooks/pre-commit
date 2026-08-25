@@ -1,0 +1,52 @@
+#!/bin/bash
+# pre-commit -- refuse to let a bulk data file into history.
+#
+# Why: this repo's history explicitly must not be rewritten (CLAUDE.md, task
+# 22: "History begins at the 2026-08-20 initial commit ... do not squash or
+# rewrite"). That makes an accidentally-committed 145 MB trajectory the one
+# mistake here with no clean undo. The data-project/ sweep (task 23) puts
+# multi-hundred-MB files one `git add -A` away from that, so the rule gets a
+# hook rather than a line in prose -- same reasoning as commit-msg.
+#
+# Rejects rather than rewrites, because unlike a trailer there is no correct
+# automatic fix: either the path belongs under an ignored directory or the
+# limit is genuinely wrong for it.
+#
+# bash rather than sh (unlike commit-msg): the NUL-delimited read that keeps
+# non-ASCII paths intact is a bash builtin extension, not POSIX.
+#
+# Requires `git config core.hooksPath .githooks`, per-clone and not tracked.
+# Override for one commit with `git commit --no-verify`.
+
+LIMIT_KB=5120                   # 5 MiB. Every tracked file today is far under.
+
+if git rev-parse --verify HEAD >/dev/null 2>&1; then
+    against=HEAD
+else
+    against=$(git hash-object -t tree /dev/null)
+fi
+
+# Added/copied/modified/renamed paths only -- deletions have no blob to size.
+big=$(git diff --cached --name-only --diff-filter=ACMR -z "$against" |
+      while IFS= read -r -d '' path; do
+          kb=$(( ($(git cat-file -s ":$path" 2>/dev/null || echo 0) + 1023) / 1024 ))
+          [ "$kb" -gt "$LIMIT_KB" ] && printf '  %6d KiB  %s\n' "$kb" "$path"
+      done)
+
+[ -z "$big" ] && exit 0
+
+cat >&2 <<EOF
+pre-commit: staged file(s) over ${LIMIT_KB} KiB:
+
+$big
+
+This repo keeps bulk data out of git and restores it by hand (tools/bootstrap.py).
+If the path is generated simulation data it belongs in a directory .gitignore
+already excludes -- for the task 23 sweep that is data-project/<set>/trajectories/
+for exports and data-project/<set>/pa/ for potential arrays, with a tracked
+MANIFEST.sha256 recording what a fresh clone has to copy in.
+
+Unstage it (git restore --staged <path>), or --no-verify if the size is genuinely
+warranted.
+EOF
+exit 1

@@ -1,0 +1,526 @@
+"""Estimator primitives shared across strategies.
+
+Contents: the IonSPA pseudo-atom mass fit, the Wannier / two-temperature
+closed form, the exogenous-drive recoil correction *bundled with its pairing
+convention* (see Convention -- the one place where this layout actively
+prevents a physics error), the temperature-free shape metrics, and the
+least-squares Boltzmann baseline that defines "the current method".
+"""
+
+import numpy as np
+from scipy.special import erf
+from scipy.optimize import leastsq
+
+from . import KB, DA, MASTER_SEED, MG, MG_DA, T_GAS
+from . import external
+
+# Exact reference values of the shape metrics for any Maxwell-Boltzmann
+# relative-speed distribution, at any temperature and reduced mass.
+K_MB = 5.0 / 3.0     # <s^4>/<s^2>^2
+R_MB = 1.0           # (3/4) <s^3>/(<s><s^2>)
+
+
+# ---------------------------------------------------------------------------
+# Pseudo-atom mass, N2 and He unified-PA coefficients.
+# Mirrors ionspa/cell.py pseudoatom_mass() active branch for gas == 'n2' / 'he'.
+# ---------------------------------------------------------------------------
+
+def _coeff2_safe_cap(a, b, c, margin=0.85):
+    """Largest T at which `coeff2 = a T^2 + b T + c` stays safely positive.
+
+    The N2 fit's `coeff2` is a downward parabola (a < 0) that crosses zero
+    near 1721 K; above that the pseudo-atom mass formula divides by a
+    near-zero or negative coeff2 and `exp(-veli/coeff2)` overflows (task 17
+    found this driving the mass=200 Da / T_target=960 K sweep corner: a light
+    ion's per-collision energy kick can push one ensemble member's internal
+    temperature past the fit's validity range even when the mean stays far
+    below it). The He fit's `coeff2` is ~constant (`a` ~ -3e-17), so its cap
+    is astronomically large and this is a no-op for it. `np.inf` if `coeff2`
+    never turns negative for T > 0.
+    """
+    if abs(a) < 1e-30:
+        return np.inf
+    disc = b * b - 4.0 * a * c
+    if disc < 0.0:
+        return np.inf
+    roots = [r for r in ((-b + np.sqrt(disc)) / (2.0 * a),
+                        (-b - np.sqrt(disc)) / (2.0 * a)) if r > 0.0]
+    return margin * min(roots) if roots else np.inf
+
+
+def _pseudoatom_mass(T, veli, mg_da, a, b, c, d, e, f, T_cap=np.inf):
+    T = np.minimum(T, T_cap)
+    coeff2 = a * T**2 + b * T + c
+    ma_T = d * T**2 + e * T + f
+    coeff1 = np.e * (ma_T - mg_da) / coeff2
+    ma = coeff1 * veli * np.exp(-veli / coeff2) + mg_da
+    # Physical floor: the pseudo-atom is never lighter than the bare gas
+    # particle it represents. Both fits' `ma_T - mg_da` term can cross zero
+    # and turn negative before T_cap does (task 17: He at T > ~1500 K, high
+    # veli -- a light, hard-driven ion's per-collision transient can reach
+    # there even though its steady state sits far below), which would
+    # otherwise hand `simulate()` a negative mass and a NaN velocity draw.
+    return np.maximum(ma, mg_da)
+
+
+_N2_PA_COEFFS = (-0.0019, 2.7834, 836.36, -2e-05, 0.0311, 59.267)
+_N2_PA_TCAP = _coeff2_safe_cap(*_N2_PA_COEFFS[:3])
+
+
+def pseudoatom_mass_n2(T, veli, mg_da=MG_DA):
+    """Pseudo-atom mass in Daltons. T in K, veli = lab ion speed in m/s."""
+    return _pseudoatom_mass(T, veli, mg_da, *_N2_PA_COEFFS, T_cap=_N2_PA_TCAP)
+
+
+# He unified-PA fit coefficients, taken from external/GetIonSPA rather than
+# re-derived (lab record, task 17). Untested by any task before 17: no He
+# trajectory exists in data-sample, so this branch is validated only against
+# its own zero-field and drift-limit controls (lab record, task 17), not
+# against a published T_eff the way pseudoatom_mass_n2 is (lab record, task 09).
+HE_DA = 4.002602   # He atomic mass, Da
+
+
+_HE_PA_COEFFS = (-3e-17, 4e-14, 2599.9, -4e-06, -0.0055, 19.479)
+_HE_PA_TCAP = _coeff2_safe_cap(*_HE_PA_COEFFS[:3])
+
+
+def pseudoatom_mass_he(T, veli, mg_da=HE_DA):
+    """He pseudo-atom mass in Daltons. Same functional form as the N2 fit,
+    coefficients from external/GetIonSPA/release/ionspa/cell.py
+    pseudoatom_mass() gas == 'he' branch."""
+    return _pseudoatom_mass(T, veli, mg_da, *_HE_PA_COEFFS, T_cap=_HE_PA_TCAP)
+
+
+# Gas registry: mass (Da), pseudo-atom mass fit, keyed the way ionspa's
+# cell.py keys self.gas. Used by the coverage sweep (task 17) to drive
+# pyrometer.mc.simulate with a bath gas other than the project's default N2.
+GASES = {
+    "n2": {"mg_da": MG_DA, "pseudoatom_mass": pseudoatom_mass_n2},
+    "he": {"mg_da": HE_DA, "pseudoatom_mass": pseudoatom_mass_he},
+}
+
+
+# ---------------------------------------------------------------------------
+# Kinetic theory
+# ---------------------------------------------------------------------------
+
+def mean_rel_speed(v, T=T_GAS, mg=MG):
+    """<|v - v_g|> over a Maxwell-Boltzmann gas, for an ion of lab speed v.
+
+    alpha * [ (x + 1/2x) erf(x) + exp(-x^2)/sqrt(pi) ],  x = v/alpha,
+    alpha = sqrt(2 kB T/m_g).  This is the hard-sphere collision rate divided
+    by (n sigma) -- the weight SIMION's HS1 model puts on each ion velocity
+    when it decides whether a collision happens.
+    """
+    alpha = np.sqrt(2.0 * KB * T / mg)
+    x = np.maximum(np.asarray(v, dtype=float) / alpha, 1e-9)
+    return alpha * ((x + 0.5 / x) * erf(x) + np.exp(-x * x) / np.sqrt(np.pi))
+
+
+# Two distinct quantities share the name "Wannier" in this project, and
+# conflating them is easy: for an rf- or wave-confined ion the net drift is
+# ~zero while <v^2> is large, so they differ by >75 K on the data-sample files
+# (drift form -> 298.0 K; generalized form -> 373.8/421.2/395.7 K). Keep the
+# names explicit.
+
+def wannier_T_drift(v_drift, T_gas=T_GAS, mg=MG):
+    """The literature closed form: T_gas + m_g v_d^2/(3 k_B).
+
+    Allen eq 3 == Prell eq 52, with v_d the *net drift* speed. This is the
+    quantity archived as `T_wannier` in task 03's results.json, and it sits at
+    T_gas for confined (non-drifting) ions -- which is exactly why task 06
+    concluded the substantive content is mapping oscillatory micromotion onto
+    v_drift rather than the closed form itself.
+    """
+    return T_gas + mg * v_drift ** 2 / (3.0 * KB)
+
+
+def wannier_T_from_v2(v2_mean, T_gas=T_GAS, mg=MG):
+    """Generalized form: T_gas + m_g <v_ion^2>/(3 k_B).
+
+    Replaces v_d^2 by the full mean square lab velocity, so it counts coherent
+    micromotion as well as net drift. This is the analytic steady-state mean of
+    the exogenous-drive internal-energy model (task 06: the mean-field limit of
+    task 03, not an independent estimator) and equals the `T_pred_raw` archived
+    by task 03 -- i.e. it is a *raw* value still carrying the recoil bias.
+    Feed it through recoil_correct() before comparing with a temperature.
+    """
+    return T_gas + mg * v2_mean / (3.0 * KB)
+
+
+def drift_speed(v_ion):
+    """|<v_ion>| -- the net drift speed of an event pool, in m/s."""
+    return float(np.linalg.norm(np.mean(np.asarray(v_ion), axis=0)))
+
+
+def mean_square_speed(v_ion):
+    """<|v_ion|^2> of an event pool, in m^2/s^2."""
+    v = np.asarray(v_ion)
+    return float(np.mean(np.einsum("ij,ij->i", v, v)))
+
+
+# ---------------------------------------------------------------------------
+# Pairing convention + recoil correction: a locked bundle.
+#
+# Task 03 found that driving a per-collision energy-transfer model with an
+# *exogenous* ion velocity stream removes the recoil back-reaction, inflating
+# the steady state by a factor (1 + m_g/m_i); the fix is the multiplicative
+# correction below. Task 04 then found that this correction is convention-
+# locked: correcting the *gas partner* draw to the physically right flux-
+# weighted conditional while keeping exogenous ion velocities raises <s^2> by
+# 4/3 at equilibrium and breaks the zero-field control outright (298 K truth
+# -> 408.6 K). Rate and partner conventions are therefore not independently
+# adjustable, and the two must travel together.
+#
+# Full derivation and numbers: the lab note exogenous-velocity-recoil-bias.
+# ---------------------------------------------------------------------------
+
+class Convention:
+    """A gas-partner pairing convention bundled with its recoil correction.
+
+    `internal_energy_ok` records whether this bundle may be used to drive an
+    internal-energy estimator at all; `correct()` refuses if it may not, so
+    the incompatibility cannot be reintroduced by picking pieces separately.
+    """
+
+    def __init__(self, name, pairing, recoil, internal_energy_ok, note=""):
+        self.name = name
+        self.pairing = pairing              # "plain_mb" | "flux"
+        self.recoil = recoil               # "mass_ratio" | None
+        self.internal_energy_ok = internal_energy_ok
+        self.note = note
+
+    def correct(self, T_raw, m_da):
+        """Apply this convention's recoil correction to a raw steady state."""
+        if not self.internal_energy_ok:
+            raise ValueError(
+                "convention {!r} must not drive an internal-energy estimator: "
+                "{} See the lab note exogenous-velocity-recoil-bias.".format(
+                    self.name, self.note))
+        if self.recoil is None:
+            return T_raw
+        return recoil_correct(T_raw, m_da)
+
+    def __repr__(self):
+        return "<Convention {}>".format(self.name)
+
+
+def recoil_correct(T_raw, m_da, mg_da=MG_DA):
+    """T_corr = T_raw / (1 + m_g/m_i) -- exact for the plain-MB pairing.
+
+    Multiplicative and ion/gas-mass-only, so it commutes with everything else:
+    apply it as the last step of any temperature report built on exogenous
+    collision driving. Returns exactly T_gas at zero field and exactly the
+    Wannier form in the drift limit.
+
+    `mg_da` defaults to the project's N2 bath gas; pass the bath gas's own
+    mass (e.g. `physics.HE_DA`) for a non-N2 condition (task 17).
+    """
+    return T_raw / (1.0 + mg_da / m_da)
+
+
+# The convention task 03 inherited from IonSPA and validated. IonSPA decides
+# *whether* a collision happens from the flux-weighted mean relative speed
+# (spa_heat.py steptime), but draws the partner from a plain isotropic
+# Maxwell-Boltzmann (cell.py _veldist) -- rate and partner already differ
+# there, and this bundle reproduces that choice.
+IONSPA_PLAIN_MB = Convention(
+    "ionspa-plain-mb", pairing="plain_mb", recoil="mass_ratio",
+    internal_energy_ok=True,
+    note="IonSPA's own convention; validated against the zero-field control "
+         "(298 K truth -> 298.9 K).")
+
+# The physically correct collision-event pairing, valid for *distribution*
+# work (task 04's f_coll) but not as an internal-energy driver while the ion
+# velocity stream stays exogenous.
+FLUX_PAIRED = Convention(
+    "flux-paired", pairing="flux", recoil=None, internal_energy_ok=False,
+    note="Flux-weighted pairing raises <s^2> by 4/3 at equilibrium; with an "
+         "exogenous (non-recoiling) ion stream nothing pays that energy back, "
+         "so the zero-field control fails (298 K -> 408.6 K). A flux-paired "
+         "internal-energy estimator needs a self-consistent recoiling ion, "
+         "not a recalibrated multiplier.")
+
+CONVENTIONS = {c.name: c for c in (IONSPA_PLAIN_MB, FLUX_PAIRED)}
+
+
+# ---------------------------------------------------------------------------
+# Which temperature this project reports (task 13).
+#
+# The recorded SIMION pool is collision-rate weighted **on the ion side only**:
+# an event row is written when a collision happens, so fast ion velocities are
+# over-represented, while the gas partner is drawn plain-Maxwell-Boltzmann and
+# is not the real partner at all. The resulting `f_pipe` is therefore a hybrid
+# that corresponds to no physical ensemble, and every statistic taken on it
+# carries a driving-dependent bias -- +26 K on `T_pipe_E` and +21 K on the
+# Monte Carlo `T_u` at CLOCK-level driving, larger than any shape effect this
+# project measures.
+#
+# Task 13's decision: that bias is a **bias**, not a reporting convention. It
+# is removed by `ambient_pool()` / `ambient_weights()`, whose analytic size is
+# `pipe_bias_dT()`. Full rationale, sizes and the ripple list:
+# the lab note weighting-convention.
+# ---------------------------------------------------------------------------
+
+REPORTED = {
+    "primary": "T_u_amb",
+    "primary_note": "steady-state internal temperature from the ambient-driven "
+                    "exogenous MC: pyrometer.mc.simulate on physics.ambient_pool(), "
+                    "then recoil_correct -- the project's thesis quantity.",
+    "comparability": "T_amb_E",
+    "comparability_note": "mu <s^2>_amb/(3 k_B): the ambient relative-KE "
+                          "temperature Allen eq 3 / Wannier / two-temperature "
+                          "theory mean. Always print alongside the primary.",
+    "continuity": "T_lsq",
+    "continuity_note": "the current least-squares method, i.e. the published "
+                       "CLOCK/Allen convention. Print in a continuity column "
+                       "with its measured pipe bias, never as the answer.",
+    "shape_diagnostic": "dT_coll",
+    "shape_diagnostic_note": "T_coll_E - T_amb_E: the ambient-vs-collision-"
+                             "ensemble difference, which is pure shape and is "
+                             "exactly zero on any Maxwellian (task 04).",
+    "never": "T_pipe_E",
+    "never_note": "as-recorded second moment. Not an estimator of any ensemble "
+                  "temperature; it is T_amb_E + pipe_bias_dT().",
+}
+
+
+def record_rate(v_ion, T_gas=T_GAS, mg=MG, lam=0.0):
+    """The rate at which a SIMION HS1 run writes an event row, per event.
+
+    Proportional to `nu_HS(|v_i|) = mean_rel_speed(|v_i|)`: the trajectory
+    export records a line when a collision happens, and HS1's collision
+    probability at a given ion velocity is set by the mean relative speed
+    against the ambient gas. Task 04 confirmed the premise empirically on all
+    three sample files (local event rate vs local `nu_HS`, log-log slope
+    0.89-0.93, against 1 for rate-weighted and 0 for fixed-time-step
+    recording).
+
+    `lam` is the Langevin fraction of the rate, for the *counterfactual* case
+    where the physical cross section differs from the simulation's constant
+    one: `sigma(s) = sigma_HS + k_L/s` makes the rate `sigma_HS nu + k_L`, so a
+    fraction `lam` of it is speed-independent. **Leave it at 0 to undo
+    SIMION's own recording rule** -- the trajectories were generated with HS1,
+    so the hard-sphere weight is the exact one, and unlike task 04's `dT_coll`
+    this correction is therefore *not* cross-section-model dependent.
+    """
+    nu = mean_rel_speed(np.linalg.norm(np.asarray(v_ion), axis=1), T_gas, mg)
+    if lam == 0.0:
+        return nu
+    return (1.0 - lam) * nu + lam * float(np.mean(nu))
+
+
+def ambient_weights(v_ion, T_gas=T_GAS, mg=MG, lam=0.0):
+    """Importance weights taking the recorded pool back to the ambient ion.
+
+    `w ~ 1/record_rate(v_i)`, normalised to mean 1. Exact for **any** ion
+    velocity distribution, Boltzmann or not: the recording rule depends only on
+    `|v_i|`, so inverting it makes no assumption about shape. What the operator
+    does assume is that every recorded row is one HS1 collision and that
+    nothing else gates the export (task 20's open item).
+
+    Note this is `1/nu(|v_i|)`, a function of the *recorded ion velocity* --
+    not `1/k(s)`. Weighting by the relative speed would be wrong here: the gas
+    partner in `f_pipe` is an independent fresh draw, not the collision
+    partner, so `s` carries no recording weight to undo. It also means the
+    variance cost is mild rather than severe -- `nu` is increasing in `|v_i|`,
+    so `1/nu` up-weights the *slow*, most densely sampled ions.
+    """
+    w = 1.0 / record_rate(v_ion, T_gas, mg, lam)
+    return w / w.mean()
+
+
+def effective_sample_size(w):
+    """Kish ESS of an importance-weight array: (sum w)^2 / sum w^2."""
+    w = np.asarray(w, dtype=float)
+    return float(w.sum() ** 2 / np.dot(w, w))
+
+
+def ambient_pool(v_ion, rng, n=None, T_gas=T_GAS, mg=MG, lam=0.0):
+    """Resample the recorded pool into an ambient (time-averaged) one.
+
+    Weighted resampling with replacement under `ambient_weights`, so the result
+    is a plain event pool that any estimator written for `f_pipe` consumes
+    unchanged -- in particular `pyrometer.mc.simulate`, which resamples its driving
+    velocities uniformly. `n` defaults to the input size.
+
+    Returns `(v_amb, diag)`; `diag` carries the Kish ESS, the weight range and
+    the resampled-vs-input `<v^2>` ratio, which should match
+    `1/pipe_bias_factor(...)` to sampling accuracy.
+    """
+    v_ion = np.asarray(v_ion)
+    w = ambient_weights(v_ion, T_gas, mg, lam)
+    n_out = v_ion.shape[0] if n is None else int(n)
+    idx = rng.choice(v_ion.shape[0], size=n_out, replace=True, p=w / w.sum())
+    v_amb = v_ion[idx]
+    ess = effective_sample_size(w)
+    diag = {"n_in": int(v_ion.shape[0]), "n_out": n_out,
+            "ess": ess, "ess_frac": ess / v_ion.shape[0],
+            "w_min": float(w.min()), "w_max": float(w.max()),
+            "v2_ratio": mean_square_speed(v_amb) / mean_square_speed(v_ion)}
+    return v_amb, diag
+
+
+# ---------------------------------------------------------------------------
+# ...and its closed form, so the size of the bias is knowable without a pool.
+#
+# For a Maxwellian ion at translational temperature T_tr, with per-component
+# variances a^2 = k_B T_tr/m_i (ion) and b^2 = k_B T_gas/m_g (gas):
+#
+#     <v^2>_pipe / <v^2>_amb  =  B  =  1 + (1 - lam) a^2/(3 (a^2 + b^2))
+#
+# exactly (derivation: condition v_i on d = v_i - v_g, then use
+# E[|d|^3]/E[|d|] = 4 sigma_rel^2 for a 3D Gaussian). Two consequences worth
+# keeping in one place:
+#
+# * <s^2>_pipe/<s^2>_amb = 1 + (1 - lam) x^2/3 with x = a^2/(a^2 + b^2), which
+#   tends to 4/3 in the hot-ion limit -- **the same 4/3 task 04 Finding 4 found
+#   for flux-weighting the gas partner**. The two are one error entering
+#   through the two halves of the pairing: when the gas is cold compared with
+#   the ion, weighting by |v_i| *is* weighting by s.
+# * the exogenous steady state is linear in the driving second moment, so the
+#   fractional bias of a reported temperature *excess* is exactly this ratio.
+# ---------------------------------------------------------------------------
+
+def T_translational_from_amb(T_amb, m_da, T_gas=T_GAS):
+    """Invert T_amb = (m_g T_tr + m_i T_gas)/(m_i + m_g) for T_tr.
+
+    The ion translational temperature a measured ambient relative-KE
+    temperature implies -- far above it (T_amb = 485 K needs T_tr = 7568 K for
+    bradykinin), which is why the bias is invisible at Allen's low-E/P
+    validation conditions and large at CLOCK-level driving.
+    """
+    return ((m_da + MG_DA) * T_amb - m_da * T_gas) / MG_DA
+
+
+def _ab2(T_tr, m_da, T_gas):
+    return KB * T_tr / (m_da * DA), KB * T_gas / MG
+
+
+def pipe_bias_factor(T_tr, m_da, lam=0.0, T_gas=T_GAS):
+    """B = <v_i^2>_pipe/<v_i^2>_amb for a Maxwellian ion at T_tr. Exact."""
+    a2, b2 = _ab2(T_tr, m_da, T_gas)
+    return 1.0 + (1.0 - lam) * a2 / (3.0 * (a2 + b2))
+
+
+def pipe_bias_s2_ratio(T_tr, m_da, lam=0.0, T_gas=T_GAS):
+    """<s^2>_pipe/<s^2>_amb = 1 + (1 - lam) x^2/3. Tends to 4/3 hot."""
+    a2, b2 = _ab2(T_tr, m_da, T_gas)
+    x = a2 / (a2 + b2)
+    return 1.0 + (1.0 - lam) * x * x / 3.0
+
+
+def pipe_bias_dT(T_tr, m_da, lam=0.0, T_gas=T_GAS):
+    """T_pipe_E - T_amb_E in Kelvin, closed form, for a Maxwellian ion.
+
+        = (mu/m_i) T_tr (1 - lam) x/3,   x = a^2/(a^2 + b^2)
+        = (mu/m_i)^2 T_tr^2/(3 T_amb)    at lam = 0.
+
+    Supersedes the measured bias table in task 04 Finding 2, which was a
+    least-squares difference and so had the fitter's 0.35-0.53 K stochastic
+    floor mixed in: its small entries (BK at 298-600 K, UBQ everywhere) are
+    that floor, not this systematic.
+    """
+    a2, b2 = _ab2(T_tr, m_da, T_gas)
+    return (MG_DA / (m_da + MG_DA)) * T_tr * (1.0 - lam) * (a2 / (a2 + b2)) / 3.0
+
+
+def pipe_bias_dT_from_amb(T_amb, m_da, lam=0.0, T_gas=T_GAS):
+    """`pipe_bias_dT` entered from the measurable ambient temperature."""
+    return pipe_bias_dT(T_translational_from_amb(T_amb, m_da, T_gas), m_da,
+                        lam, T_gas)
+
+
+# ---------------------------------------------------------------------------
+# Temperature-free shape metrics (task 08's metric ii and task 04's R).
+#
+# Sign convention, shared by both: below the MB reference => tail-deficient,
+# coherent-type (the CLOCK Fig. 5C mechanism); above => tail-heavy,
+# mixture-type / temporal heterogeneity.
+# ---------------------------------------------------------------------------
+
+def _wmoment(s, n, w=None):
+    if w is None:
+        return float(np.mean(s ** n))
+    return float(np.average(s ** n, weights=w))
+
+
+def shape_K(s, w=None):
+    """<s^4>/<s^2>^2. Exactly 5/3 for any Maxwell-Boltzmann speed sample."""
+    return _wmoment(s, 4, w) / _wmoment(s, 2, w) ** 2
+
+
+def shape_R(s, w=None):
+    """(3/4) <s^3>/(<s><s^2>). Exactly 1 for any Maxwell-Boltzmann sample."""
+    return 0.75 * _wmoment(s, 3, w) / (_wmoment(s, 1, w) * _wmoment(s, 2, w))
+
+
+def T_mean_energy(s, w=None, mu=None, dof=3.0):
+    """mu <s^2>_w / (dof k_B) -- the mean-relative-energy temperature.
+
+    dof = 3 for an unweighted (ambient or pipeline) sample. For a
+    collision-weighted sample use dof = 3 + x with x the hard-sphere fraction
+    of the rate (task 04); that self-consistent solve lives in the task 04
+    exploration because it needs a cross-section model.
+    """
+    return mu * _wmoment(s, 2, w) / (dof * KB)
+
+
+# ---------------------------------------------------------------------------
+# The current method: least-squares Boltzmann fit of f(s).
+#
+# Wraps the Bush `relative_speed_distribution` class rather than
+# reimplementing it, so the baseline every strategy is compared against is
+# bit-compatible with the published pipeline.
+# ---------------------------------------------------------------------------
+
+def lsq_baseline(v_ion, m_da, T_gas=T_GAS, high=2000.0, T0=None,
+                 seed=MASTER_SEED):
+    """(T_star, misfit, dist) for the current least-squares Boltzmann method.
+
+    misfit is ||residual|| / ||density||, the relative fit residual used as
+    task 08's metric (i) numerator.
+
+    **The baseline is stochastic.** `iontemperature.py` line 61 draws the gas
+    partner velocities from numpy's *legacy global* RNG, unseeded, so repeated
+    calls on identical input differ: measured run-to-run sd 0.35 K (GRGDS2+)
+    to 0.53 K (UBQ 5Vguard), range up to 1.4 K, with misfit sd ~7e-4. The
+    archived T_lsq values are therefore each a single draw, and any estimator
+    comparison at the ~1 K level must treat this as a noise floor (relevant to
+    task 08 metric (i)).
+
+    `seed` sets that legacy global seed so the baseline is reproducible; this
+    is the only place in `pyrometer` that touches the legacy global RNG, and it is
+    unavoidable because the repo code uses it. Pass seed=None to leave the
+    global state alone and get the historical unseeded behaviour.
+    """
+    if seed is not None:
+        np.random.seed(seed)
+    it = external.iontemperature()
+    d = it.relative_speed_distribution(m=m_da, M=MG_DA, T=T_gas, high=high)
+    d.v_ion = v_ion
+    d.generate_density()
+    T_star = d.optimize(T0=T_gas if T0 is None else T0)
+    resid = d.residual(T_star)
+    misfit = float(np.linalg.norm(resid) / np.linalg.norm(d.density))
+    return float(T_star), misfit, d
+
+
+def fit_maxwell(density, v_cent, mu, T0=400.0, kernel=None):
+    """One-parameter least squares of a (optionally rate-kerneled) MB family
+    to a density on a fixed grid. Returns (T, relative misfit).
+
+    kernel=None gives the plain s^2 exp(-mu s^2/2kT) family (the current
+    method's family); pass kernel=k(s) for task 04's collision family.
+    """
+    dv = v_cent[1] - v_cent[0]
+
+    def fam(T):
+        f = v_cent ** 2 * np.exp(-mu * v_cent ** 2 / (2.0 * KB * T))
+        if kernel is not None:
+            f = f * kernel(v_cent)
+        return f / (f.sum() * dv)
+
+    T = abs(float(leastsq(lambda p: fam(abs(p[0])) - density, [T0])[0][0]))
+    r = fam(T) - density
+    return T, float(np.linalg.norm(r) / np.linalg.norm(density))

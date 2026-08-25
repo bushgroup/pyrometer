@@ -1,0 +1,9 @@
+external/
+cache/
+__pycache__/
+*.pyc
+.venv/
+# Copyrighted reference papers and SI packages -- not ours to license.
+docs/
+.claude/
+CLAUDE.local.md
