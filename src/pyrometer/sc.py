@@ -1,0 +1,1160 @@
+"""Self-consistent (endogenous-velocity, mutual-recoil) IonSPA Monte Carlo,
+the per-condition correction store it feeds, and the workflow that grows it.
+
+The exogenous estimator (`pyrometer.mc.simulate`) prescribes the ion velocity
+stream and patches the missing recoil with a multiplicative correction
+(`physics.recoil_correct`); this module makes the ion velocity a dynamical
+variable, so that approximation can be *measured* instead of argued.
+
+Promoted to shared core by its third consumer (lab record, tasks 15, 25 and
+50), the criterion that promoted `pyrometer.mc` -- extracted verbatim, the
+stepper's algorithm unchanged, so archived runs reproduce bit-for-bit.
+
+Three layers, in dependency order:
+
+* the **stepper** (`run` and the drives) -- the model class whose steady state
+  is this project's reference truth;
+* the **store** (`CORRECTIONS`) -- per-condition measurements of the exogenous
+  estimator's residual against that truth, each with its licensing verdict and
+  a provenance stamp;
+* the **workflow** (`license_condition`, `measure_correction`) -- what turns a
+  new condition into a store entry, so growing the store is routine.
+
+Which tier of correction a reported temperature carries is declared in
+`pyrometer.physics.CORRECTION_TIERS`; `pyrometer.mc.tiered_report` is the
+reporting pathway that applies this store and stamps the tier.
+
+Scheme
+------
+Event-driven with exact inhomogeneous-Poisson thinning: per ion, candidate
+events arrive as a homogeneous Poisson process at a fixed cap rate `nu_max`;
+a candidate at ion velocity `v(t)` becomes a collision with probability
+`nu(t)/nu_max`. Between events the drive is applied analytically (sinusoid)
+or exactly in distribution (Brownian velocity kick), so there is no
+integrator error anywhere in the dynamics.
+
+Because the candidate times are homogeneous-Poisson, the ion state *at
+candidate times* is an unbiased time sample. Each run therefore yields three
+pools from one trajectory ensemble:
+
+* `amb`  -- ion velocities at candidate times: the ambient (time-averaged)
+            distribution;
+* `pipe` -- a parallel *observation* stream accepting candidates with
+            probability ~ nu_HS(|v_i|): exactly the SIMION HS1 recording
+            rule, regardless of which rate key the dynamics itself uses;
+* `coll` -- ion velocities at the dynamics' own accepted collisions.
+
+Collision model (pseudo-atom, IonSPA)
+-------------------------------------
+Per collision: gas partner `vg`, pseudo-atom thermal velocity `va` at the
+ion's internal temperature, `r = va - (vg - v)` (the pa-gas relative
+velocity), `D = 2 mg/(ma + mg)`, head-on `c = 1`.
+
+IonSPA's own self-consistent update (spa_heat.py steptime, collision branch):
+
+    du_ionspa = ma/2 (-2 D va.r + D^2 |r|^2)
+    dv_ionspa = (ma/mi)(va - D r)
+
+Re-deriving from the pseudo-atom picture: before the collision the pa is
+internal motion, so the rest-of-ion moves at v - ma*va/(mi - ma) and the CoM
+is v; after the collision the pa has va - D r relative to the old CoM, so the
+new CoM is  v - (ma/mi) D r.  The coded `(ma/mi) va` term re-injects internal
+momentum into the CoM (total momentum change ma*va != 0), and the coded du
+books the pa energy against the *old* CoM, leaving a net energy leak
++ (ma^2/2mi) D^2 |r|^2 per collision.  The exactly momentum- and
+energy-conserving bookkeeping is therefore
+
+    dv_conserving = -(ma/mi) D r
+    du_conserving = du_ionspa - (ma^2 / 2 mi) D^2 |r|^2
+
+(with which du + d(KE_CoM) + d(KE_gas) = 0 identically, per collision).
+Both variants are implemented; the zero-field control decides, and `HEADLINE`
+records which one it decided on.
+
+Rate key and pairing
+--------------------
+* `rate="ion"`    -- hazard nu(|v_ion|) = C * mean_rel_speed(|v_ion|):
+                     SIMION HS1's convention (and IonSPA steptime's).
+  with `pairing="plain"` -- partner drawn plain-Maxwell-Boltzmann (IonSPA's
+                     cell.py _veldist convention);
+  with `pairing="flux"`  -- partner drawn from the flux-weighted conditional
+                     f_MB(vg)|v_ion - vg| / nu(|v_ion|) by rejection.
+* `rate="pa"`     -- joint thinning on the actual colliding pair: draw
+                     (va, vg) first, accept with probability
+                     C |v + va - vg| / nu_max.  This makes the pa-gas pair an
+                     exact flux-sampled hard-sphere process, the only variant
+                     with a chance of exact detailed balance.  `va_reduced`
+                     additionally draws va with per-component variance
+                     kB Ti (1/ma - 1/mi) instead of kB Ti/ma, so that the
+                     pa's *lab* velocity is Maxwellian at (Ti, ma) when the
+                     ion CoM is Maxwellian at (Ti, mi).
+
+The absolute rate scale
+-----------------------
+`nu_ref` is the hazard of a stationary ion. Steady states are rate-invariant,
+so it only matters *relative to the drive frequency* -- which is why every
+in-model ratio in the archived runs is self-consistent and no archived result
+depends on its value. Its default, 1.4e5 s^-1, is nonetheless **not** the real
+files' rate: they record ~140 collisions per *microsecond* (1.4e8 s^-1 on the
+legacy trajectory, 2.0-2.7e8 s^-1 on the generated plateaus), so the default
+sits three orders of magnitude below them. The earlier "~140 recorded
+collisions per millisecond" rationale was a us/ms slip, corrected in the lab
+record (task 50) along with the placement claim that inherited it: at the
+files' own rate the instrument's oscillator sits near omega/nu_drag ~ 0.6-0.9,
+not >> 1.
+
+Consequence for callers: a run meant to *match* a real condition must set its
+drive frequency against the model's own `nu_drag` at the achieved driving
+(what `measure_correction` does), or pass a `nu_ref` measured from that
+condition's event rate. Do not read the default as a physical rate.
+"""
+
+import time
+
+import numpy as np
+
+from . import DA, KB, MG, T_GAS
+from .physics import mean_rel_speed, pseudoatom_mass_n2
+
+SIG_G = np.sqrt(KB * T_GAS / MG)          # gas per-component velocity sd
+NU_REF_DEFAULT = 1.4e5                     # s^-1, hazard of a stationary ion
+
+# The dynamics variant that passed the zero-field control on all three masses
+# and the 485 K hot-bath control (lab record, task 15): joint flux thinning on
+# the actual pa-gas pair, momentum/energy-conserving bookkeeping, and va drawn
+# at the reduced variance kB Ti (1/ma - 1/mi). Every measurement in
+# `CORRECTIONS` was made with it; pass `**HEADLINE` to reproduce them.
+HEADLINE = {"rate": "pa", "bookkeeping": "conserving", "va_reduced": True}
+
+
+# ---------------------------------------------------------------------------
+# Drives.  Each returns the exact velocity increment over [t, t+dt) per ion.
+# ---------------------------------------------------------------------------
+
+class NoDrive:
+    kind = "none"
+
+    def dv(self, t, dt, rng, n):
+        return None                        # nothing to add
+
+    def init_offset(self, t, n, rng):
+        return None
+
+
+class CoherentDrive:
+    """Uniform force F cos(w t + phi_i) on component 0, per-ion random phase.
+
+    Free-particle response between collisions is exact:
+    dv = (F/(mi w)) [sin(w(t+dt) + phi) - sin(w t + phi)].
+    `amp0` = F/(mi w) is the zero-drag velocity amplitude.
+    """
+    kind = "coherent"
+
+    def __init__(self, amp0, omega, rng, n):
+        self.amp0 = float(amp0)
+        self.omega = float(omega)
+        self.phi = rng.uniform(0.0, 2.0 * np.pi, n)
+
+    def dv(self, t, dt, rng, n):
+        out = np.zeros((n, 3))
+        out[:, 0] = self.amp0 * (np.sin(self.omega * (t + dt) + self.phi)
+                                 - np.sin(self.omega * t + self.phi))
+        return out
+
+    def init_offset(self, t, n, rng):
+        """The particular (steady) solution at time t, for transient-free
+        initialisation in the underdamped regime."""
+        out = np.zeros((n, 3))
+        out[:, 0] = self.amp0 * np.sin(self.omega * t + self.phi)
+        return out
+
+
+class DriftDrive:
+    """Uniform constant force on component 0: a DC drift field.
+
+    Exact free-particle response between events: dv = (F/m_i) dt, so the
+    drive is analytically integrable like the others.  The achieved drift
+    velocity is an *output* of the force balance against collisional drag,
+    not an input; `v_d_est` seeds only the rate cap (via `amp0`, which
+    `run()` reads) and the transient-free initial offset.  This is the drive
+    the DC / high-field arm uses (lab record, task 25).
+    """
+    kind = "drift"
+
+    def __init__(self, accel, v_d_est=0.0):
+        self.accel = float(accel)          # F/m_i, m/s^2
+        self.amp0 = float(v_d_est)         # rate-cap + init estimate only
+
+    def dv(self, t, dt, rng, n):
+        out = np.zeros((n, 3))
+        out[:, 0] = self.accel * dt
+        return out
+
+    def init_offset(self, t, n, rng):
+        out = np.zeros((n, 3))
+        out[:, 0] = self.amp0
+        return out
+
+
+class NoiseDrive:
+    """Isotropic white-noise force: velocity diffusion q per component,
+    (m/s)^2 per s.  `q` may be a scalar or a per-ion array (static
+    heterogeneity -- the mixture axis)."""
+    kind = "noise"
+
+    def __init__(self, q):
+        self.q = np.asarray(q, dtype=float)
+
+    def dv(self, t, dt, rng, n):
+        sd = np.sqrt(self.q * dt)          # (n,) or scalar*(n,)
+        return rng.normal(size=(n, 3)) * np.broadcast_to(sd, (n,))[:, None]
+
+    def init_offset(self, t, n, rng):
+        return None
+
+
+# ---------------------------------------------------------------------------
+# The stepper
+# ---------------------------------------------------------------------------
+
+def _flux_partner(v, rng, sig_g=SIG_G, max_rounds=200):
+    """Draw vg from f_MB(vg) |v - vg| / <|v - vg|> by rejection, per row of v.
+
+    Envelope: |v - vg| <= |v| + |vg| and P(|vg| > 6.2 sig_g sqrt(3)) ~ 1e-9,
+    so accepting with |v - vg| / (|v| + 11 sig_g) is exact to that tail.
+    """
+    n = v.shape[0]
+    out = np.empty((n, 3))
+    todo = np.arange(n)
+    bound = np.sqrt(np.einsum("ij,ij->i", v, v)) + 11.0 * sig_g
+    for _ in range(max_rounds):
+        if todo.size == 0:
+            return out
+        vg = rng.normal(0.0, sig_g, (todo.size, 3))
+        d = v[todo] - vg
+        rel = np.sqrt(np.einsum("ij,ij->i", d, d))
+        acc = rng.random(todo.size) < rel / bound[todo]
+        out[todo[acc]] = vg[acc]
+        todo = todo[~acc]
+    raise RuntimeError("flux partner rejection did not converge")
+
+
+def run(m_da, hc, drive, rng, n_ens=4000, n_coll_target=20000,
+        rate="pa", pairing=None, bookkeeping="conserving", va_reduced=False,
+        nu_ref=NU_REF_DEFAULT, T_tr0=T_GAS, T_int0=T_GAS, T_gas=T_GAS,
+        v_cap_sigmas=6.0, burn_frac=0.25, snap_every=101, trace_every=250,
+        pipe_frac=1.0, max_pool_rows=2_500_000, track_n=0, track_every=2):
+    """Evolve `n_ens` ions self-consistently to ~`n_coll_target` collisions each.
+
+    Returns a dict with the three pools (post-burn-in), traces, steady-state
+    summaries and diagnostics.  `T_tr0`/`T_int0` initialise the ensemble (set
+    them near the expected steady state to shorten the burn-in; the burn-in
+    fraction is discarded from pools and summaries regardless).  `T_gas`
+    exists for the hot-bath control (equilibrium at any temperature is a
+    detailed-balance test the zero-field control alone cannot provide).
+
+    `snap_every`: every k-th candidate iteration is an observation snapshot
+    (ambient sample of every ion + SIMION-rule pipe acceptance on the same
+    rows).  Prime-ish default so snapshots do not phase-lock with anything.
+
+    `track_n` (default off): additionally record per-ion time series -- each
+    tracked ion's own clock, |v|^2 and u, every `track_every`-th candidate
+    iteration post-burn-in -- for per-ion heterogeneity (Q_het) measurements
+    that the pooled snapshots cannot support (lab record, task 25).  Returned
+    under "track" as (n_samples, track_n) arrays; the final internal-energy
+    ensemble is returned as "u_final".
+    """
+    mi = m_da * DA
+    n = n_ens
+    sig_g = np.sqrt(KB * T_gas / MG)
+    v = rng.normal(0.0, np.sqrt(KB * T_tr0 / mi), (n, 3))
+    off = drive.init_offset(0.0, n, rng)
+    if off is not None:
+        v += off
+    u = np.full(n, float(hc.UfromT(T_int0)))
+
+    # rate normalisation: hazard(v) = C * <|v - vg|>;  C fixes a stationary
+    # ion's hazard at nu_ref.
+    mrs0 = float(mean_rel_speed(1e-9, T_gas))
+    C = nu_ref / mrs0
+
+    # fixed cap rate for the whole run (fixed => candidate times are
+    # homogeneous Poisson => snapshots are unbiased time samples).  The cap
+    # must dominate the hazard along the whole trajectory; violations are
+    # counted in clip_count and reported (a handful in 1e8 proposals is the
+    # design point -- see the tail bounds below).
+    amp = getattr(drive, "amp0", 0.0)
+    v_therm = np.sqrt(KB * max(T_tr0, T_gas) / mi)
+    v_cap = v_cap_sigmas * v_therm * np.sqrt(3.0) + amp
+    if rate == "ion":
+        nu_max = 1.05 * C * float(mean_rel_speed(v_cap, T_gas))
+    elif rate == "pa":
+        # bound on C |v_pa - vg| = C |v + noise|, noise per-component
+        # sigma_c^2 = sigma_va^2 + sigma_g^2:  |noise| is chi_3, so
+        # P(|noise| > 4.5 sqrt(3) sigma_c) ~ 1e-10 per proposal.  sigma_va is
+        # bounded by the lightest pa mass (ma >= MG) at 2x the initial
+        # internal temperature.
+        sig_va_cap = np.sqrt(KB * 2.0 * max(T_int0, T_gas) / MG)
+        nu_max = 1.05 * C * (v_cap + 4.5 * np.sqrt(
+            3.0 * (sig_va_cap ** 2 + sig_g ** 2)))
+    else:
+        raise ValueError(rate)
+
+    if pairing is None:
+        pairing = "flux" if rate == "pa" else "plain"
+    if rate == "pa" and pairing != "flux":
+        raise ValueError("rate='pa' is jointly flux-paired by construction")
+
+    n_iter = int(np.ceil(n_coll_target * nu_max / (C * float(
+        mean_rel_speed(np.sqrt(3.0 * KB * max(T_tr0, T_gas) / mi) + amp / 2,
+                       T_gas)))))
+    # generous upper bound; the loop stops on measured mean collisions.
+
+    t = np.zeros(n)
+    n_coll = np.zeros(n, dtype=np.int64)
+    burn_target = burn_frac * n_coll_target
+
+    amb_pool, pipe_pool, coll_pool = [], [], []
+    amb_rows = pipe_rows = coll_rows = 0
+    tr = {"it": [], "t_us": [], "T_int": [], "T_tr_xz": [], "T_tr_all": [],
+          "mean_coll": [], "sig_u": []}
+    clip_count = 0
+    it = 0
+    post = None                        # iteration index when burn-in ended
+
+    # steady-state accumulators (post-burn-in candidate-time = time averages)
+    acc = {"v2_amb": 0.0, "v2xz_amb": 0.0, "n_amb": 0,
+           "v2_pipe_w": 0.0, "w_pipe": 0.0,
+           "v2_coll": 0.0, "n_coll_acc": 0,
+           "u_sum": 0.0, "u2_sum": 0.0, "n_u": 0}
+    # per-block sums for a crude autocorrelation-respecting error bar
+    blocks = []
+    blk = {"u": 0.0, "n": 0, "v2": 0.0, "nv": 0}
+    trk = ({"t": [], "v2": [], "u": []} if track_n else None)
+
+    while n_coll.mean() < n_coll_target:
+        it += 1
+        dt = rng.exponential(1.0 / nu_max, n)
+        dvd = drive.dv(t, dt, rng, n)
+        if dvd is not None:
+            v = v + dvd
+        t = t + dt
+
+        speed = np.sqrt(np.einsum("ij,ij->i", v, v))
+        Ti = hc.TfromU(u)
+
+        in_post = n_coll.mean() >= burn_target
+        if in_post and post is None:
+            post = it
+
+        # --- per-ion tracking (unbiased candidate-time samples) ----------
+        if trk is not None and in_post and it % track_every == 0:
+            trk["t"].append(t[:track_n].copy())
+            trk["v2"].append(speed[:track_n] ** 2)
+            trk["u"].append(u[:track_n].copy())
+
+        # --- observation snapshot (ambient + SIMION-rule pipe) -----------
+        if in_post and it % snap_every == 0:
+            nu_hs = mean_rel_speed(speed, T_gas)
+            acc["v2_amb"] += float(np.sum(speed ** 2))
+            acc["v2xz_amb"] += float(np.sum(v[:, 1] ** 2 + v[:, 2] ** 2))
+            acc["n_amb"] += n
+            # pipe: accept ~ nu_HS(|v|); any run-constant normaliser keeps the
+            # relative weighting (all that matters) exact
+            keep = rng.random(n) < pipe_frac * C * nu_hs / nu_max
+            acc["v2_pipe_w"] += float(np.sum(nu_hs * speed ** 2))
+            acc["w_pipe"] += float(np.sum(nu_hs))
+            if amb_rows < max_pool_rows:
+                amb_pool.append(v.copy())
+                amb_rows += n
+            if pipe_rows < max_pool_rows and keep.any():
+                pipe_pool.append(v[keep].copy())
+                pipe_rows += int(keep.sum())
+            acc["u_sum"] += float(u.sum())
+            acc["u2_sum"] += float(np.dot(u, u))
+            acc["n_u"] += n
+            blk["u"] += float(u.sum()); blk["n"] += n
+            blk["v2"] += float(np.sum(speed ** 2)); blk["nv"] += n
+            if blk["n"] >= 40 * n:
+                blocks.append((blk["u"] / blk["n"], blk["v2"] / blk["nv"]))
+                blk = {"u": 0.0, "n": 0, "v2": 0.0, "nv": 0}
+
+        # --- collision proposal ------------------------------------------
+        if rate == "ion":
+            p = C * mean_rel_speed(speed, T_gas) / nu_max
+            clip_count += int(np.sum(p > 1.0))
+            hit = rng.random(n) < p
+            nh = int(hit.sum())
+            if nh == 0:
+                continue
+            vh = v[hit]
+            if pairing == "plain":
+                vg = rng.normal(0.0, sig_g, (nh, 3))
+            else:
+                vg = _flux_partner(vh, rng, sig_g)
+            Tih = Ti[hit]
+            mah = pseudoatom_mass_n2(Tih, speed[hit]) * DA
+            var_a = KB * Tih / mah
+            if va_reduced:
+                var_a = np.maximum(var_a - KB * Tih / mi, 1e-30)
+            va = rng.normal(size=(nh, 3)) * np.sqrt(var_a)[:, None]
+        else:  # rate == "pa": joint thinning on the actual pair
+            ma = pseudoatom_mass_n2(Ti, speed) * DA
+            var_a = KB * Ti / ma
+            if va_reduced:
+                var_a = np.maximum(var_a - KB * Ti / mi, 1e-30)
+            va_all = rng.normal(size=(n, 3)) * np.sqrt(var_a)[:, None]
+            vg_all = rng.normal(0.0, sig_g, (n, 3))
+            dpa = v + va_all - vg_all
+            rel = np.sqrt(np.einsum("ij,ij->i", dpa, dpa))
+            p = C * rel / nu_max
+            clip_count += int(np.sum(p > 1.0))
+            hit = rng.random(n) < p
+            nh = int(hit.sum())
+            if nh == 0:
+                continue
+            vh, vg, va = v[hit], vg_all[hit], va_all[hit]
+            mah = ma[hit]
+
+        # --- collision update ---------------------------------------------
+        r = va - (vg - vh)
+        Df = 2.0 * MG / (mah + MG)
+        va_r = np.einsum("ij,ij->i", va, r)
+        r2 = np.einsum("ij,ij->i", r, r)
+        du = 0.5 * mah * (-2.0 * Df * va_r + Df ** 2 * r2)
+        if bookkeeping == "conserving":
+            du = du - 0.5 * (mah ** 2 / mi) * Df ** 2 * r2
+            dvi = -(mah / mi)[:, None] * Df[:, None] * r
+        elif bookkeeping == "ionspa":
+            dvi = (mah / mi)[:, None] * (va - Df[:, None] * r)
+        else:
+            raise ValueError(bookkeeping)
+        u[hit] = np.maximum(u[hit] + du, 0.0)
+        v[hit] += dvi
+        n_coll[hit] += 1
+
+        if in_post:
+            acc["v2_coll"] += float(np.sum(np.einsum("ij,ij->i", vh, vh)))
+            acc["n_coll_acc"] += nh
+            if coll_rows < max_pool_rows and it % 7 == 0:
+                coll_pool.append(vh.copy())
+                coll_rows += nh
+
+        # --- trace ----------------------------------------------------------
+        if it % trace_every == 0:
+            tr["it"].append(it)
+            tr["t_us"].append(float(t.mean()) * 1e6)
+            tr["T_int"].append(float(hc.TfromU(u.mean())))
+            tr["T_tr_xz"].append(float(mi * np.mean(v[:, 1] ** 2
+                                                    + v[:, 2] ** 2)
+                                       / (2.0 * KB)))
+            tr["T_tr_all"].append(float(mi * np.mean(
+                np.einsum("ij,ij->i", v, v)) / (3.0 * KB)))
+            tr["mean_coll"].append(float(n_coll.mean()))
+            tr["sig_u"].append(float(u.std()))
+        if it > 60 * n_iter:
+            raise RuntimeError("runaway iteration count; check nu_max")
+
+    # ---- summaries ---------------------------------------------------------
+    amb = np.concatenate(amb_pool) if amb_pool else np.empty((0, 3))
+    pipe = np.concatenate(pipe_pool) if pipe_pool else np.empty((0, 3))
+    coll = np.concatenate(coll_pool) if coll_pool else np.empty((0, 3))
+
+    mean_u = acc["u_sum"] / acc["n_u"]
+    var_u = acc["u2_sum"] / acc["n_u"] - mean_u ** 2
+    T_int = float(hc.TfromU(mean_u))
+    sig_u = float(np.sqrt(max(var_u, 0.0)))
+    sig_B = float(hc.sigma_canonical(T_int))
+    v2_amb = acc["v2_amb"] / acc["n_amb"]
+    v2_pipe = acc["v2_pipe_w"] / acc["w_pipe"]     # exact nu_HS weighting
+    v2_coll = (acc["v2_coll"] / acc["n_coll_acc"]
+               if acc["n_coll_acc"] else float("nan"))
+
+    bl = np.asarray(blocks) if blocks else np.zeros((0, 2))
+    if bl.shape[0] >= 4:
+        se_T_int = float(hc.TfromU(bl[:, 0].mean() + bl[:, 0].std(ddof=1)
+                                   / np.sqrt(bl.shape[0]))
+                         - hc.TfromU(bl[:, 0].mean()))
+        se_v2 = float(bl[:, 1].std(ddof=1) / np.sqrt(bl.shape[0]))
+    else:
+        se_T_int, se_v2 = float("nan"), float("nan")
+
+    return {
+        "m_da": m_da, "rate": rate, "pairing": pairing,
+        "bookkeeping": bookkeeping, "va_reduced": bool(va_reduced),
+        "drive": drive.kind, "n_ens": n, "n_coll_mean": float(n_coll.mean()),
+        "iterations": it, "clip_count": int(clip_count),
+        "acceptance": float(n_coll.sum() / (it * n)),
+        "nu_max": float(nu_max), "nu_ref": float(nu_ref),
+        "T_int": T_int, "se_T_int": se_T_int,
+        "sig_u": sig_u, "sig_ratio": sig_u / sig_B,
+        "sigma_T": sig_u / float(hc.CfromT(T_int)),
+        "T_tr_xz": float(mi * (acc["v2xz_amb"] / acc["n_amb"]) / (2.0 * KB)),
+        "v2_amb": float(v2_amb), "se_v2_amb": se_v2,
+        "v2_pipe": float(v2_pipe), "v2_coll": float(v2_coll),
+        "B_pipe": float(v2_pipe / v2_amb),
+        "B_coll": float(v2_coll / v2_amb),
+        "pools": {"amb": amb, "pipe": pipe, "coll": coll},
+        "trace": {k: np.asarray(w) for k, w in tr.items()},
+        "u_final": u.copy(),
+        "track": ({k: np.asarray(w) for k, w in trk.items()}
+                  if trk is not None else None),
+    }
+
+
+def T_amb_E_from_v2(v2_amb, m_da):
+    """mu <s^2>_amb / (3 kB) with <s^2> = <v^2>_amb + 3 kB T_gas/m_g."""
+    mi = m_da * DA
+    mu = mi * MG / (mi + MG)
+    return mu * (v2_amb + 3.0 * KB * T_GAS / MG) / (3.0 * KB)
+
+
+# ---------------------------------------------------------------------------
+# The per-condition correction store (tier 3).
+#
+# Tier 2 -- the ambient-driven exogenous MC plus `physics.recoil_correct` --
+# reads high against this module's steady state by a few per cent of the
+# excess over T_gas. Pooled over synthetic coherent and Boltzmann-type
+# conditions that residual is the standing band, quoted as a systematic
+# (lab record, task 15); measured *per condition* it becomes a correction
+# (lab record, task 50), which is what this store holds.
+#
+# Each entry is one condition, keyed by its benchmark case name, carrying
+#
+#   f              the residual as a fraction of the excess, so that
+#                  corrected T = T_gas + (T_u - T_gas)/(1 + f);
+#   sig_stat       seed spread / sqrt(n_seeds) at the matched placement;
+#   sig_match      drive-matching uncertainty: the target-tolerance edge runs
+#                  (at +/- the measured sd of the condition's own T_amb_E)
+#                  combined in quadrature with the omega-placement ladder;
+#   licensed       whether the condition passed the licence below, and why;
+#   source         the archived measurement it was stamped from.
+#
+# The two uncertainties are kept separate rather than summed because they
+# behave differently across a set: the statistical part is independent per
+# condition, the matching part is largely common-mode.
+# ---------------------------------------------------------------------------
+
+class Correction:
+    """One condition's measured exogenous-driving error (a tier-3 licence).
+
+    `apply(T_u)` returns the tier-3 temperature; `uncertainty_K(T_u)` the
+    Kelvin uncertainty that the correction itself contributes to it.
+    """
+
+    def __init__(self, case, f, sig_stat, sig_match, licensed, licence,
+                 source, T_u_measured=None, T_u_ci95_measured=None,
+                 omega_over_nu_drag=None, dataset=None, note=""):
+        self.case = case
+        self.f = float(f)
+        self.sig_stat = float(sig_stat)
+        self.sig_match = float(sig_match)
+        self.licensed = bool(licensed)
+        self.licence = dict(licence)
+        self.source = source
+        self.T_u_measured = T_u_measured
+        self.T_u_ci95_measured = T_u_ci95_measured
+        self.omega_over_nu_drag = omega_over_nu_drag
+        self.dataset = dataset
+        self.note = note
+
+    @property
+    def sig_total(self):
+        """Statistical and matching uncertainties in quadrature."""
+        return float(np.hypot(self.sig_stat, self.sig_match))
+
+    def apply(self, T_u, T_gas=T_GAS):
+        """T_gas + (T_u - T_gas)/(1 + f) -- remove a +f-of-excess overestimate."""
+        return T_gas + (T_u - T_gas) / (1.0 + self.f)
+
+    def uncertainty_K(self, T_u, T_gas=T_GAS):
+        """|dT/df| * sig_total: what this correction adds to the error bar."""
+        return abs(T_u - T_gas) / (1.0 + self.f) ** 2 * self.sig_total
+
+    def __repr__(self):
+        return "<Correction {} f={:+.4f}+/-{:.4f} {}>".format(
+            self.case, self.f, self.sig_total,
+            "licensed" if self.licensed else "UNLICENSED")
+
+
+# Stamped from the archived per-condition measurement (lab record, task 50):
+# six 2+ bradykinin CLOCK conditions of the generated guard sweep, headline
+# variant, drive tuned to each condition's own measured `T_amb_E`, three
+# independent seeds at the condition's own omega/nu_drag placement, edge runs
+# at +/- sd(T_amb_E), and an omega ladder to 100. The zero-field control
+# re-passed fresh in that run at 298.84 K (sigma ratio 1.0005).
+#
+# `f` rises smoothly with driving and lands in the standing band's upper half
+# at five of six; the 50 V entry sits 0.12 percentage points past the band's
+# ceiling, within its own matching uncertainty -- the band was measured at
+# 485 K driving and this condition reaches 850 K, which is why a per-condition
+# value is preferred over the band above ~800 K.
+_T50 = "lab record, task 50 (per-condition SC correction), results.json"
+
+CORRECTIONS = {c.case: c for c in [
+    Correction(
+        "BK-sweep-15V", f=0.04053511103666535,
+        sig_stat=0.00043688787594704835, sig_match=0.00567844693963135,
+        licensed=True, source=_T50,
+        T_u_measured=481.180914785733, T_u_ci95_measured=0.4284677684049854,
+        omega_over_nu_drag=0.8798872440698274,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0032031567014075735,
+                 "Q_het_longest_window": 0.0012066042745178787,
+                 "bimodality_ambient": 1.0}),
+    Correction(
+        "BK-sweep-35V", f=0.044257296847471546,
+        sig_stat=0.00046908402238120576, sig_match=0.003367911134211487,
+        licensed=True, source=_T50,
+        T_u_measured=675.7569184732196, T_u_ci95_measured=0.628167582799981,
+        omega_over_nu_drag=0.7054344633168527,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0025494378460817154,
+                 "Q_het_longest_window": 0.00015663795917274687,
+                 "bimodality_ambient": 1.0}),
+    Correction(
+        "BK-sweep-37V", f=0.046182285797188895,
+        sig_stat=0.0006307157615589732, sig_match=0.0011270567747570183,
+        licensed=True, source=_T50, dataset="BK-sweep 37Vgact",
+        T_u_measured=694.8018145131578, T_u_ci95_measured=0.5935598359506714,
+        omega_over_nu_drag=0.6940394458030029,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.00292470354072453,
+                 "Q_het_longest_window": 0.00036669571902895855,
+                 "bimodality_ambient": 1.0},
+        note="37 V is a dense-guard plateau: it has a dataset but no "
+             "benchmark case, so this key names the condition rather than "
+             "an entry of pyrometer.benchmark.CASES."),
+    Correction(
+        "BK-sweep-40V", f=0.045829839269628546,
+        sig_stat=0.0003442157207551739, sig_match=0.002600726464067036,
+        licensed=True, source=_T50,
+        T_u_measured=722.3042416256494, T_u_ci95_measured=1.1633132371637764,
+        omega_over_nu_drag=0.6778695579547863,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0023457778143592604,
+                 "Q_het_longest_window": 0.00011366835908721002,
+                 "bimodality_ambient": 1.0385634937619537}),
+    Correction(
+        "BK-sweep-45V", f=0.04668550257017634,
+        sig_stat=0.0005058118138263625, sig_match=0.0020304892320515367,
+        licensed=True, source=_T50,
+        T_u_measured=775.4150890986436, T_u_ci95_measured=0.4434597427852892,
+        omega_over_nu_drag=0.6469124462968624,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0027585644683637066,
+                 "Q_het_longest_window": 0.00036107818751294924,
+                 "bimodality_ambient": 1.0125829142228882}),
+    Correction(
+        "BK-sweep-50V", f=0.04815195600788905,
+        sig_stat=0.00072925331646128, sig_match=0.0025551737753398314,
+        licensed=True, source=_T50,
+        T_u_measured=829.8552072368853, T_u_ci95_measured=0.7727398374874537,
+        omega_over_nu_drag=0.6211174442777602,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0022137340700807613,
+                 "Q_het_longest_window": 8.965731046810724e-05,
+                 "bimodality_ambient": 1.0},
+        note="Outside the standing band (f > 0.047) by 0.12 percentage "
+             "points, within its own matching uncertainty: above ~800 K the "
+             "per-condition value supersedes the band."),
+]}
+
+# The pooled fallback the band represents, for conditions with no measurement
+# of their own: quoted as a *systematic* on tier 2, never applied as a
+# correction (that is precisely the tier-2/tier-3 distinction).
+BAND = (0.023, 0.047)
+BAND_NOTE = ("+2.3 to +4.7 % of the excess over T_gas, measured on coherent "
+             "and Boltzmann-type synthetic conditions at 485 K driving "
+             "(lab record, task 15). Reads -3.1 % on a CV=0.30 mixture and "
+             "rises to +12-14 % on the DC drift arm near its 1050 K ceiling "
+             "(lab record, task 25), so it is not a universal band.")
+
+
+def correction(case, default=None):
+    """The stored `Correction` for a case name, or `default` if unmeasured.
+
+    Accepts either a benchmark case name or the dataset key an entry records,
+    so a caller working from `pyrometer.data` need not know the case name.
+    """
+    if case in CORRECTIONS:
+        return CORRECTIONS[case]
+    for c in CORRECTIONS.values():
+        if c.dataset is not None and c.dataset == case:
+            return c
+    return default
+
+
+def measured_cases():
+    """Case names with a licensed correction, i.e. those tier 3 can reach."""
+    return tuple(sorted(k for k, c in CORRECTIONS.items() if c.licensed))
+
+
+# ---------------------------------------------------------------------------
+# Licensing: may this condition carry a tier-3 correction at all?
+#
+# Two gates, and they are not redundant (lab record, task 50):
+#
+#   * `Q_het` at dwell windows -- heterogeneity the internal energy can follow
+#     must be absent, i.e. the drive must be deterministic rather than
+#     stochastic. Canonical internal width breaks around CV_T ~ 0.15-0.2, i.e.
+#     Q_het ~ 0.0225-0.04; the licence demands an order of magnitude below the
+#     lower edge at the longest window measured, and a decaying spectrum.
+#   * bimodality of the driven component on the *ambient* pool -- because
+#     `Q_het` is structurally blind to internal energy following the drive
+#     period itself (the half-difference noise estimator books sub-window
+#     variation as noise), and the model structure that produces that
+#     periodic following also produces a strongly bimodal driven component.
+#     Neither gate alone certifies the condition.
+# ---------------------------------------------------------------------------
+
+Q_HET_WIDTH_THRESHOLD = 0.0225   # where canonical internal width breaks
+Q_HET_LICENCE_MAX = Q_HET_WIDTH_THRESHOLD / 10.0
+BIMODALITY_LICENCE_MAX = 1.2     # measured 1.00-1.04 on licensed conditions;
+                                 # periodic following produces 2.4-2.5
+DWELL_TAUS_US = (0.9, 2.0, 8.0, 20.0, 50.0)
+DWELL_MIN_US = 8.0               # windows the internal energy can follow
+
+
+def bimodality(v_comp, n_bins=61):
+    """Side/centre density ratio of one velocity component.
+
+    1.0 is a single-peaked (thermal) component; a coherent oscillation with
+    a near-fixed |v| piles density at +/-|v| and reads well above it.
+    """
+    lim = np.percentile(np.abs(v_comp), 99.9)
+    h, _ = np.histogram(v_comp, bins=n_bins, range=(-lim, lim), density=True)
+    centre = h[n_bins // 2]
+    return float(h.max() / centre) if centre > 0 else float("inf")
+
+
+def license_condition(v_ion, tof, m_da, rng, T_u_est=None, drive_axis=1,
+                      omega_rad_s=None, n_ions=1, taus_us=DWELL_TAUS_US,
+                      n_blocks=50, n_boot=400, metric_kwargs=None,
+                      span_us=None):
+    """Decide whether a real condition may carry a tier-3 correction.
+
+    `v_ion`/`tof` are the *recorded* pool of one segmented condition (segment
+    first -- a pooled activation sequence licenses nothing). `drive_axis` is
+    the velocity component the confinement drive acts along (1, the lateral
+    in-board axis, on this project's workbench). `omega_rad_s`, if given, is
+    the condition's own oscillator frequency, from which the placement
+    `omega/nu_drag` is computed against the file's own event rate -- the
+    number `measure_correction` must match. `span_us` is the plateau's own
+    duration, for that rate; it defaults to the span the events themselves
+    cover, which is the same thing to within one inter-event gap, but pass
+    the segment's nominal window when reproducing an archived placement.
+
+    Returns a dict with the licence verdict, its reasons, the drive-matching
+    target (`T_amb_E` with its contiguous-block bootstrap sd) and the
+    placement. The shape statistics are taken on the recorded pool, where the
+    metric's Maxwellian null cancels the recording bias; the temperature
+    target is taken on the ambient-weighted pool, where it must be.
+    """
+    from . import metric, physics
+    v_ion = np.asarray(v_ion)
+    tof = np.asarray(tof)
+    mi = m_da * DA
+    mu = mi * MG / (mi + MG)
+
+    rec = metric.assess(v_ion, m_da, rng, tof=tof, **(metric_kwargs or {}))
+    verdict = metric.classify(rec)
+    spectrum = metric.heterogeneity_spectrum(v_ion, tof, taus_us)
+
+    w = physics.ambient_weights(v_ion)
+    v2 = np.einsum("ij,ij->i", v_ion, v_ion)
+    v2_amb = float(np.average(v2, weights=w))
+    T_amb_E = mu * (v2_amb + 3.0 * KB * T_GAS / MG) / (3.0 * KB)
+
+    # contiguous-block bootstrap of the weighted mean: rows are one long
+    # trajectory, so blocks, never i.i.d. rows.
+    idx = np.array_split(np.arange(v2.size), n_blocks)
+    sw = np.array([w[i].sum() for i in idx])
+    swv = np.array([(w[i] * v2[i]).sum() for i in idx])
+    draws = np.empty(n_boot)
+    for b in range(n_boot):
+        pick = rng.integers(0, n_blocks, n_blocks)
+        v2m = swv[pick].sum() / sw[pick].sum()
+        draws[b] = mu * (v2m + 3.0 * KB * T_GAS / MG) / (3.0 * KB)
+    sd_T_amb_E = float(np.std(draws, ddof=1))
+
+    v_amb, diag = physics.ambient_pool(v_ion, rng)
+    bim_rec = bimodality(v_ion[:, drive_axis])
+    bim_amb = bimodality(v_amb[:, drive_axis])
+
+    # placement, from the condition's own recorded event rate
+    span_s = ((float(tof[-1]) - float(tof[0])) if span_us is None
+              else float(span_us)) * 1e-6
+    nu_coll = v_ion.shape[0] / span_s / max(int(n_ions), 1) if span_s > 0 \
+        else float("nan")
+    speed = np.sqrt(v2)
+    T_pa = T_amb_E if T_u_est is None else float(T_u_est)
+    ma = pseudoatom_mass_n2(np.full(speed.shape, T_pa), speed) * DA
+    gamma = float(np.mean(2.0 * ma * MG / ((ma + MG) * mi)))
+    nu_drag = gamma * nu_coll
+    ratio = None if omega_rad_s is None else float(omega_rad_s) / nu_drag
+
+    dwell = [s for s in spectrum if s["tau_us"] >= DWELL_MIN_US]
+    q_dwell_max = float(np.nanmax([s["Q_het"] for s in dwell])) if dwell \
+        else float("nan")
+    q_longest = float(dwell[-1]["Q_het"]) if dwell else float("nan")
+    q_decays = bool(len(dwell) >= 2 and q_longest <= dwell[0]["Q_het"])
+
+    reasons = {
+        "mechanism_not_mixture": verdict != "mixture",
+        "Q_het_below_licence": bool(q_longest <= Q_HET_LICENCE_MAX),
+        "Q_het_decays_over_dwell_windows": q_decays,
+        "no_bimodal_driven_component":
+            bool(bim_amb <= BIMODALITY_LICENCE_MAX),
+    }
+    return {
+        "licensed": all(reasons.values()), "reasons": reasons,
+        "verdict": verdict, "n_events": int(v_ion.shape[0]),
+        "Q_het_spectrum": spectrum, "Q_het_dwell_max": q_dwell_max,
+        "Q_het_longest_window": q_longest,
+        "T_amb_E": float(T_amb_E), "sd_T_amb_E": sd_T_amb_E,
+        "v2_amb": v2_amb, "ess_frac": diag["ess_frac"],
+        "bimodality_recorded": bim_rec, "bimodality_ambient": bim_amb,
+        "drive_axis": int(drive_axis),
+        "nu_coll_s": float(nu_coll), "gamma_drag": gamma,
+        "nu_drag_s": float(nu_drag), "omega_rad_s": omega_rad_s,
+        "omega_over_nu_drag": ratio,
+        "Z_K": rec["Z_K"], "excess_K": rec["excess_K"],
+        "gates": {"max_Q_het": Q_HET_LICENCE_MAX,
+                  "max_bimodality": BIMODALITY_LICENCE_MAX},
+    }
+
+
+# ---------------------------------------------------------------------------
+# Measuring a new condition's correction: tune, match, measure.
+#
+# The production settings below are the ones every stored entry was measured
+# at. Changing them makes a new entry incommensurable with the rest of the
+# store, so they are module constants rather than call-site defaults.
+# ---------------------------------------------------------------------------
+
+N_ENS_PROD, N_COLL_PROD = 3500, 18000       # self-consistent production run
+N_ENS_TUNE, N_COLL_TUNE = 1200, 6000        # amplitude tuning run
+MC_ENS, MC_STEPS = 8000, 16000              # exogenous estimator settings
+OMEGA_LADDER = (3.0, 10.0, 100.0)           # placement-sensitivity rungs
+TRACK_N, TRACK_EVERY = 64, 8
+SEEDS = (0, 1, 2)
+
+
+def _v2_target(T_amb_E, m_da):
+    mi = m_da * DA
+    mu = mi * MG / (mi + MG)
+    return 3.0 * KB * T_amb_E / mu - 3.0 * KB * T_GAS / MG
+
+
+def _base_amp(v2_tgt, m_da):
+    """First-guess zero-drag velocity amplitude for a coherent drive."""
+    mi = m_da * DA
+    a2 = 2.0 * (v2_tgt - 3.0 * KB * T_GAS / mi) / (1.0 + MG / mi)
+    return float(np.sqrt(max(a2, 1.0)))
+
+
+def model_rates(T_target, v2_target, m_da, nu_ref=NU_REF_DEFAULT):
+    """(nu_coll, gamma_drag, nu_drag) of the model at this driving level.
+
+    The model's own drag rate is what a requested `omega/nu_drag` placement is
+    set against, so that matching the ratio also matches collisions per drive
+    period -- the dimensionless geometry a real condition is being compared to.
+    """
+    mi = m_da * DA
+    v_typ = np.sqrt(v2_target)
+    mrs0 = float(mean_rel_speed(1e-9, T_GAS))
+    nu_coll = nu_ref * float(mean_rel_speed(v_typ, T_GAS)) / mrs0
+    ma = float(pseudoatom_mass_n2(np.array([T_target]),
+                                  np.array([v_typ]))[0]) * DA
+    gamma = 2.0 * ma * MG / ((ma + MG) * mi)
+    return nu_coll, gamma, gamma * nu_coll
+
+
+def tune_amplitude(m_da, hc, omega, T_target, stream_fn, label, n_iter=2,
+                   n_ens=None, n_coll=None, headline=None, verbose=True):
+    """Multiplicative amplitude tune of a coherent drive to `T_target`.
+
+    Two iterations suffice deep in the coherent regime; the near-crossover
+    placement is sublinear (a stronger drive raises its own collision rate and
+    so its own drag), so pass `n_iter=4` there. `stream_fn(label)` supplies a
+    fresh named generator per iteration. `n_ens`/`n_coll` default to the
+    store's tuning settings; override them only for a smoke test.
+    """
+    headline = HEADLINE if headline is None else headline
+    n_ens = N_ENS_TUNE if n_ens is None else n_ens
+    n_coll = N_COLL_TUNE if n_coll is None else n_coll
+    v2_tgt = _v2_target(T_target, m_da)
+    exc_tgt = v2_tgt - 3.0 * KB * T_GAS / (m_da * DA)
+    scale = 1.0
+    for it in range(n_iter):
+        rng = stream_fn("{}:tune:{}".format(label, it))
+        amp = _base_amp(v2_tgt, m_da) * np.sqrt(scale)
+        drv = CoherentDrive(amp, omega, rng, n_ens)
+        T_tr0 = m_da * DA * v2_tgt / (3.0 * KB)
+        out = run(m_da, hc, drv, rng, n_ens=n_ens, n_coll_target=n_coll,
+                  T_tr0=T_tr0, T_int0=T_target, burn_frac=0.5, snap_every=31,
+                  **headline)
+        exc = out["v2_amb"] - 3.0 * KB * T_GAS / (m_da * DA)
+        scale *= exc_tgt / exc
+        if verbose:
+            print("  tune {} it{}: T_amb_E {:7.2f} -> scale {:.4f}".format(
+                label, it, T_amb_E_from_v2(out["v2_amb"], m_da), scale),
+                flush=True)
+    return _base_amp(v2_tgt, m_da) * float(np.sqrt(scale))
+
+
+def qhet_tracks(track, tau_s, min_samples=20):
+    """Per-ion noise-corrected CV^2 of the local temperature proxy.
+
+    `pyrometer.metric.heterogeneity`'s logic applied to the model's own per-ion
+    time series (`run(track_n=...)`), so the model's heterogeneity can be
+    compared with a real file's at matched dwell windows.
+    """
+    t, v2 = track["t"], track["v2"]           # (n_samples, track_n)
+    y_all = v2 + 3.0 * KB * T_GAS / MG
+    qs = []
+    for i in range(t.shape[1]):
+        ti, yi = t[:, i], y_all[:, i]
+        t0, t1 = float(ti[0]), float(ti[-1])
+        n_win = max(int((t1 - t0) / tau_s), 2)
+        edges = np.linspace(t0, t1 + 1e-12, n_win + 1)
+        idx = np.clip(np.searchsorted(edges, ti, side="right") - 1,
+                      0, n_win - 1)
+        means, noises = [], []
+        for k in range(n_win):
+            yy = yi[idx == k]
+            if yy.size < min_samples:
+                continue
+            h = yy.size // 2
+            means.append(yy.mean())
+            noises.append((yy[:h].mean() - yy[h:2 * h].mean()) ** 2 / 4.0)
+        if len(means) >= 3:
+            means, noises = np.asarray(means), np.asarray(noises)
+            qs.append((means.var(ddof=1) - noises.mean()) / means.mean() ** 2)
+    return (float(np.mean(qs)) if qs else float("nan")), len(qs)
+
+
+def sc_vs_exogenous(m_da, hc, omega, amp, T_target, stream_fn, label,
+                    n_ens=None, n_coll=None, headline=None,
+                    track_n=None, track_every=None, verbose=True):
+    """One production run: the self-consistent truth and the estimator's gap.
+
+    Runs the stepper at (`omega`, `amp`), then the exogenous estimator on
+    *that run's own ambient pool* at the store's settings, and reports the
+    residual as a fraction of the excess over T_gas -- the quantity `f` a
+    tier-3 correction divides through by. The run-size arguments default to
+    the store's production settings; override them only for a smoke test,
+    since a differently-sized run is not commensurable with the store.
+    """
+    from . import mc, physics
+    headline = HEADLINE if headline is None else headline
+    n_ens = N_ENS_PROD if n_ens is None else n_ens
+    n_coll = N_COLL_PROD if n_coll is None else n_coll
+    track_n = TRACK_N if track_n is None else track_n
+    track_every = TRACK_EVERY if track_every is None else track_every
+    t0 = time.time()
+    rng = stream_fn(label)
+    drv = CoherentDrive(amp, omega, rng, n_ens)
+    T_tr_est = T_GAS + MG * (amp ** 2 / 2.0) / (3.0 * KB)
+    out = run(m_da, hc, drv, rng, n_ens=n_ens, n_coll_target=n_coll,
+              T_tr0=T_tr_est, T_int0=T_target, burn_frac=0.3, snap_every=61,
+              track_n=track_n, track_every=track_every, **headline)
+    amb = out["pools"]["amb"]
+    rec = {k: out[k] for k in
+           ("n_ens", "n_coll_mean", "acceptance", "clip_count", "T_int",
+            "se_T_int", "sig_ratio", "sigma_T", "T_tr_xz", "v2_amb",
+            "se_v2_amb")}
+    rec.update(label=label, omega=float(omega), amp=float(amp),
+               T_target=float(T_target), n_amb=int(amb.shape[0]))
+    rec["T_amb_E"] = float(T_amb_E_from_v2(out["v2_amb"], m_da))
+    rec["T_steady_amb"] = float(physics.recoil_correct(
+        physics.wannier_T_from_v2(out["v2_amb"]), m_da))
+    rec["target_miss_K"] = rec["T_amb_E"] - float(T_target)
+
+    u, _, _, _ = mc.simulate(amb, m_da * DA, hc, stream_fn(label + ":exog"),
+                             n_ens=MC_ENS, n_steps=MC_STEPS)
+    T_u, sig_ratio_ex, sigma_T_ex = mc.steady_state_report(u, hc, m_da)
+    rec["T_u_amb"] = float(T_u)
+    rec["sig_ratio_exog"] = float(sig_ratio_ex)
+    rec["sigma_T_exog"] = float(sigma_T_ex)
+
+    excess = rec["T_int"] - T_GAS
+    rec["resid_exog"] = rec["T_u_amb"] - rec["T_int"]
+    rec["resid_exog_frac_excess"] = rec["resid_exog"] / excess
+    rec["resid_analytic"] = rec["T_steady_amb"] - rec["T_int"]
+    rec["resid_analytic_frac_excess"] = rec["resid_analytic"] / excess
+    rec["bimodality_driven"] = bimodality(amb[:, 0])
+    rec["nu_coll_model_s"] = float(
+        out["n_coll_mean"] / float(out["trace"]["t_us"][-1] * 1e-6))
+    rec["track"] = out["track"]
+    rec["wall_s"] = time.time() - t0
+    if verbose:
+        print("  {:<22s} T_int {:7.2f}(+/-{:.2f})  T_amb_E {:7.2f} "
+              "(miss {:+.2f})  T_u {:7.2f}  resid {:+5.2f} K ({:+.3%})  "
+              "sig SC {:.3f} ex {:.3f}  {:4.0f} s".format(
+                  label, rec["T_int"], rec["se_T_int"], rec["T_amb_E"],
+                  rec["target_miss_K"], rec["T_u_amb"], rec["resid_exog"],
+                  rec["resid_exog_frac_excess"], rec["sig_ratio"],
+                  rec["sig_ratio_exog"], rec["wall_s"]), flush=True)
+    return rec
+
+
+def measure_correction(case, licence, hc, m_da, T_u_real, stream_fn,
+                       T_u_ci95_real=None, seeds=SEEDS, ladder=OMEGA_LADDER,
+                       nu_coll_real=None, dwell_taus_us=(0.9, 8.0),
+                       source="measured in this session", verbose=True):
+    """Tune, match and measure one condition's correction; return a `Correction`.
+
+    `licence` is a `license_condition` record for the same condition: it
+    supplies the drive target (`T_amb_E` and its sd) and the placement
+    (`omega/nu_drag`) that make the model run *matched* rather than merely
+    similar. `stream_fn(label)` supplies named generators (pass
+    `pyrometer.rng.stream`).
+
+    The measurement is three independent seeds at the condition's own
+    placement, two target-tolerance edge runs at +/- sd(`T_amb_E`), and one
+    run per `ladder` rung, so the reported uncertainty separates a
+    statistical part (seed spread) from a matching part (target tolerance and
+    placement, in quadrature). Refuses an unlicensed condition: a tier-3
+    number there would be a correction the evidence does not support.
+
+    Returns `(Correction, detail)` -- `detail` carries every run and the
+    settings, for archiving next to the store entry.
+    """
+    if not licence.get("licensed", False):
+        raise ValueError(
+            "{} is not licensed for a per-condition correction: {}. Report it "
+            "at tier 2 with the band as a stated systematic.".format(
+                case, {k: v for k, v in licence["reasons"].items() if not v}))
+    T_target = licence["T_amb_E"]
+    sd_target = licence["sd_T_amb_E"]
+    ratio_primary = licence["omega_over_nu_drag"]
+    if ratio_primary is None:
+        raise ValueError(
+            "licence for {} carries no omega/nu_drag placement; pass "
+            "omega_rad_s to license_condition so the drive can be matched "
+            "rather than assumed.".format(case))
+    nu_coll_real = licence["nu_coll_s"] if nu_coll_real is None \
+        else nu_coll_real
+
+    v2_tgt = _v2_target(T_target, m_da)
+    nu_coll_m, gamma_m, nu_drag_m = model_rates(T_target, v2_tgt, m_da)
+    ratios = (ratio_primary,) + tuple(ladder)
+    if verbose:
+        print("{}: target T_amb_E {:.2f} +/- {:.2f} K; model nu_drag "
+              "{:.3e}/s; primary omega/nu_drag {:.3f}".format(
+                  case, T_target, sd_target, nu_drag_m, ratio_primary),
+              flush=True)
+
+    amps = {r: tune_amplitude(m_da, hc, r * nu_drag_m, T_target, stream_fn,
+                              "{}:r{:g}".format(case, r),
+                              n_iter=(4 if r < 3.0 else 2), verbose=verbose)
+            for r in ratios}
+
+    runs = []
+    for seed in seeds:
+        runs.append(sc_vs_exogenous(
+            m_da, hc, ratio_primary * nu_drag_m, amps[ratio_primary],
+            T_target, stream_fn, "{}:primary:s{}".format(case, seed),
+            verbose=verbose))
+        runs[-1]["role"] = "primary"
+    exc_tgt = v2_tgt - 3.0 * KB * T_GAS / (m_da * DA)
+    for sign, role in ((+1, "target+"), (-1, "target-")):
+        T_edge = T_target + sign * sd_target
+        exc_edge = _v2_target(T_edge, m_da) - 3.0 * KB * T_GAS / (m_da * DA)
+        amp_edge = amps[ratio_primary] * float(np.sqrt(exc_edge / exc_tgt))
+        runs.append(sc_vs_exogenous(
+            m_da, hc, ratio_primary * nu_drag_m, amp_edge, T_edge, stream_fn,
+            "{}:{}".format(case, role), verbose=verbose))
+        runs[-1]["role"] = role
+    for r in ladder:
+        runs.append(sc_vs_exogenous(
+            m_da, hc, r * nu_drag_m, amps[r], T_target, stream_fn,
+            "{}:omega{:g}".format(case, r), verbose=verbose))
+        runs[-1]["role"] = "omega{:g}".format(r)
+
+    # the model's own heterogeneity at dwell windows matched, in collision
+    # count, to the real file's -- the licence check run on the model
+    for rec in runs:
+        for tau_us in dwell_taus_us:
+            n_coll_eq = tau_us * 1e-6 * nu_coll_real
+            q, n_ok = qhet_tracks(rec["track"], n_coll_eq
+                                  / rec["nu_coll_model_s"])
+            rec["Q_het_model_{}us_eq".format(tau_us)] = q
+            rec["Q_het_model_{}us_eq_nions".format(tau_us)] = n_ok
+        rec.pop("track", None)
+
+    prim = [r for r in runs if r["role"] == "primary"]
+    f_seeds = np.array([r["resid_exog_frac_excess"] for r in prim])
+    f_mean = float(f_seeds.mean())
+    sd_seed = float(f_seeds.std(ddof=1))
+    sig_stat = float(sd_seed / np.sqrt(len(prim)))
+    edges = {r["role"]: r["resid_exog_frac_excess"] for r in runs
+             if r["role"].startswith("target")}
+    d_target = abs(edges["target+"] - edges["target-"]) / 2.0
+    f_rungs = {r["role"]: r["resid_exog_frac_excess"] for r in runs
+               if r["role"].startswith("omega")}
+    d_omega = max(abs(v - f_mean) for v in f_rungs.values())
+    sig_match = float(np.hypot(d_target, d_omega))
+
+    corr = Correction(
+        case, f=f_mean, sig_stat=sig_stat, sig_match=sig_match,
+        licensed=True, source=source, T_u_measured=T_u_real,
+        T_u_ci95_measured=T_u_ci95_real,
+        omega_over_nu_drag=ratio_primary,
+        licence={"verdict": licence["verdict"],
+                 "Q_het_dwell_max": licence["Q_het_dwell_max"],
+                 "Q_het_longest_window": licence["Q_het_longest_window"],
+                 "bimodality_ambient": licence["bimodality_ambient"]})
+    detail = {
+        "case": case, "T_target": T_target, "sd_target": sd_target,
+        "ratio_primary": ratio_primary, "nu_coll_model_s": nu_coll_m,
+        "gamma_drag_model": gamma_m, "nu_drag_model_s": nu_drag_m,
+        "f_primary_seeds": f_seeds.tolist(), "sd_seed": sd_seed,
+        "f_target_edges": edges, "d_target": float(d_target),
+        "f_omega_rungs": f_rungs, "d_omega_full": float(d_omega),
+        "settings": {"headline": dict(HEADLINE), "n_ens": N_ENS_PROD,
+                     "n_coll": N_COLL_PROD, "mc_ens": MC_ENS,
+                     "mc_steps": MC_STEPS,
+                     "ratios": [float(r) for r in ratios]},
+        "runs": runs,
+    }
+    if T_u_real is not None:
+        detail["T_u_corrected"] = float(corr.apply(T_u_real))
+        detail["sd_T_u_corrected"] = float(np.hypot(
+            corr.uncertainty_K(T_u_real),
+            0.0 if T_u_ci95_real is None else T_u_ci95_real / 1.96))
+    if verbose:
+        print("{}: f = {:+.4f} (stat {:.4f}, match {:.4f})  {}".format(
+            case, f_mean, sig_stat, sig_match,
+            "in band" if BAND[0] <= f_mean <= BAND[1] else "OUTSIDE band"),
+            flush=True)
+    return corr, detail
+
+
+def zero_field_control(m_da, hc, rng, n_ens=N_ENS_PROD, n_coll=12000,
+                       tol_K=1.1, headline=None):
+    """The control every dynamics variant must pass: no drive, no correction.
+
+    Initialised exactly at the bath temperature, a defensible self-consistent
+    dynamics holds it there with **no** recoil correction applied; the offset
+    is the variant's detailed-balance violation. `tol_K` is the pass band the
+    headline variant was selected on (lab record, task 15).
+    """
+    headline = HEADLINE if headline is None else headline
+    out = run(m_da, hc, NoDrive(), rng, n_ens=n_ens, n_coll_target=n_coll,
+              T_tr0=T_GAS, T_int0=T_GAS, burn_frac=0.3, snap_every=61,
+              **headline)
+    return {"T_int": out["T_int"], "se_T_int": out["se_T_int"],
+            "sig_ratio": out["sig_ratio"], "v2_amb": out["v2_amb"],
+            "n_coll_mean": out["n_coll_mean"],
+            "acceptance": out["acceptance"], "clip_count": out["clip_count"],
+            "T_tr_all": float(m_da * DA * out["v2_amb"] / (3.0 * KB)),
+            "dT_vs_bath": out["T_int"] - T_GAS,
+            "passes": bool(abs(out["T_int"] - T_GAS) <= tol_K),
+            "tol_K": tol_K, "variant": dict(headline)}
+
+
+__all__ = ["NoDrive", "CoherentDrive", "DriftDrive", "NoiseDrive", "run",
+           "HEADLINE", "NU_REF_DEFAULT", "SIG_G", "T_amb_E_from_v2",
+           "Correction", "CORRECTIONS", "BAND", "BAND_NOTE", "correction",
+           "measured_cases", "bimodality", "license_condition",
+           "model_rates", "tune_amplitude", "qhet_tracks",
+           "sc_vs_exogenous", "measure_correction", "zero_field_control",
+           "Q_HET_WIDTH_THRESHOLD", "Q_HET_LICENCE_MAX",
+           "BIMODALITY_LICENCE_MAX"]

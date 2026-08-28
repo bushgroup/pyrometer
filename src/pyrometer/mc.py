@@ -97,3 +97,161 @@ def steady_state_report(u, hc, m_da, mg_da=MG_DA):
     sig_ratio = sig_u / sig_B
     sigma_T = sig_u / float(hc.CfromT(T_raw))
     return T_u, sig_ratio, sigma_T
+
+
+# ---------------------------------------------------------------------------
+# The tiered reporting pathway.
+#
+# `steady_state_report` above returns a tier-2 temperature: ambient-driven
+# exogenous MC plus the recoil correction. Which further corrections a
+# reported number carries is declared in `physics.CORRECTION_TIERS`, and the
+# per-condition measurements that reach tier 3 live in `pyrometer.sc`. These
+# wrappers apply that ladder and stamp the result, so the tier of a reported
+# temperature travels with it instead of living in prose.
+#
+# Two rules are enforced here rather than documented: a set reported together
+# uses one tier for all of its points or none of them, and an explicit request
+# for a tier a condition cannot reach is an error, not a silent downgrade.
+# Only `tier="auto"` falls back, and it falls back for the whole set together.
+# ---------------------------------------------------------------------------
+
+def resolve_tier(cases, tier="auto"):
+    """The one correction tier a whole table or fit may be reported at.
+
+    `cases` is the case names the set contains (`None` entries are conditions
+    with no store key, which can never reach tier 3). Returns a dict carrying
+    the resolved level, what each case could have reached on its own, and --
+    when `tier="auto"` had to fall back -- why.
+    """
+    from . import physics, sc
+    cases = list(cases)
+    per_case = {}
+    for c in cases:
+        corr = None if c is None else sc.correction(c)
+        if corr is None:
+            per_case[c] = {"available": 2, "reason": "no measured correction"}
+        elif not corr.licensed:
+            per_case[c] = {"available": 2, "reason": "not licensed"}
+        else:
+            per_case[c] = {"available": 3, "reason": "licensed and measured"}
+    reachable = min([d["available"] for d in per_case.values()], default=2)
+
+    if tier == "auto":
+        level = reachable
+        short = [c for c, d in per_case.items() if d["available"] < 3]
+        reason = None if level == 3 else (
+            "fell back to tier {} together: {} cannot reach tier 3 ({})".format(
+                level, short,
+                "; ".join(sorted({d["reason"] for d in per_case.values()
+                                  if d["available"] < 3}))))
+    else:
+        t = physics.tier(tier)
+        if t.prohibited:
+            raise ValueError(
+                "tier {} ({}) is prohibited: {}".format(
+                    t.level, t.name, t.leaves[0] if t.leaves else t.validity))
+        if t.level < 2:
+            raise ValueError(
+                "tier {} ({}) is a pool-level tier; an internal temperature "
+                "is a tier-2 quantity by construction (it is the exogenous MC "
+                "plus the recoil correction). Report T_amb_E at tier 1."
+                .format(t.level, t.name))
+        if t.level > reachable:
+            short = {c: d["reason"] for c, d in per_case.items()
+                     if d["available"] < t.level}
+            raise ValueError(
+                "tier {} requested but not available for {}. Either measure "
+                "those conditions (pyrometer.sc.measure_correction) or report "
+                "the whole set at tier {} -- mixing tiers within one table or "
+                "fit is what the one-tier rule forbids.".format(
+                    t.level, short, reachable))
+        level, reason = t.level, None
+    return {"level": level, "requested": tier, "per_case": per_case,
+            "reachable": reachable, "fallback_reason": reason}
+
+
+def apply_tier(T_u, case=None, tier="auto", T_u_ci95=None, T_gas=T_GAS,
+               resolved=None):
+    """Report an already-computed tier-2 `T_u` at a declared correction tier.
+
+    Returns a dict carrying the temperature, the tier it is reported at, what
+    that tier does *not* remove, and either the correction applied (tier 3) or
+    the systematic left standing (tier 2). Pass `resolved` (from
+    `resolve_tier`) when reporting one member of a set, so every member is
+    stamped with the set's shared tier.
+    """
+    from . import physics, sc
+    if resolved is None:
+        resolved = resolve_tier([case], tier)
+    level = resolved["level"]
+    t = physics.tier(level)
+    corr = None if case is None else sc.correction(case)
+    excess = float(T_u) - T_gas
+
+    rec = {"case": case, "tier": level, "tier_name": t.name,
+           "tier_transform": t.transform, "leaves": t.leaves,
+           "requested_tier": resolved["requested"],
+           "fallback_reason": resolved["fallback_reason"],
+           "T_u_tier2": float(T_u), "T_u_ci95": T_u_ci95,
+           "T_gas": T_gas, "excess_K": excess}
+    if level >= 3:
+        rec["T_u"] = float(corr.apply(T_u, T_gas))
+        rec["dT_correction_K"] = rec["T_u"] - float(T_u)
+        rec["correction_f"] = corr.f
+        rec["correction_sig_stat"] = corr.sig_stat
+        rec["correction_sig_match"] = corr.sig_match
+        rec["correction_sd_K"] = corr.uncertainty_K(T_u, T_gas)
+        rec["correction_source"] = corr.source
+        rec["correction_licence"] = corr.licence
+        rec["systematic_frac_excess"] = None
+        rec["systematic_K"] = None
+    else:
+        rec["T_u"] = float(T_u)
+        rec["dT_correction_K"] = 0.0
+        rec["correction_f"] = None
+        rec["systematic_frac_excess"] = sc.BAND
+        # what tier 3 would take off, if the pooled band applied here
+        rec["systematic_K"] = tuple(
+            -excess * f / (1.0 + f) for f in sc.BAND)
+        rec["systematic_note"] = sc.BAND_NOTE
+    return rec
+
+
+def tiered_report(u, hc, m_da, case=None, tier="auto", mg_da=MG_DA,
+                  T_gas=T_GAS, resolved=None):
+    """`steady_state_report` plus the correction tier, as one stamped dict.
+
+    The width statistics are unchanged by the tier: a tier-3 correction is a
+    multiplicative shift of the mean, so `sig_ratio` and `sigma_T` describe
+    the same ensemble either way.
+    """
+    T_u, sig_ratio, sigma_T = steady_state_report(u, hc, m_da, mg_da)
+    rec = apply_tier(T_u, case=case, tier=tier, T_gas=T_gas,
+                     resolved=resolved)
+    rec["sig_ratio"] = sig_ratio
+    rec["sigma_T"] = sigma_T
+    rec["m_da"] = m_da
+    rec["mg_da"] = mg_da
+    return rec
+
+
+def tiered_report_set(entries, tier="auto", T_gas=T_GAS):
+    """Report a whole table or fit at one tier -- all points or none.
+
+    `entries` is a sequence of dicts, each with a `case` and a tier-2 `T_u`
+    (optionally `T_u_ci95` and any extra keys, which are carried through).
+    Returns `(rows, resolved)`; every row is stamped with the same tier, and
+    `resolved` says why that tier and what each condition could have reached.
+    """
+    entries = list(entries)
+    resolved = resolve_tier([e.get("case") for e in entries], tier)
+    rows = []
+    for e in entries:
+        rec = apply_tier(e["T_u"], case=e.get("case"), tier=tier,
+                         T_u_ci95=e.get("T_u_ci95"), T_gas=T_gas,
+                         resolved=resolved)
+        for k, v in e.items():
+            if k not in ("T_u", "case", "T_u_ci95"):
+                rec.setdefault(k, v)
+        rows.append(rec)
+    return rows, resolved

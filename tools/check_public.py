@@ -104,6 +104,64 @@ check_true("REPORTED primary is the ambient-driven T_u",
            physics.REPORTED["primary"] == "T_u_amb")
 
 print()
+print("--- the correction-tier ladder " + "-" * 43)
+# The ladder is a declaration, so what a check can verify is that it stays
+# well-formed and that its two structural rules are enforced in code rather
+# than described in prose.
+check_true("tiers are levels 0..3, contiguous",
+           [t.level for t in physics.CORRECTION_TIERS] == [0, 1, 2, 3])
+check_true("tier 0 (as-recorded) is prohibited",
+           physics.tier(0).prohibited and not any(
+               t.prohibited for t in physics.CORRECTION_TIERS[1:]))
+check_true("every tier names what it does NOT remove",
+           all(t.leaves for t in physics.CORRECTION_TIERS[1:]))
+check_true("REPORTED carries the tier vocabulary",
+           physics.REPORTED["tier_floor"] == 1
+           and physics.REPORTED["tier_default"] == 2
+           and physics.REPORTED["tier_best"] == physics.MAX_TIER)
+check_true("tier() resolves by level and by name",
+           physics.tier(3) is physics.tier("per-condition self-consistent"))
+
+# The store: every entry must be a licensed, provenance-stamped reduction of
+# the excess, and its two uncertainties must be smaller than the correction.
+from pyrometer import mc, sc   # noqa: E402
+check_true("every stored correction is licensed and stamped",
+           bool(sc.CORRECTIONS) and all(
+               c.licensed and c.source and c.licence
+               for c in sc.CORRECTIONS.values()))
+check_true("every stored correction reduces the excess",
+           all(T_GAS < c.apply(600.0) < 600.0 for c in sc.CORRECTIONS.values()))
+check_true("stored uncertainties are smaller than the corrections",
+           all(0.0 < c.sig_total < c.f for c in sc.CORRECTIONS.values()))
+# ...and the one-tier rule: a set falls back together, and an explicit request
+# for a tier some member cannot reach is refused rather than silently dropped.
+_measured = sc.measured_cases()[0]
+_rows, _res = mc.tiered_report_set(
+    [{"case": _measured, "T_u": 600.0}, {"case": None, "T_u": 600.0}])
+check_true("a mixed set falls back to tier 2 together",
+           _res["level"] == 2 and len({r["tier"] for r in _rows}) == 1
+           and all(r["dT_correction_K"] == 0.0 for r in _rows))
+try:
+    mc.tiered_report_set([{"case": _measured, "T_u": 600.0},
+                          {"case": None, "T_u": 600.0}], tier=3)
+    check_true("an unreachable tier request is refused", False)
+except ValueError:
+    check_true("an unreachable tier request is refused", True)
+try:
+    mc.apply_tier(600.0, case=_measured, tier=0)
+    check_true("tier 0 cannot be requested", False)
+except ValueError:
+    check_true("tier 0 cannot be requested", True)
+_t3 = mc.apply_tier(600.0, case=_measured)
+check_true("a tier-3 report stamps its tier, correction and provenance",
+           _t3["tier"] == 3 and _t3["T_u"] < _t3["T_u_tier2"]
+           and _t3["correction_source"] and _t3["leaves"])
+_t2 = mc.apply_tier(600.0, case=None)
+check_true("a tier-2 report states the systematic it leaves standing",
+           _t2["tier"] == 2 and _t2["systematic_frac_excess"] == sc.BAND
+           and _t2["systematic_K"][0] < 0.0)
+
+print()
 print("--- metric null on a synthetic Boltzmann pool " + "-" * 28)
 g = rng.stream("check-public-null")
 v_null = metric.maxwellian_pool(100_000, 500.0, MI, g)
@@ -150,6 +208,28 @@ else:
     T_u, sig_ratio, _sigma_T = mc.steady_state_report(u, hc, M_DA)
     check("T_u zero-field control", T_u, T_GAS, 3.0, "K")
     check("sigma_u/sigma_B canonical at zero field", sig_ratio, 1.0, 0.05)
+
+    print()
+    print("--- self-consistent stepper: the zero-field control " + "-" * 21)
+    # The control the headline dynamics variant was selected on: no drive,
+    # ensemble initialised exactly at the bath temperature, and the internal
+    # steady state must stay there with **no** recoil correction applied --
+    # the correction the exogenous estimator needs is precisely what a
+    # recoiling ion supplies for itself. Every rejected variant fails this by
+    # 10-140 K, so a reduced, seeded ensemble is enough to catch a broken one.
+    # Data-free: the drive is absent and the ion is its own driver.
+    ctrl = sc.zero_field_control(M_DA, hc, rng.stream("check-public-sc"),
+                                 n_ens=900, n_coll=2000)
+    check("SC zero-field control (no recoil correction)", ctrl["T_int"],
+          T_GAS, 2.0, "K")
+    check("  sigma_u/sigma_B canonical", ctrl["sig_ratio"], 1.0, 0.03)
+    check_true("  cap rate dominated the hazard (no clipping)",
+               ctrl["clip_count"] == 0)
+    # ...and the variant it certifies is the one every stored correction was
+    # measured with, so a change to either invalidates the store.
+    check_true("HEADLINE is the certified variant",
+               sc.HEADLINE == {"rate": "pa", "bookkeeping": "conserving",
+                               "va_reduced": True})
 
 print()
 if SKIPPED:

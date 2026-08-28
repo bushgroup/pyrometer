@@ -24,6 +24,15 @@ The reported set is declared in code as `pyrometer.physics.REPORTED`:
 - **`Z_K`** and **`dT_coll`**, signed diagnostics of non-Boltzmann shape, with `Q_het` and
   `Q_shape` partitioning its mechanism (`pyrometer.metric`).
 
+Every reported number also states its **correction tier**: how much of the known error it has
+actually had removed, as opposed to merely stated. The ladder is declared in
+`pyrometer.physics.CORRECTION_TIERS` and runs from the as-recorded pool (prohibited), through the
+ambient pool and the recoil correction that every internal temperature carries, to a correction
+measured at that one condition against the self-consistent, mutually recoiling model in
+`pyrometer.sc`. Two rules are enforced rather than recommended: a report carries its tier, and one
+table or fit uses a single tier for all of its points, because a mixture of tiers biases any
+quantity read off the differences between conditions.
+
 ## Fresh clone
 
 ```
@@ -48,7 +57,8 @@ file entering history.
 
 ```
 src/pyrometer/   constants, dataset registry, trajectory ingestion, heat capacity, physics
-                 primitives, internal-energy MC, the non-Boltzmann metric, the benchmark-case
+                 primitives, internal-energy MC, the self-consistent MC with its correction
+                 store and licensing workflow, the non-Boltzmann metric, the benchmark-case
                  registry, and figure/results conventions
 tools/           bootstrap.py (fetches external/) and check_public.py (the self-check)
 external/        two other labs' published code, cloned in place by bootstrap.py and imported

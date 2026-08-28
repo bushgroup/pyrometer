@@ -282,7 +282,148 @@ REPORTED = {
     "never": "T_pipe_E",
     "never_note": "as-recorded second moment. Not an estimator of any ensemble "
                   "temperature; it is T_amb_E + pipe_bias_dT().",
+    # Which corrections a reported number carries -- see CORRECTION_TIERS.
+    "tier_floor": 1,
+    "tier_default": 2,
+    "tier_best": 3,
+    "tier_note": "every reported quantity states its correction tier. Tier 1 "
+                 "(ambient) is the mandatory floor; tier 2 is the standing "
+                 "default for T_u_amb; tier 3 applies where the condition is "
+                 "licensed and its correction measured. See CORRECTION_TIERS "
+                 "and pyrometer.mc.tiered_report.",
+    "tier_rule": "one tier per table or fit -- all points or none; a set "
+                 "falls back to the highest tier every member can reach.",
 }
+
+
+# ---------------------------------------------------------------------------
+# The correction-tier ladder: which errors a reported number has had removed.
+#
+# The project already applied this ladder implicitly -- the recorded pool is
+# never reported, the pipe weighting is always removed, `recoil_correct` is
+# always applied to the exogenous MC steady state, and (lab record, task 50)
+# a per-condition self-consistent correction is now defensible where it is
+# licensed. Declaring it makes two things structural rather than advisory:
+# a report states its tier, and a table or fit uses **one** tier throughout.
+#
+# The one-tier rule is a measurement, not tidiness. Propagating corrections
+# through a six-point Eyring fit consistently moves the barrier enthalpy by
+# +0.12 kJ/mol (the shift lands in the entropy instead, +3.4 J/mol/K, about
+# 1 sigma); a uniform pooled correction by -0.38; but *mixing* the two --
+# per-condition values at five points and the pooled band at the sixth --
+# moves it by -2.9 kJ/mol, comparable to that fit's own statistical error,
+# because a slope reads the differential between points (lab record, task 50).
+# ---------------------------------------------------------------------------
+
+class CorrectionTier:
+    """One rung of the declared error-reduction ladder.
+
+    `transform` names what is applied, `removes` what that takes out,
+    `leaves` what it explicitly does *not* -- the list a reader needs in order
+    to know what a number at this tier still carries -- and `validity` the
+    conditions under which the rung may be used at all.
+    """
+
+    def __init__(self, level, name, transform, removes, leaves, validity,
+                 prohibited=False, note=""):
+        self.level = int(level)
+        self.name = name
+        self.transform = transform
+        self.removes = tuple(removes)
+        self.leaves = tuple(leaves)
+        self.validity = validity
+        self.prohibited = bool(prohibited)
+        self.note = note
+
+    def __repr__(self):
+        return "<CorrectionTier {} {}{}>".format(
+            self.level, self.name, " PROHIBITED" if self.prohibited else "")
+
+
+CORRECTION_TIERS = (
+    CorrectionTier(
+        0, "as-recorded",
+        transform="none: the statistic is taken on the recorded pool as the "
+                  "trajectory file writes it",
+        removes=(),
+        leaves=("the one-sided collision-rate weighting of the ion velocity, "
+                "which is shape-correlated and reaches +307 K at the hardest "
+                "real condition measured",),
+        validity="never, for any reported temperature",
+        prohibited=True,
+        note="This is what `never`/`T_pipe_E` above names. Kept in the ladder "
+             "so the prohibition is a rung with a reason rather than a bare "
+             "rule."),
+    CorrectionTier(
+        1, "ambient",
+        transform="ambient_weights() / ambient_pool(): invert the HS1 "
+                  "recording rule",
+        removes=("the recording-rule weighting, exactly and without any "
+                 "assumption about the ion's velocity distribution",),
+        leaves=("everything downstream of the pool -- estimator bias, "
+                "modelling residuals",),
+        validity="always; the mandatory floor for every reported quantity. "
+                 "Costs variance only mildly (1/nu up-weights the densely "
+                 "sampled slow ions).",
+        note="T_amb_E and every pool-level quantity live at this tier."),
+    CorrectionTier(
+        2, "recoil-corrected exogenous",
+        transform="mc.simulate on the tier-1 pool, then recoil_correct()",
+        removes=("the missing recoil back-reaction of the exogenous velocity "
+                 "stream, exactly at both anchors: T_gas at zero field and "
+                 "the Wannier form in the drift limit",),
+        leaves=("the exogenous-driving residual against a self-consistent, "
+                "recoiling ion -- a few per cent of the excess over T_gas, "
+                "quoted as a systematic rather than removed",
+                "the velocity-dependent pseudo-atom mass",),
+        validity="the plain-MB gas-partner convention only (see Convention "
+                 "above); the residual band was measured on coherent and "
+                 "Boltzmann-type driving and does not transfer to mixture or "
+                 "DC-drift conditions unchanged.",
+        note="The standing default for T_u_amb, and the fallback wherever "
+             "tier 3 is unavailable. `pyrometer.sc.BAND` carries the "
+             "systematic this tier leaves in place."),
+    CorrectionTier(
+        3, "per-condition self-consistent",
+        transform="tier 2 divided through by the condition's own measured "
+                  "exogenous residual: T_gas + (T_u - T_gas)/(1 + f)",
+        removes=("the exogenous-driving residual itself, at this condition "
+                 "rather than pooled -- worth -7 to -24 K on the conditions "
+                 "measured so far",),
+        leaves=("the self-consistent model class's own scope: the "
+                "pseudo-atom transfer function stays common-mode, and the "
+                "reference truth is that model's steady state, not nature's",),
+        validity="requires a licence (deterministic drive: Q_het decaying at "
+                 "dwell windows, AND no unexplained bimodal driven "
+                 "component -- neither gate alone) and a measurement in "
+                 "pyrometer.sc.CORRECTIONS for this exact condition.",
+        note="Preferred over the tier-2 band wherever available, and required "
+             "above ~800 K of driving, where the pooled band no longer "
+             "brackets the measured residual."),
+)
+
+TIERS_BY_LEVEL = {t.level: t for t in CORRECTION_TIERS}
+TIERS_BY_NAME = {t.name: t for t in CORRECTION_TIERS}
+MAX_TIER = max(TIERS_BY_LEVEL)
+
+
+def tier(level_or_name):
+    """The `CorrectionTier` for a level (0-3) or its name."""
+    if isinstance(level_or_name, CorrectionTier):
+        return level_or_name
+    if isinstance(level_or_name, str):
+        try:
+            return TIERS_BY_NAME[level_or_name]
+        except KeyError:
+            raise ValueError("unknown correction tier {!r}; names are {}"
+                             .format(level_or_name,
+                                     sorted(TIERS_BY_NAME))) from None
+    try:
+        return TIERS_BY_LEVEL[int(level_or_name)]
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("unknown correction tier {!r}; levels are {}"
+                         .format(level_or_name,
+                                 sorted(TIERS_BY_LEVEL))) from None
 
 
 def record_rate(v_ion, T_gas=T_GAS, mg=MG, lam=0.0):
