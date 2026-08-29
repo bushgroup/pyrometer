@@ -293,6 +293,13 @@ REPORTED = {
                  "and pyrometer.mc.tiered_report.",
     "tier_rule": "one tier per table or fit -- all points or none; a set "
                  "falls back to the highest tier every member can reach.",
+    "time_resolved": "window_report",
+    "time_resolved_note": "windowed T_u(t)/u(t): pyrometer.timeseries."
+                          "window_report -- per-window ambient weighting + "
+                          "reduced exogenous MC, tier-stamped, capped at "
+                          "tier 2 (the per-condition tier-3 corrections are "
+                          "steady-state measurements, not validated on "
+                          "transient windows).",
 }
 
 

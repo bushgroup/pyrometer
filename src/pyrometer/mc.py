@@ -113,6 +113,9 @@ def steady_state_report(u, hc, m_da, mg_da=MG_DA):
 # uses one tier for all of its points or none of them, and an explicit request
 # for a tier a condition cannot reach is an error, not a silent downgrade.
 # Only `tier="auto"` falls back, and it falls back for the whole set together.
+#
+# Time-resolved reports (`pyrometer.timeseries`) reuse this pathway unchanged
+# but cap at tier 2 -- see `timeseries.resolve_tier` for the reason.
 # ---------------------------------------------------------------------------
 
 def resolve_tier(cases, tier="auto"):

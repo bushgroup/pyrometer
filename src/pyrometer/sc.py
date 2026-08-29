@@ -107,6 +107,8 @@ Consequence for callers: a run meant to *match* a real condition must set its
 drive frequency against the model's own `nu_drag` at the achieved driving
 (what `measure_correction` does), or pass a `nu_ref` measured from that
 condition's event rate. Do not read the default as a physical rate.
+`condition_clock()` computes that matched `nu_ref` (and the drive placement)
+from a benchmark case's own event rate.
 """
 
 import time
@@ -819,6 +821,94 @@ def license_condition(v_ion, tof, m_da, rng, T_u_est=None, drive_axis=1,
     }
 
 
+def nu_ref_from_rate(nu_coll_s, v_ion, T_gas=T_GAS):
+    """The `nu_ref` that puts `run()`'s clock on a condition's own rate.
+
+    `run()` sets hazard(v) = C * mean_rel_speed(|v|) with C = nu_ref / mrs0
+    (its rate-normalisation block), and a condition's recorded per-ion event
+    rate is the ambient time average of that hazard, so
+
+        nu_ref = nu_coll_s * mrs0 / <mean_rel_speed(|v|)>_amb
+
+    with the ambient mean taken under `physics.ambient_weights` on the
+    recorded pool `v_ion` (which makes it the harmonic mean of the recorded
+    per-event rates -- exactly the inversion of the recording rule).
+    `nu_coll_s` is events per second **per ion**.
+    """
+    from . import physics
+    v_ion = np.asarray(v_ion)
+    w = physics.ambient_weights(v_ion, T_gas)
+    speed = np.linalg.norm(v_ion, axis=1)
+    mrs_amb = float(np.average(mean_rel_speed(speed, T_gas), weights=w))
+    mrs0 = float(mean_rel_speed(1e-9, T_gas))
+    return float(nu_coll_s) * mrs0 / mrs_amb
+
+
+def condition_clock(case_key, n_ions=1, span_us=None,
+                    omega_over_nu_drag=None, omega_rad_s=None, T_u_est=None):
+    """Clock and drive placement matching `run()` to a named benchmark case.
+
+    Loads `benchmark.case(case_key).pool()` and measures the condition's own
+    per-ion event rate exactly as `license_condition`'s placement block does
+    (`nu_coll = n_events / span_s / n_ions`, span from the events themselves
+    unless `span_us` gives the segment's nominal window), the drag rate from
+    the same block, and the matched `nu_ref` via `nu_ref_from_rate`. Pass the
+    returned `nu_ref` into `run()` (and build the drive at the returned
+    `omega_rad_s`) to get `trace["t_us"]` / `track["t"]` on the condition's
+    own physical clock instead of `NU_REF_DEFAULT`'s, three orders of
+    magnitude slow -- see "The absolute rate scale" in the module docstring
+    (lab record, task 50).
+
+    Omega: an explicit `omega_rad_s` wins, then an explicit
+    `omega_over_nu_drag`; otherwise the ratio auto-fills from this case's
+    stored measurement (`correction(case_key).omega_over_nu_drag`) where one
+    exists, and both come back `None` for a case with neither.
+    """
+    from . import benchmark, physics
+    c = benchmark.case(case_key)
+    v_ion, tof, m_da = c.pool()
+    v_ion = np.asarray(v_ion)
+    tof = np.asarray(tof, dtype=float)
+    mi = m_da * DA
+    mu = mi * MG / (mi + MG)
+
+    span = ((float(tof[-1]) - float(tof[0])) if span_us is None
+            else float(span_us))
+    span_s = span * 1e-6
+    nu_coll = v_ion.shape[0] / span_s / max(int(n_ions), 1) if span_s > 0 \
+        else float("nan")
+
+    # drag placement, license_condition's block verbatim
+    w = physics.ambient_weights(v_ion)
+    v2 = np.einsum("ij,ij->i", v_ion, v_ion)
+    v2_amb = float(np.average(v2, weights=w))
+    T_amb_E = mu * (v2_amb + 3.0 * KB * T_GAS / MG) / (3.0 * KB)
+    speed = np.sqrt(v2)
+    T_pa = T_amb_E if T_u_est is None else float(T_u_est)
+    ma = pseudoatom_mass_n2(np.full(speed.shape, T_pa), speed) * DA
+    gamma = float(np.mean(2.0 * ma * MG / ((ma + MG) * mi)))
+    nu_drag = gamma * nu_coll
+
+    nu_ref = nu_ref_from_rate(nu_coll, v_ion)
+
+    if omega_rad_s is not None:
+        ratio = float(omega_rad_s) / nu_drag
+    elif omega_over_nu_drag is not None:
+        ratio = float(omega_over_nu_drag)
+        omega_rad_s = ratio * nu_drag
+    else:
+        corr = correction(case_key)
+        ratio = None if corr is None else corr.omega_over_nu_drag
+        omega_rad_s = None if ratio is None else ratio * nu_drag
+
+    return {"case": case_key, "m_da": float(m_da),
+            "n_events": int(v_ion.shape[0]), "span_us": float(span),
+            "nu_coll_s": float(nu_coll), "gamma_drag": gamma,
+            "nu_drag_s": float(nu_drag), "nu_ref": float(nu_ref),
+            "T_amb_E": float(T_amb_E),
+            "omega_over_nu_drag": ratio, "omega_rad_s": omega_rad_s}
+
+
 # ---------------------------------------------------------------------------
 # Measuring a new condition's correction: tune, match, measure.
 #
@@ -1154,6 +1244,7 @@ __all__ = ["NoDrive", "CoherentDrive", "DriftDrive", "NoiseDrive", "run",
            "HEADLINE", "NU_REF_DEFAULT", "SIG_G", "T_amb_E_from_v2",
            "Correction", "CORRECTIONS", "BAND", "BAND_NOTE", "correction",
            "measured_cases", "bimodality", "license_condition",
+           "nu_ref_from_rate", "condition_clock",
            "model_rates", "tune_amplitude", "qhet_tracks",
            "sc_vs_exogenous", "measure_correction", "zero_field_control",
            "Q_HET_WIDTH_THRESHOLD", "Q_HET_LICENCE_MAX",
