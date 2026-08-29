@@ -1,14 +1,14 @@
-"""Fetch the read-only reference checkouts a clone cannot ship: clone the two
-reference repos at their pinned commits into external/ and extract GetIonSPA's
+"""Fetch the read-only reference checkout a clone cannot ship: clone
+prellgroup/GetIonSPA at its pinned commit into external/ and extract its
 release zip.
 
-`pyrometer.external` requires `external/translational-temperature/` and
-`external/GetIonSPA/` to be present (import in place, never vendor: both are
-the published record of the two labs' methods, and every number this project
-reports is meant to be comparable to what their code does), but they are not
-ours to redistribute, so they are excluded from this repo. This script clones
-them at the commits this project has been validated against, which enables
-the external-dependent checks in `uv run tools/check_public.py`.
+`pyrometer.external` requires `external/GetIonSPA/` to be present (import in
+place, never vendor: it is the published record of that lab's method, it is
+still evolving, and every number this project reports is meant to be
+comparable to what their code does), but it is not ours to redistribute, so it
+is excluded from this repo. This script clones it at the commit this project
+has been validated against, which enables the external-dependent checks in
+`uv run tools/check_public.py`.
 
 GetIonSPA's `main` branch is README/LICENSE only -- the actual programs ship
 as a zip attached to a release *tag*, not committed to any branch. So
@@ -28,15 +28,20 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 EXTERNAL = os.path.join(ROOT, "external")
 
 # Pinned 2026-08-19/20 (lab record, tasks 02 and 22).
-TRANSLATIONAL_URL = "https://github.com/bushgroup/translational-temperature.git"
-TRANSLATIONAL_COMMIT = "6b51d4c"
+#
+# bushgroup/translational-temperature was cloned here too until task 61
+# (2026-08-29) retired the dependency. Kept as provenance rather than deleted:
+# https://github.com/bushgroup/translational-temperature at commit 6b51d4c is
+# the source `physics.lsq_baseline`'s least-squares baseline was transcribed
+# from, and the origin of the two trajectory files now in the lab repo's
+# data-sample/. That repo is public and frozen at that commit, so it is also
+# where anything dropped is re-fetched from.
 GETIONSPA_URL = "https://github.com/prellgroup/GetIonSPA.git"
 GETIONSPA_COMMIT = "e6cc4a2"           # main, README/LICENSE only
 GETIONSPA_RELEASE_TAG = "IonSPAfull1.0"  # the actual programs, as a zip blob
 GETIONSPA_RELEASE_ZIP = "IonSPA-main.zip"
 
-# The paths pyrometer.external actually reads -- verified after cloning.
-_TT_DATA = os.path.join(EXTERNAL, "translational-temperature", "data-sample")
+# The path pyrometer.external actually reads -- verified after cloning.
 _HCPROFILES = os.path.join(EXTERNAL, "GetIonSPA", "release", "ionspa", "hcprofiles2.json")
 
 
@@ -91,18 +96,17 @@ def bootstrap_getionspa():
 
 def main():
     os.makedirs(EXTERNAL, exist_ok=True)
-    clone_and_checkout("translational-temperature", TRANSLATIONAL_URL, TRANSLATIONAL_COMMIT)
     bootstrap_getionspa()
 
     print()
-    missing = [p for p in (_TT_DATA, _HCPROFILES) if not os.path.exists(p)]
+    missing = [p for p in (_HCPROFILES,) if not os.path.exists(p)]
     if missing:
         print("MISSING after clone (repo layout may have changed upstream):")
         for p in missing:
             print(" -", p)
         sys.exit(1)
-    print("Both reference checkouts present and pyrometer.external's expected "
-          "paths resolve.")
+    print("The reference checkout is present and pyrometer.external's expected "
+          "path resolves.")
     print()
     print("Next: uv run tools/check_public.py")
 

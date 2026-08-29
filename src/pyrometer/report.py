@@ -65,11 +65,19 @@ def figs_dir(task):
 
 
 def _repo_state():
-    """Short description of the read-only reference checkouts' commits, if known,
-    plus this project's own -- added once version control existed (lab record, task 22). Kept under the meta key "repos" for continuity with every archived results.json."""
+    """Short description of the read-only reference checkout's commit, if known,
+    plus this project's own -- added once version control existed (lab record, task 22).
+
+    Kept under the meta key "repos" (plural) for continuity with every archived
+    results.json, even though only one checkout is left: task 61 retired
+    bushgroup/translational-temperature, and results files written before that
+    carry a "translational-temperature" key that new ones do not. The
+    continuity promise is about the *key*, not about which repos appear under
+    it -- reading an archived file back must not need a schema version.
+    """
     from . import EXTERNAL, ROOT
     out = {}
-    for name in ("translational-temperature", "GetIonSPA"):
+    for name in ("GetIonSPA",):
         path = os.path.join(EXTERNAL, name)
         try:
             rev = subprocess.run(["git", "-C", path, "rev-parse", "--short", "HEAD"],

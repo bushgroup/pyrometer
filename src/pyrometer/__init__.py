@@ -23,8 +23,8 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                     "..", ".."))
 SRC = os.path.join(ROOT, "src")
 DOCS = os.path.join(ROOT, "docs")
-# Read-only reference checkouts (bushgroup/translational-temperature,
-# prellgroup/GetIonSPA), cloned by `uv run tools/bootstrap.py`. See external.py.
+# Read-only reference checkout (prellgroup/GetIonSPA), cloned by
+# `uv run tools/bootstrap.py`. See external.py.
 EXTERNAL = os.path.join(ROOT, "external")
 CACHE = os.path.join(ROOT, "cache")          # shared trajectory parse cache
 
@@ -54,6 +54,11 @@ EXPLORATIONS = _lab_dir("explorations")
 # bulk git-excluded there.
 DATA_PROJECT = _lab_dir("data-project")
 DATA_EXPERIMENT = _lab_dir("data-experiment")
+# The two legacy SIMION trajectories the benchmark set needs, moved out of the
+# (now retired) bushgroup/translational-temperature checkout by lab record,
+# task 61. Legacy in the strict sense: their simulation conditions were not
+# recorded at generation time -- see the lab data-sample README.
+DATA_SAMPLE = _lab_dir("data-sample")
 
 # --- physical constants (SI unless suffixed) ------------------------------
 KB = 1.380649e-23          # J/K
@@ -78,6 +83,6 @@ ALPHA_N2 = 1.7403e-30      # N2 polarizability volume, m^3
 MASTER_SEED = 20260818
 
 __all__ = ["ROOT", "SRC", "DOCS", "EXTERNAL", "NOTES", "EXPLORATIONS", "CACHE",
-           "DATA_PROJECT", "DATA_EXPERIMENT",
+           "DATA_PROJECT", "DATA_EXPERIMENT", "DATA_SAMPLE",
            "KB", "AV", "DA", "QE", "EPS0", "EV",
            "T_GAS", "MG_DA", "MG", "ALPHA_N2", "MASTER_SEED"]

@@ -19,9 +19,9 @@ if you are reading this file *without* that import, you have a public clone — 
   it exercises the external-dependent layers when `external/` is present. The lab-side
   regression (`check_core.py`, run from the lab repo root) is the stronger gate; run both
   when you have the lab checkout.
-- **`external/` is read-only reference material** (two other labs' published code, fetched by
-  `uv run tools/bootstrap.py` at pinned commits). Never vendor, edit or reformat it.
-  `pyrometer.external` is the only module that knows its layout.
+- **`external/` is read-only reference material** (another lab's published code —
+  `prellgroup/GetIonSPA` — fetched by `uv run tools/bootstrap.py` at a pinned commit). Never
+  vendor, edit or reformat it. `pyrometer.external` is the only module that knows its layout.
 - **Lab-side paths resolve through `pyrometer._lab_dir`**: `$PYROMETER_LAB`, then this root,
   then the sibling `../pyrometer-lab`. Code in `src/` must keep referring to lab material in
   opaque form ("lab record, task NN"), never by a path that only resolves lab-side.

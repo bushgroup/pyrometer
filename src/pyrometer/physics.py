@@ -12,7 +12,7 @@ from scipy.special import erf
 from scipy.optimize import leastsq
 
 from . import KB, DA, MASTER_SEED, MG, MG_DA, T_GAS
-from . import external
+from .rng import gas_draw as _gas_draw, stream as _stream
 
 # Exact reference values of the shape metrics for any Maxwell-Boltzmann
 # relative-speed distribution, at any temperature and reduced mass.
@@ -617,40 +617,122 @@ def T_mean_energy(s, w=None, mu=None, dof=3.0):
 # ---------------------------------------------------------------------------
 # The current method: least-squares Boltzmann fit of f(s).
 #
-# Wraps the Bush `relative_speed_distribution` class rather than
-# reimplementing it, so the baseline every strategy is compared against is
-# bit-compatible with the published pipeline.
+# Transcribed from `src/iontemperature.py:relative_speed_distribution` in
+# bushgroup/translational-temperature at commit 6b51d4c -- the grid
+# (`np.arange(low, high, step)`, so `high` is excluded), the gas draw, the
+# `density=True` histogram, the one-parameter `leastsq` and the residual
+# convention are that class's `__init__` / `thermal_velocities` /
+# `generate_density` / `boltzmann_speeds` / `residual` / `optimize`.
+# Transcribed rather than imported (lab record, task 61) now that upstream is
+# frozen: a frozen repo cannot silently fork, and importing it cost a large
+# clone, a sys.path mutation, a module-scope matplotlib import in every script
+# that touched the baseline, and a control a public clone could not run.
+#
+# Two deliberate departures from the published class, both measured before the
+# dependency was cut (lab record, task 61):
+#
+# 1. **CODATA k_B** (pyrometer.KB = 1.380649e-23) in place of the class's
+#    hardcoded 1.38066e-23. The model density depends on k and T only through
+#    the product kT, so this is an exact rescaling: T reads high by
+#    k_TT/k_B - 1 = +7.97e-6, i.e. +0.0024 to +0.0040 K over the conditions
+#    measured -- two orders of magnitude below the run-to-run floor below.
+#    Handed the *same* gas draw, the transcription reproduces the published
+#    path's density array bit-identically and its fitted T to within 8.6e-8 K
+#    of that pure-constant prediction.
+# 2. **`rng.stream` / `rng.gas_draw`** in place of numpy's legacy global RNG.
+#    End to end (each path making its own draw), the two agree on all three
+#    conditions x both grids: largest mean shift +0.31 K over 12 repeats,
+#    every interval overlapping, misfit means within 5e-4.
 # ---------------------------------------------------------------------------
 
+class _SpeedDistribution:
+    """The fitted relative-speed distribution `lsq_baseline` returns.
+
+    Exposes exactly the four members lab code touches on the object the
+    published class used to return -- `v_centers`, `density`, `residual(T)`
+    and `boltzmann_speeds(T)` -- and nothing else. It is deliberately not the
+    published class: that one also carried the trajectory importer, the
+    plotting methods and the i.i.d.-row bootstrap this project does not use
+    (`rng.block_bootstrap` explains why).
+    """
+
+    __slots__ = ("v_edges", "v_centers", "density", "mu", "T_gas")
+
+    def __init__(self, v_edges, v_centers, density, mu, T_gas):
+        self.v_edges = v_edges
+        self.v_centers = v_centers
+        self.density = density
+        self.mu = mu
+        self.T_gas = T_gas
+
+    def boltzmann_speeds(self, T):
+        """The model density on this grid, at temperature T."""
+        # Deferred: `metric` imports from `physics`, so the dependency can
+        # only run this way round. Shared rather than re-typed so `misfit`
+        # here and `metric.fit_boltzmann`'s cannot drift apart.
+        from .metric import boltzmann_speeds
+        return boltzmann_speeds(T, self.mu, v=self.v_centers)
+
+    def residual(self, T):
+        return self.boltzmann_speeds(T) - self.density
+
+
+def lsq_grid(high=2000.0, low=0.0, step=20.0):
+    """(edges, centers) of the current method's speed grid.
+
+    `np.arange` excludes the stop, so `high=2000` gives edges 0..1980 and 99
+    bins -- there is no bin ending at `high`. Kept exact because `misfit` is
+    only comparable between fits computed on the same grid.
+    """
+    edges = np.arange(low, high, step)
+    return edges, 0.5 * (edges[:-1] + edges[1:])
+
+
 def lsq_baseline(v_ion, m_da, T_gas=T_GAS, high=2000.0, T0=None,
-                 seed=MASTER_SEED):
+                 seed=MASTER_SEED, rng=None, v_gas=None):
     """(T_star, misfit, dist) for the current least-squares Boltzmann method.
 
     misfit is ||residual|| / ||density||, the relative fit residual used as
-    task 08's metric (i) numerator.
+    task 08's metric (i) numerator. `dist` carries `v_centers`, `density`,
+    `residual(T)` and `boltzmann_speeds(T)`.
 
-    **The baseline is stochastic.** `iontemperature.py` line 61 draws the gas
-    partner velocities from numpy's *legacy global* RNG, unseeded, so repeated
-    calls on identical input differ: measured run-to-run sd 0.35 K (GRGDS2+)
-    to 0.53 K (UBQ 5Vguard), range up to 1.4 K, with misfit sd ~7e-4. The
+    **The baseline is stochastic**, and the cause is the gas draw itself: the
+    method pairs each ion velocity with a freshly drawn Maxwell-Boltzmann gas
+    partner, so the relative-speed histogram -- and the temperature fitted to
+    it -- is a single realisation. Measured run-to-run sd 0.35 K (GRGDS2+) to
+    0.53 K (UBQ 5Vguard), range up to 1.4 K, with misfit sd ~7e-4. The
     archived T_lsq values are therefore each a single draw, and any estimator
     comparison at the ~1 K level must treat this as a noise floor (relevant to
     task 08 metric (i)).
 
-    `seed` sets that legacy global seed so the baseline is reproducible; this
-    is the only place in `pyrometer` that touches the legacy global RNG, and it is
-    unavoidable because the repo code uses it. Pass seed=None to leave the
-    global state alone and get the historical unseeded behaviour.
+    Controlling the draw, in increasing order of directness:
+
+    * `seed` seeds the named stream, so the baseline is reproducible.
+      `seed=None` draws from fresh entropy -- the historical unseeded
+      behaviour, and the only way to sample the floor above.
+    * `rng` takes a Generator, overriding `seed`.
+    * `v_gas` takes the drawn gas velocities themselves, shape `v_ion.shape`.
+      This is what makes **common random numbers** possible here: hand the
+      same `rng.gas_draw(...)` array to `lsq_baseline` and to the estimators
+      it is differenced against, and the difference stops being swamped by
+      independent sampling noise (`rng.py` requirement 2). The published class
+      drew internally and could not be handed a pool, so the baseline was the
+      one estimator excluded from that discipline.
     """
-    if seed is not None:
-        np.random.seed(seed)
-    it = external.iontemperature()
-    d = it.relative_speed_distribution(m=m_da, M=MG_DA, T=T_gas, high=high)
-    d.v_ion = v_ion
-    d.generate_density()
-    T_star = d.optimize(T0=T_gas if T0 is None else T0)
-    resid = d.residual(T_star)
-    misfit = float(np.linalg.norm(resid) / np.linalg.norm(d.density))
+    mi = m_da * DA
+    mu = mi * MG / (mi + MG)
+    edges, centers = lsq_grid(high)
+    if v_gas is None:
+        if rng is None:
+            rng = (_stream("lsq-gas", seed=seed) if seed is not None
+                   else np.random.default_rng())
+        v_gas = _gas_draw(v_ion.shape, T=T_gas, mg=MG, rng=rng)
+    s = np.sqrt(np.sum(np.square(v_ion - v_gas), axis=1))
+    density = np.histogram(s, bins=edges, density=True)[0]
+    d = _SpeedDistribution(edges, centers, density, mu, T_gas)
+    T_star = leastsq(d.residual, [T_gas if T0 is None else T0])[0][0]
+    misfit = float(np.linalg.norm(d.residual(T_star))
+                   / np.linalg.norm(d.density))
     return float(T_star), misfit, d
 
 

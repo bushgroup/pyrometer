@@ -32,9 +32,11 @@ resampling that the current method's stochastic gas partner introduces
 
 Provenance: `Sigma` and the `3 + x` collision-energy calibration are moved
 here verbatim from the task 04 exploration's cw.py (lab record) because the
-metric needs them; the grid and the analytic Boltzmann family match
-`external/translational-temperature/src/iontemperature.py` so `misfit` is the
-same number the published pipeline computes.
+metric needs them; the grid and the analytic Boltzmann family are transcribed
+from `src/iontemperature.py:relative_speed_distribution` in
+bushgroup/translational-temperature at commit 6b51d4c, so `misfit` is the same
+number the published pipeline computes. `physics.lsq_baseline` shares
+`boltzmann_speeds` from here rather than keeping a second copy (task 61).
 """
 
 import numpy as np
@@ -46,7 +48,8 @@ from .rng import stream
 
 # The current method's default grid: relative_speed_distribution(high=2000,
 # step=20).  Fits are computed on this grid so `misfit` is comparable with
-# pyrometer.physics.lsq_baseline.
+# pyrometer.physics.lsq_baseline, whose `lsq_grid()` builds the same thing at
+# an arbitrary `high`.
 V_EDGES = np.arange(0.0, 2000.0, 20.0)
 V_CENT = 0.5 * (V_EDGES[:-1] + V_EDGES[1:])
 DV = float(V_EDGES[1] - V_EDGES[0])

@@ -7,13 +7,13 @@ same `(v_ion, tof, m_da)` in every session, from the one master seed.
 
 Two kinds of case:
 
-* **real** -- a `data-sample` trajectory, optionally restricted to a time
-  window.  The windows matter: `trapped_BK_10Vamp_2.5Torr_25Vguard.txt.gz` is
+* **real** -- a `data-sample` trajectory (lab repo), optionally restricted to
+  a time window.  The windows matter: `trapped_BK_10Vamp_2.5Torr_25Vguard.txt.gz` is
   not a 25 V guard trajectory, it is a whole CLOCK activation sequence
   (5 V guard for 0-3200 us, ramp, 25 V for 3600-6800 us, ramp, 5 V for
-  7200-10400 us -- stated in `external/translational-temperature/notebooks/
-  Figure-5.ipynb`, and visible as v_rms 247 -> 436 -> 252 m/s).  Pooling it
-  whole mixes two conditions and manufactures a tail-heavy signature that is
+  7200-10400 us -- stated in the CLOCK Figure-5 notebook, lab record task 08,
+  and visible as v_rms 247 -> 436 -> 252 m/s).  Pooling it whole mixes two
+  conditions and manufactures a tail-heavy signature that is
   not a property of either.  Tasks 03/04/06 used the pooled file.
   `trapped_UBQ_10Vamp_2.5Torr_25Vguard.txt.gz` ("UBQ 25Vguard") is the same
   hazard on a second ion: an identically-timed whole CLOCK sequence at BK's
@@ -178,9 +178,8 @@ def _real(dataset_key, window=None):
             # Task 18: the BK/UBQ-pooled hazard (a whole CLOCK sequence
             # fitted as one condition) must not recur silently. Cheap
             # (no MC, no fit) so it runs on every unwindowed load; only
-            # warns, since a handful of real cases (GRGDS, UBQ-5Vguard) and
-            # the deliberate BK-pooled demonstration case are unwindowed on
-            # purpose. See metric.detect_pooling.
+            # warns, since the deliberate BK-pooled demonstration case is
+            # unwindowed on purpose. See metric.detect_pooling.
             rec = _metric.detect_pooling(v, tof, rng=stream("pooling-check:" + dataset_key))
             if rec["flag"]:
                 print("WARNING: benchmark._real({!r}) looks like it pools "
@@ -588,14 +587,14 @@ CASES = {c.key: c for c in [
          "called 'BK 25Vguard'. Kept as the demonstration case for what "
          "condition-pooling does to the metric, NOT as a physical condition.",
          _real("BK 25Vguard")),
-    Case("GRGDS", "real", 491.0, "mild",
-         "GRGDS2+, rf-confined drift cell, 6 V/cm, 10 V amplitude, N2, "
-         "40 ms single-ion trajectory.",
-         _real("GRGDS2+")),
-    Case("UBQ-5Vguard", "real", 8600.0, "mild",
-         "Ubiquitin 6+, TW-SLIM stationary wave, 5 V guard, 1 ms. The only "
-         "sample file that is a single condition throughout.",
-         _real("UBQ 5Vguard")),
+    # `GRGDS` and `UBQ-5Vguard` stood here until task 61 (2026-08-29) retired
+    # both conditions from the registry along with their trajectory files.
+    # Neither was in CORE_SET. The full record -- both entries verbatim, the
+    # standing unrecoverable-condition caveat on the 5 V guard file, and how to
+    # restore them from the frozen upstream -- is in `pyrometer.data` below
+    # DATASETS. GRGDS2+ was the set's only drift-cell (non-trapped,
+    # non-CLOCK) real case; the drift arm is now carried by task 25's
+    # generated conditions instead.
 
     # UBQ 6+ at BK's exact CLOCK conditions (10 Vpp/2.5 Torr), added 2026-08-18
     # (task 12). Same whole-sequence hazard as the BK file -- verified its own

@@ -12,7 +12,7 @@ import os
 
 import numpy as np
 
-from . import AV, CACHE, DA, DATA_PROJECT, EXPLORATIONS, KB, MG_DA
+from . import AV, CACHE, DA, DATA_PROJECT, DATA_SAMPLE, EXPLORATIONS, KB, MG_DA
 from . import external
 
 # Values still awaiting the supporting information requested by task 09.
@@ -24,20 +24,24 @@ from . import external
 # 5e-10). Nothing derived from it was ever provisional in substance. See
 # the lab note heat-capacities -- and do not switch to the `peptide90` profile,
 # which has no Paris counterpart and no documented provenance.
-# `ccs_A2` is provisional for the four data-sample files only. The task 23
+# `ccs_A2` is provisional for the legacy data-sample files only. The task 23
 # generated sweep's value is exact by construction: 12.6 nm^2 = 1260 A^2 is the
 # `_sigma_m2` the SIMION runs were actually flown with, read off the batch
 # notebook, not a literature guess. (Note it is *not* the 1500 A^2 carried by the
 # legacy `UBQ 25Vguard` entry for the same ion -- that one is the guess.)
 PROVISIONAL = {
-    "ccs_A2": "order-of-magnitude only for the data-sample files; sets the "
-              "Langevin fraction lambda (task 04). Needs literature CCS "
-              "values. Exact for the task 23 UBQ-sweep entries.",
+    "ccs_A2": "order-of-magnitude only for the legacy data-sample files; "
+              "sets the Langevin fraction lambda (task 04). Needs literature "
+              "CCS values. Exact for the task 23 UBQ-sweep entries.",
 }
 
 
 class Dataset:
-    """One SIMION trajectory condition from the Bush data-sample set."""
+    """One SIMION trajectory condition.
+
+    `root` selects the tree: None is the lab repo's `data-sample/` (the two
+    legacy files), "data-project" the documented generated sweeps.
+    """
 
     def __init__(self, key, fname, m_da, natoms, charge, ccs_A2,
                  hc_profile="peptide", gas="n2", note="", root=None):
@@ -50,10 +54,10 @@ class Dataset:
         self.hc_profile = hc_profile
         self.gas = gas
         self.note = note
-        # None -> external/translational-temperature/data-sample (the four
-        # sample files). "data-project" -> DATA_PROJECT, the documented
-        # guard-voltage sweep task 23 generates; `fname` is then relative to
-        # DATA_PROJECT and carries the set subdirectory, e.g.
+        # None -> DATA_SAMPLE/trajectories (the two legacy sample files;
+        # `fname` is the bare basename). "data-project" -> DATA_PROJECT, the
+        # documented guard-voltage sweep task 23 generates; `fname` is then
+        # relative to DATA_PROJECT and carries the set subdirectory, e.g.
         # "ubq-6plus/trajectories/<file>.txt.gz".
         self.root = root
 
@@ -78,13 +82,13 @@ class Dataset:
         return "<Dataset {} {} Da {}+>".format(self.key, self.m_da, self.charge)
 
 
-# The three conditions shipped in external/translational-temperature/data-sample.
+# The two legacy conditions in the lab repo's data-sample/ (moved there from
+# the retired bushgroup/translational-temperature checkout, task 61). Each is a
+# whole CLOCK activation sequence, not one condition -- segment before fitting.
 # m_da / natoms / charge as used by tasks 03 and 04; ccs_A2 provisional.
+# Two further entries were retired by task 61; see the record below DATASETS.
 DATASETS = {
     d.key: d for d in [
-        Dataset("GRGDS2+", "170309_GRGDS_6Vcm_10V_5trskp.txt.gz",
-                m_da=491.0, natoms=66, charge=2, ccs_A2=190.0,
-                note="rf-confined drift cell, 6 V/cm, 10 V amplitude"),
         Dataset("BK 25Vguard", "trapped_BK_10Vamp_2.5Torr_25Vguard.txt.gz",
                 m_da=1060.56, natoms=150, charge=1, ccs_A2=245.0,
                 note="bradykinin+, TW-SLIM stationary wave, 2.5 Torr, 10 Vpp. "
@@ -128,32 +132,63 @@ DATASETS = {
                      "same instrument condition -- consistent with, but not "
                      "yet a confirmation beyond, task 12's mass-ordering "
                      "finding at the full-plateau level."),
-        Dataset("UBQ 5Vguard", "trapped_UBQ_5V_guard.txt.gz",
-                m_da=8600.0, natoms=1237, charge=6, ccs_A2=1500.0,
-                note="ubiquitin 6+, TW-SLIM stationary wave, 5 V guard. "
-                     "NB: CLOCK Fig. 5C is the 25 V guard condition, "
-                     "which is not in data-sample. **This file is more "
-                     "strongly driven than its name suggests, and its full "
-                     "condition is unknown.** Guard potential, wave height "
-                     "and pressure are independent per-trajectory parameters "
-                     "and only the guard potential is in the filename, so "
-                     "\'5 V guard\' does not pin a condition. T_lsq = 397.0 K "
-                     "matches neither published 5 V guard value (369.6 K at "
-                     "15 Vpp/3.0 Torr, Table S3; 347.0 K at 10 Vpp/2.5 Torr, "
-                     "Table S5), and it reads Z_K = -7.03 (coherent, bimodal "
-                     "Vy) where BK-preCLOCK at a nominal 5 V guard reads "
-                     "Boltzmann. Do not treat it as the mild condition "
-                     "(lab record, task 09; lab note clock-si-calibrations sec 2). "
-                     "RETIRED by task 23 (2026-08-20): Matt could not "
-                     "reconstruct this file's guard/wave/pressure condition "
-                     "from memory or lab records with usable fidelity. "
-                     "Condition is unrecoverable -- do not use this file as "
-                     "a calibration point or sweep member. It stays "
-                     "registered only for continuity (T_lsq, Z_K as an "
-                     "internal check), superseded going forward by the "
-                     "documented sweep task 23 is generating."),
     ]
 }
+
+
+# ---------------------------------------------------------------------------
+# Retired conditions (task 61, 2026-08-29).
+#
+# `GRGDS2+` and `UBQ 5Vguard` are no longer registered. Their trajectory files
+# were not carried over when the two benchmark files moved to the lab repo's
+# `data-sample/`, and `pyrometer.benchmark`'s `GRGDS` and `UBQ-5Vguard` cases
+# went with them. Explorations 03, 04, 06 and 08 name these two files and are
+# no longer re-runnable for those conditions; their archived `results.json`
+# are unaffected.
+#
+# **Retirement is reversible, and nothing here is lost.**
+# bushgroup/translational-temperature stays public and frozen at commit
+# 6b51d4c -- the commit `tools/bootstrap.py` pinned before task 61 -- so both
+# files can be re-fetched from its `data-sample/` and both entries restored
+# verbatim from the record below.
+#
+# The two entries, exactly as they stood. `UBQ 5Vguard`'s unrecoverable-
+# condition warning is a standing caveat of this project and does not lapse
+# with its registry entry: that file is not a mild condition, its
+# guard/wave/pressure combination cannot be reconstructed, and it must never
+# be used as a calibration point or sweep member. Anything that cites a
+# measurement made on either file still means what it said -- the measurements
+# happened; it is only the registry membership that ends here.
+#
+# Dataset("GRGDS2+", "170309_GRGDS_6Vcm_10V_5trskp.txt.gz",
+#         m_da=491.0, natoms=66, charge=2, ccs_A2=190.0,
+#         note="rf-confined drift cell, 6 V/cm, 10 V amplitude"),
+#
+# Dataset("UBQ 5Vguard", "trapped_UBQ_5V_guard.txt.gz",
+#         m_da=8600.0, natoms=1237, charge=6, ccs_A2=1500.0,
+#         note="ubiquitin 6+, TW-SLIM stationary wave, 5 V guard. "
+#              "NB: CLOCK Fig. 5C is the 25 V guard condition, "
+#              "which is not in data-sample. **This file is more "
+#              "strongly driven than its name suggests, and its full "
+#              "condition is unknown.** Guard potential, wave height "
+#              "and pressure are independent per-trajectory parameters "
+#              "and only the guard potential is in the filename, so "
+#              "\'5 V guard\' does not pin a condition. T_lsq = 397.0 K "
+#              "matches neither published 5 V guard value (369.6 K at "
+#              "15 Vpp/3.0 Torr, Table S3; 347.0 K at 10 Vpp/2.5 Torr, "
+#              "Table S5), and it reads Z_K = -7.03 (coherent, bimodal "
+#              "Vy) where BK-preCLOCK at a nominal 5 V guard reads "
+#              "Boltzmann. Do not treat it as the mild condition "
+#              "(lab record, task 09; lab note clock-si-calibrations sec 2). "
+#              "RETIRED by task 23 (2026-08-20): Matt could not "
+#              "reconstruct this file's guard/wave/pressure condition "
+#              "from memory or lab records with usable fidelity. "
+#              "Condition is unrecoverable -- do not use this file as "
+#              "a calibration point or sweep member. It stays "
+#              "registered only for continuity (T_lsq, Z_K as an "
+#              "internal check), superseded going forward by the "
+#              "documented sweep task 23 is generating."),
+# ---------------------------------------------------------------------------
 
 
 # ---------------------------------------------------------------------------
@@ -623,8 +658,10 @@ def dataset(key):
 # ---------------------------------------------------------------------------
 # Trajectory ingestion.
 #
-# Mirrors iontemperature.import_trajectory_text but also keeps the Ion N
-# column, so a per-ion collision rate can be estimated (task 04 needs it).
+# Mirrors `iontemperature.relative_speed_distribution.import_trajectory_text`
+# (bushgroup/translational-temperature at commit 6b51d4c, the transcription
+# source named in physics.lsq_baseline) but also keeps the Ion N column, so a
+# per-ion collision rate can be estimated (task 04 needs it).
 # Parsing a file takes ~30 s and the arrays are tens of megabytes, so results
 # are cached as .npz keyed on the source filename.
 # ---------------------------------------------------------------------------
@@ -655,7 +692,21 @@ def _cache_candidates(fname, root=None):
 
 def _resolve_path(fname, root=None):
     if root is None:
-        return external.data_sample(fname)
+        path = os.path.join(DATA_SAMPLE, "trajectories", fname)
+        if not os.path.exists(path):
+            raise FileNotFoundError(
+                f"data-sample file {fname!r} not found at {path}. "
+                f"data-sample/ holds the two legacy SIMION trajectories the "
+                f"benchmark set needs (flat, under trajectories/) and lives "
+                f"in the private lab repo (pyrometer-lab), resolved via "
+                f"$PYROMETER_LAB or the sibling ../pyrometer-lab. The exports "
+                f"are git-ignored even there and must be copied in by hand -- "
+                f"see the lab repo's data-sample/README.md and its "
+                f"MANIFEST.sha256. They were moved out of the frozen "
+                f"bushgroup/translational-temperature checkout, which is "
+                f"still where a lost copy is re-fetched from (lab record, "
+                f"task 61).")
+        return path
     if root == "data-project":
         path = os.path.join(DATA_PROJECT, fname)
         if not os.path.exists(path):
@@ -679,8 +730,8 @@ def load_trajectory(fname, root=None):
 
     Returns (v_ion, tof, ion_n): ion velocity vectors in m/s (N,3), time of
     flight in microseconds, and the SIMION ion number per event row.
-    `root=None` reads from external/translational-temperature/data-sample (the
-    original four files); `root="data-project"` reads from DATA_PROJECT, where
+    `root=None` reads from DATA_SAMPLE/trajectories (the two legacy files);
+    `root="data-project"` reads from DATA_PROJECT, where
     `fname` is a path relative to it including the ion-set subdirectory
     ("ubq-6plus/trajectories/<file>.txt.gz").
     """

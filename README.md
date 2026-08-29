@@ -56,8 +56,8 @@ cd pyrometer
 git config core.hooksPath .githooks
 uv sync                        # creates .venv/, installs pyrometer editable, from uv.lock
 uv run tools/check_public.py   # data-free self-check on synthetic, seeded distributions
-uv run tools/bootstrap.py      # clones the two reference checkouts into external/
-uv run tools/check_public.py   # now also runs the checks that need them
+uv run tools/bootstrap.py      # clones the reference checkout into external/
+uv run tools/check_public.py   # now also runs the checks that need it
 ```
 
 `uv run <script>` needs no flags and no venv activation: `pyproject.toml` and the committed
@@ -76,26 +76,33 @@ src/pyrometer/   constants, dataset registry, trajectory ingestion, heat capacit
                  store and licensing workflow, the non-Boltzmann metric, the benchmark-case
                  registry, windowed time-resolved reporting, and figure/results conventions
 tools/           bootstrap.py (fetches external/) and check_public.py (the self-check)
-external/        two other labs' published code, cloned in place by bootstrap.py and imported
+external/        another lab's published code, cloned in place by bootstrap.py and imported
                  in place, never vendored (not in this repository; see below)
 ```
 
 ## Reference code
 
-Two published codebases are imported in place from `external/`, at commits pinned in
-`tools/bootstrap.py`. They are the other labs' published record, so pyrometer calls them
-rather than vendoring them:
+One published codebase is imported in place from `external/`, at a commit pinned in
+`tools/bootstrap.py`. It is another lab's published record and it is still evolving, so
+pyrometer calls it rather than vendoring a copy that could silently fork:
 
-- **[bushgroup/translational-temperature](https://github.com/bushgroup/translational-temperature)**,
-  the SIMION-trajectory-to-speed-distribution pipeline and the published least-squares
-  baseline that `T_lsq` wraps for bit-compatibility.
 - **[prellgroup/GetIonSPA](https://github.com/prellgroup/GetIonSPA)**, the
   collision-by-collision internal-energy model (IonSPA) whose heat-capacity profiles and
   collision update the steady-state estimator builds on.
 
-Without `external/`, the package imports and the data-free layers work; the heat capacity,
-the internal-energy MC, and the least-squares baseline raise a specific error naming what to
-fetch.
+Without `external/`, the package imports and the data-free layers work — including the
+least-squares `T_lsq` baseline and its zero-field control; only the heat capacity and the
+internal-energy MC raise a specific error naming what to fetch.
+
+A second codebase,
+**[bushgroup/translational-temperature](https://github.com/bushgroup/translational-temperature)**,
+was imported here until its development ended. Its least-squares Boltzmann fit of the
+relative-speed distribution — the published method `T_lsq` reproduces — is now transcribed
+into `pyrometer.physics.lsq_baseline`, with a provenance comment naming the source file,
+function and pinned commit, and with the two measured departures from it (CODATA `k_B`, and
+the project's seeded RNG in place of numpy's legacy global one) stated there in Kelvin. That
+repository stays public and frozen at the pinned commit, which is what makes transcription
+safe: a frozen upstream cannot fork away from the copy.
 
 ## Development record and data
 

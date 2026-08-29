@@ -3,10 +3,12 @@
 Every check below is a physics identity or an exact closed form evaluated on
 *synthetic, seeded* distributions -- nothing here depends on the private lab
 repo (pyrometer-lab) or on a trajectory file. Checks that need the read-only
-reference checkouts under external/ (the heat capacity, the published
-least-squares pipeline, the internal-energy MC) run only if external/ is
-present and are reported as skipped otherwise; `uv run tools/bootstrap.py`
-fetches the checkouts.
+reference checkout under external/ (the heat capacity and the internal-energy
+MC, both of which read GetIonSPA's heat-capacity profiles) run only if
+external/ is present and are reported as skipped otherwise;
+`uv run tools/bootstrap.py` fetches it. The least-squares baseline control is
+*not* among them: task 61 transcribed that baseline into the package, so it
+runs in a bare public clone.
 
 This is the public counterpart of the lab repo's tools/check_core.py, which
 additionally pins the shared core against numbers published in the archived
@@ -341,15 +343,40 @@ rec = metric.assess(v_null, M_DA, g)
 check_true("classify(Boltzmann null) == 'boltzmann' (|Z_K| = {:.2f})".format(
     rec["Z_K"]), metric.classify(rec) == "boltzmann")
 
+print()
+print("--- zero-field control: the least-squares baseline " + "-" * 22)
+# The least-squares baseline on a synthetic thermal ion at T_GAS must read
+# T_GAS: the one condition where the current method is exactly right. This
+# check is data-free and, since task 61 transcribed the baseline out of the
+# retired reference checkout, dependency-free too -- so a public clone with no
+# external/ at all now exercises it.
+g = rng.stream("check-public-lsq")
+v_i = rng.thermal_v(60_000, T_GAS, MI, rng=g)
+T_lsq, _misfit, dist = physics.lsq_baseline(v_i, M_DA,
+                                            seed=pyrometer.MASTER_SEED)
+check("T_lsq zero-field control", T_lsq, T_GAS, 2.0, "K")
+# The four members lab code touches on the returned object, and the grid the
+# published method defined: np.arange(0, high, 20) excludes the stop, so
+# high=2000 is 99 bins ending at 1980.
+check_true("lsq dist exposes v_centers / density / residual / boltzmann_speeds",
+           dist.v_centers.shape == (99,) and dist.density.shape == (99,)
+           and dist.residual(T_lsq).shape == (99,)
+           and dist.boltzmann_speeds(T_lsq).shape == (99,)
+           and float(dist.v_centers[-1]) == 1970.0)
+# Common random numbers: handed the same gas draw, the baseline is exactly
+# reproducible. This is what the published class could not do (task 61).
+v_g = rng.gas_draw(v_i.shape, rng=rng.stream("check-public-lsq-crn"))
+T_a, _, _ = physics.lsq_baseline(v_i, M_DA, v_gas=v_g)
+T_b, _, _ = physics.lsq_baseline(v_i, M_DA, v_gas=v_g)
+check_true("shared gas draw gives a bit-identical fit", T_a == T_b)
+
 # ---------------------------------------------------------------------------
-# Checks that need the reference checkouts under external/.
+# Checks that need the reference checkout under external/.
 # ---------------------------------------------------------------------------
-_HAVE_EXTERNAL = (os.path.isdir(os.path.join(pyrometer.EXTERNAL, "GetIonSPA"))
-                  and os.path.isdir(os.path.join(pyrometer.EXTERNAL,
-                                                 "translational-temperature")))
+_HAVE_EXTERNAL = os.path.isdir(os.path.join(pyrometer.EXTERNAL, "GetIonSPA"))
 if not _HAVE_EXTERNAL:
-    SKIPPED.append("external/ not present -- heat-capacity, lsq-baseline and "
-                   "MC checks skipped. Run `uv run tools/bootstrap.py` first.")
+    SKIPPED.append("external/GetIonSPA not present -- heat-capacity and MC "
+                   "checks skipped. Run `uv run tools/bootstrap.py` first.")
 else:
     from pyrometer import data, mc
 
@@ -364,13 +391,6 @@ else:
 
     print()
     print("--- zero-field controls (the estimators, at known truth) " + "-" * 16)
-    # The least-squares baseline on a synthetic thermal ion at T_GAS must read
-    # T_GAS: the one condition where the current method is exactly right.
-    g = rng.stream("check-public-lsq")
-    v_i = rng.thermal_v(60_000, T_GAS, MI, rng=g)
-    T_lsq, _misfit, _ = physics.lsq_baseline(v_i, M_DA,
-                                             seed=pyrometer.MASTER_SEED)
-    check("T_lsq zero-field control", T_lsq, T_GAS, 2.0, "K")
     # The ambient-driven internal-energy MC at zero field must sit at T_GAS
     # after recoil correction, with canonical width (the task 03 control,
     # synthetic edition).
