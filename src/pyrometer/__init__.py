@@ -26,7 +26,11 @@ DOCS = os.path.join(ROOT, "docs")
 # Read-only reference checkout (prellgroup/GetIonSPA), cloned by
 # `uv run tools/bootstrap.py`. See external.py.
 EXTERNAL = os.path.join(ROOT, "external")
-CACHE = os.path.join(ROOT, "cache")          # shared trajectory parse cache
+# There is no trajectory parse cache. There was one -- `cache/`, keyed on a
+# pinned directory layout, holding a second provenance-free copy of every
+# trajectory -- and it is gone with the text exports it existed to avoid
+# re-parsing: a windowed read off the storage format is faster than loading it
+# was (lab record, task 62, `pyrometer.traj`).
 
 
 def _lab_dir(name):
@@ -82,7 +86,7 @@ ALPHA_N2 = 1.7403e-30      # N2 polarizability volume, m^3
 # (b) common random numbers can be shared deliberately. See pyrometer/rng.py.
 MASTER_SEED = 20260818
 
-__all__ = ["ROOT", "SRC", "DOCS", "EXTERNAL", "NOTES", "EXPLORATIONS", "CACHE",
+__all__ = ["ROOT", "SRC", "DOCS", "EXTERNAL", "NOTES", "EXPLORATIONS",
            "DATA_PROJECT", "DATA_EXPERIMENT", "DATA_SAMPLE",
            "KB", "AV", "DA", "QE", "EPS0", "EV",
            "T_GAS", "MG_DA", "MG", "ALPHA_N2", "MASTER_SEED"]

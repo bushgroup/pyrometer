@@ -114,6 +114,7 @@ def _env_state():
         "numpy": _pkg_version("numpy"),
         "scipy": _pkg_version("scipy"),
         "matplotlib": _pkg_version("matplotlib"),
+        "pyarrow": _pkg_version("pyarrow"),
     }
 
 

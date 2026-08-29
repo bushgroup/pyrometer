@@ -17,13 +17,25 @@ lab record and needs the lab data to run.
 Run:  uv run tools/check_public.py
 """
 
+import gzip
 import os
+import shutil
 import sys
+import tempfile
 
 import numpy as np
 
 import pyrometer
-from pyrometer import KB, DA, MG, MG_DA, T_GAS, metric, physics, rng
+from pyrometer import KB, DA, MG, MG_DA, T_GAS, metric, physics, rng, traj
+
+
+def _plain_parquet(tmp):
+    """A Parquet file with no pyrometer metadata, to check read() refuses it."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    path = os.path.join(tmp, "not-a-trajectory.parquet")
+    pq.write_table(pa.table({"tof": pa.array([0.0, 1.0])}), path)
+    return path
 
 FAIL = []
 SKIPPED = []
@@ -369,6 +381,144 @@ v_g = rng.gas_draw(v_i.shape, rng=rng.stream("check-public-lsq-crn"))
 T_a, _, _ = physics.lsq_baseline(v_i, M_DA, v_gas=v_g)
 T_b, _, _ = physics.lsq_baseline(v_i, M_DA, v_gas=v_g)
 check_true("shared gas draw gives a bit-identical fit", T_a == T_b)
+
+print()
+print("--- trajectory storage format: a data-free round trip " + "-" * 19)
+# Synthesize a SIMION recording export in the 14-column generated-sweep
+# layout, convert it, and read it back. This is the whole ingestion path the
+# real trees now use, exercised without a byte of lab data.
+_tmp = tempfile.mkdtemp(prefix="pyrometer-traj-")
+g = rng.stream("check-public-traj")
+_n = 4000
+_tof = np.sort(g.uniform(0.0, 1000.0, _n))
+_hdr = ('"Ion N","TOF","Mass","Charge","X","Y","Z","Vx","Vy","Vz","E",'
+        '"dE/dx","dE/dy","dE/dz"')
+_src = os.path.join(_tmp, "synthetic_25Vgact.txt.gz")
+_cols = {k: g.normal(0.0, 1.0, _n) for k in
+         ("x", "y", "z", "vx", "vy", "vz", "e", "de_dx", "de_dy", "de_dz")}
+with gzip.open(_src, "wt") as _fh:
+    _fh.write("------ Begin Next Fly'm ------\n\n\n")
+    _fh.write('"Number of Ions to Fly = 1"\n\n\n' + _hdr + "\n\n")
+    for _i in range(_n):
+        _fh.write("1,{:.6g},1060,2,".format(_tof[_i]) + ",".join(
+            "{:.6g}".format(_cols[k][_i]) for k in
+            ("x", "y", "z", "vx", "vy", "vz", "e", "de_dx", "de_dy",
+             "de_dz")) + "\n")
+
+_dst = os.path.join(_tmp, "synthetic_25Vgact.parquet")
+_cond = {"ion": "bradykinin", "charge": 2, "guard_V": 25,
+         "row_is": "collision"}
+_wb = {"vx_axis": "drift/TW", "vy_axis": "lateral in-board",
+       "vz_axis": "board-normal", "row_is": "collision",
+       "export_frame_is_geometry_frame": True, "decimation": None}
+traj.from_simion_text(_src, _dst,
+                      condition=_cond, workbench=_wb)
+
+_hl, _ref = traj.read_simion_text(_src)
+_got, _doc = traj.read(_dst, meta=True)
+# The archive narrows to float32, so the reference narrows the same way: the
+# question is whether the file is what converting that source produces.
+_narrow = {k: (v if v.dtype == np.int64
+               else v.astype(np.float32).astype(np.float64))
+           for k, v in _ref.items()}
+check_true("converted file reproduces the source at its storage width",
+           set(_got) == set(_ref) and all(
+               _got[k].dtype == _narrow[k].dtype
+               and np.array_equal(_got[k], _narrow[k]) for k in _ref))
+check_true("velocities are archived in km/s, unit declared, storage float32",
+           all(_doc["columns"][k]["unit"] == "km/s"
+               and _doc["columns"][k]["dtype"] == "float32"
+               for k in ("vx", "vy", "vz")))
+# The load-bearing pair: narrow on disk, wide in memory. Reducing over float32
+# accumulates in float32, which loses more than the storage ever did.
+check_true("read hands back float64 whatever the file stores",
+           all(a.dtype == np.float64 for k, a in _got.items() if k != "ion_n")
+           and _got["ion_n"].dtype == np.int64)
+# ...and the reason narrowing is defensible at all: every printed decimal of a
+# six-significant-digit source survives the cast, checked rather than assumed.
+_ok, _nbad, _margin = traj.decimal_preserved(
+    np.concatenate([v for k, v in _ref.items() if k != "ion_n"]),
+    traj.SIMION_SIGNIFICANT_DIGITS)
+check_true("float32 keeps every printed decimal of a 6-digit source "
+           "(worst {:.3f} of the half-grid, 1.0 loses a digit)".format(_margin),
+           _ok and _nbad == 0 and _margin < 0.5)
+check_true("condition and workbench blocks survive the round trip",
+           _doc["condition"] == _cond and _doc["workbench"] == _wb)
+check_true("provenance records the source sha256, size and header line",
+           _doc["provenance"]["source_sha256"] == traj.sha256_file(_src)
+           and _doc["provenance"]["source_bytes"] == os.path.getsize(_src)
+           and _doc["provenance"]["source_header_line"] == _hdr)
+check_true("provenance records the precision claim it was checked against",
+           _doc["provenance"]["source_significant_digits"]
+           == traj.SIMION_SIGNIFICANT_DIGITS)
+check_true("verify() re-parses the source and confirms it at storage width",
+           traj.verify(_dst, src=_src)["source_checked"])
+
+# float64 storage stays available, declared per file, and still reads float64.
+_wide = os.path.join(_tmp, "wide.parquet")
+traj.write(_wide, _ref, dtype="float64", significant_digits=9)
+_wdoc = traj.metadata(_wide)
+check_true("float64 storage is still permitted and declared per file",
+           _wdoc["columns"]["vx"]["dtype"] == "float64"
+           and traj.read(_wide)["vx"].dtype == np.float64
+           and _wdoc["provenance"]["encodings"]["vx"] == "PLAIN"
+           and _doc["provenance"]["encodings"]["vx"] == "BYTE_STREAM_SPLIT")
+
+# A tof_range read must equal the full read masked -- same rows, same values.
+_lo, _hi = 300.0, 500.0
+_win = traj.read(_dst, columns=("tof", "vx", "vy", "vz"),
+                 tof_range=(_lo, _hi))
+_m = (_narrow["tof"] >= _lo) & (_narrow["tof"] < _hi)
+check_true("tof_range read == full read masked ({} rows)".format(
+    int(_m.sum())),
+    _win["tof"].shape == _narrow["tof"][_m].shape
+    and all(np.array_equal(_win[k], _narrow[k][_m])
+            for k in ("tof", "vx", "vy", "vz"))
+    and _win["vx"].flags["C_CONTIGUOUS"])
+
+# Declared extras: an out-of-superset column round-trips with its declaration.
+_extra = dict(_ref, internal_u=g.normal(size=_n))
+_dst2 = os.path.join(_tmp, "extras.parquet")
+traj.write(_dst2, _extra, extras={"internal_u": {
+    "unit": "J", "dtype": "float32", "description": "internal energy per ion",
+    "source": "check_public synthetic"}})
+_back, _doc2 = traj.read(_dst2, meta=True)
+check_true("a declared extra column round-trips with its declaration",
+           np.array_equal(_back["internal_u"],
+                          _extra["internal_u"].astype(np.float32)
+                          .astype(np.float64))
+           and _doc2["columns"]["internal_u"]["unit"] == "J"
+           and _doc2["columns"]["internal_u"]["dtype"] == "float32"
+           and _doc2["columns"]["internal_u"]["source"]
+           == "check_public synthetic")
+
+# The three refusals that keep a bad archive from being written silently.
+def _refuses(fn):
+    try:
+        fn()
+    except (ValueError, KeyError):
+        return True
+    return False
+
+check_true("write refuses a table missing the required core",
+           _refuses(lambda: traj.write(os.path.join(_tmp, "x.parquet"),
+                                       {"tof": _tof, "vx": _cols["vx"]})))
+check_true("write refuses an undeclared out-of-superset column",
+           _refuses(lambda: traj.write(os.path.join(_tmp, "x.parquet"),
+                                       _extra)))
+check_true("write refuses an int column handed in as float",
+           _refuses(lambda: traj.write(
+               os.path.join(_tmp, "x.parquet"),
+               dict(_ref, ion_n=_ref["ion_n"].astype(np.float64)))))
+# The gate that makes narrowing safe: claim more precision than float32 can
+# hold and the write is refused, rather than quietly dropping a printed digit.
+check_true("write refuses a narrowing that would drop a printed digit",
+           _refuses(lambda: traj.write(os.path.join(_tmp, "x.parquet"),
+                                       _ref, significant_digits=9)))
+check_true("read refuses a Parquet file that is not a trajectory",
+           _refuses(lambda: traj.read(_plain_parquet(_tmp))))
+shutil.rmtree(_tmp, ignore_errors=True)
+
 
 # ---------------------------------------------------------------------------
 # Checks that need the reference checkout under external/.

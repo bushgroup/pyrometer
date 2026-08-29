@@ -6,14 +6,13 @@ the same three-file table with different auxiliary columns (03: `natoms`;
 Provisional values are flagged: see PROVISIONAL below and task 09.
 """
 
-import gzip
 import json
 import os
 
 import numpy as np
 
-from . import AV, CACHE, DA, DATA_PROJECT, DATA_SAMPLE, EXPLORATIONS, KB, MG_DA
-from . import external
+from . import AV, DA, DATA_PROJECT, DATA_SAMPLE, KB, MG_DA
+from . import external, traj
 
 # Values still awaiting the supporting information requested by task 09.
 # Anything derived from these carries the same caveat -- pyrometer.report.provenance()
@@ -58,7 +57,7 @@ class Dataset:
         # `fname` is the bare basename). "data-project" -> DATA_PROJECT, the
         # documented guard-voltage sweep task 23 generates; `fname` is then
         # relative to DATA_PROJECT and carries the set subdirectory, e.g.
-        # "ubq-6plus/trajectories/<file>.txt.gz".
+        # "ubq-6plus/trajectories/<file>.parquet".
         self.root = root
 
     @property
@@ -71,9 +70,13 @@ class Dataset:
         """Ion-neutral reduced mass in kg."""
         return self.mi * MG_DA * DA / (self.mi + MG_DA * DA)
 
-    def load(self):
-        """(v_ion [m/s, (N,3)], tof [us], ion_n) for this condition."""
-        return load_trajectory(self.fname, root=self.root)
+    def load(self, tof_range=None):
+        """(v_ion [m/s, (N,3)], tof [us], ion_n) for this condition.
+
+        `tof_range=(lo, hi)` reads only that half-open window off disk.
+        """
+        return load_trajectory(self.fname, root=self.root,
+                               tof_range=tof_range)
 
     def heat_capacity(self):
         return HeatCapacity(self.natoms, self.hc_profile)
@@ -89,7 +92,7 @@ class Dataset:
 # Two further entries were retired by task 61; see the record below DATASETS.
 DATASETS = {
     d.key: d for d in [
-        Dataset("BK 25Vguard", "trapped_BK_10Vamp_2.5Torr_25Vguard.txt.gz",
+        Dataset("BK 25Vguard", "trapped_BK_10Vamp_2.5Torr_25Vguard.parquet",
                 m_da=1060.56, natoms=150, charge=1, ccs_A2=245.0,
                 note="bradykinin+, TW-SLIM stationary wave, 2.5 Torr, 10 Vpp. "
                      "**NOT a single condition despite the filename**: the "
@@ -109,7 +112,7 @@ DATASETS = {
                      "translational trace) -- consistent with, and the first "
                      "real-data bound on, the project's assumed tens-of-us "
                      "equilibration."),
-        Dataset("UBQ 25Vguard", "trapped_UBQ_10Vamp_2.5Torr_25Vguard.txt.gz",
+        Dataset("UBQ 25Vguard", "trapped_UBQ_10Vamp_2.5Torr_25Vguard.parquet",
                 m_da=8600.0, natoms=1237, charge=6, ccs_A2=1500.0,
                 note="ubiquitin 6+, TW-SLIM stationary wave, 2.5 Torr, "
                      "10 Vpp. Added 2026-08-18. **A whole CLOCK activation "
@@ -321,7 +324,7 @@ _UBQ_SWEEP_NOTE = (
 DATASETS.update({
     d.key: d for d in [
         Dataset("UBQ-sweep {}Vgact".format(g),
-                "ubq-6plus/trajectories/" + _UBQ_SWEEP_STEM.format(g) + ".txt.gz",
+                "ubq-6plus/trajectories/" + _UBQ_SWEEP_STEM.format(g) + ".parquet",
                 m_da=8600.0, natoms=1237, charge=6, ccs_A2=1260.0,
                 root="data-project",
                 note=_UBQ_SWEEP_NOTE.format(guard=g)
@@ -395,7 +398,7 @@ _BK_SWEEP_NOTE = (
 DATASETS.update({
     d.key: d for d in [
         Dataset("BK-sweep {}Vgact".format(g),
-                "bk-2plus/trajectories/" + _BK_SWEEP_STEM.format(g) + ".txt.gz",
+                "bk-2plus/trajectories/" + _BK_SWEEP_STEM.format(g) + ".parquet",
                 m_da=1060.0, natoms=150, charge=2, ccs_A2=344.0,
                 root="data-project",
                 note=_BK_SWEEP_NOTE.format(guard=g)
@@ -452,7 +455,7 @@ _BK1_SWEEP_NOTE = (
 DATASETS.update({
     d.key: d for d in [
         Dataset("BK1-sweep {}Vgact".format(g),
-                "bk-1plus/trajectories/" + _BK1_SWEEP_STEM.format(g) + ".txt.gz",
+                "bk-1plus/trajectories/" + _BK1_SWEEP_STEM.format(g) + ".parquet",
                 m_da=1060.56, natoms=150, charge=1, ccs_A2=314.6,
                 root="data-project",
                 note=_BK1_SWEEP_NOTE.format(guard=g)
@@ -472,7 +475,7 @@ DATASETS.update({
     "BK1-ctrl 25Vgact": Dataset(
         "BK1-ctrl 25Vgact",
         "bk-1plus/trajectories/clock_6.3mm_spacing_3.44BK1_10Vamptw_"
-        "0.0Vamptwoff_2.5Torr_25Vgact_120Vrfampact_943kHzrf_180degact.txt.gz",
+        "0.0Vamptwoff_2.5Torr_25Vgact_120Vrfampact_943kHzrf_180degact.parquet",
         m_da=1060.56, natoms=150, charge=1, ccs_A2=344.0,
         root="data-project",
         note="Matched-CCS control for task 36: 1+ bradykinin flown at "
@@ -555,7 +558,7 @@ DATASETS.update({
     d.key: d for d in [
         Dataset("BK1TW10-sweep {}Vgact".format(g),
                 "bk-1plus-twbias-10/trajectories/"
-                + _BK1TW10_STEM.format(g) + ".txt.gz",
+                + _BK1TW10_STEM.format(g) + ".parquet",
                 m_da=1060.56, natoms=150, charge=1, ccs_A2=314.6,
                 root="data-project",
                 note=_BK1TW10_NOTE.format(guard=g)
@@ -640,7 +643,7 @@ DATASETS.update({
     bk_gate_key(hi, p): Dataset(
         bk_gate_key(hi, p),
         "bk-2plus-gated/trajectories/"
-        + _BKG_STEM.format(hi=hi, p=p, e=e) + ".txt.gz",
+        + _BKG_STEM.format(hi=hi, p=p, e=e) + ".parquet",
         m_da=1060.0, natoms=150, charge=2, ccs_A2=344.0,
         root="data-project",
         note=_BKG_NOTE.format(hi=hi, p=p, e=e, n=3200.0 / p))
@@ -658,36 +661,23 @@ def dataset(key):
 # ---------------------------------------------------------------------------
 # Trajectory ingestion.
 #
-# Mirrors `iontemperature.relative_speed_distribution.import_trajectory_text`
+# Reads the project's trajectory storage format -- one self-describing Parquet
+# file per condition, `pyrometer.traj`. Every fact a reader needs travels in
+# the file: the condition, the workbench axis and row semantics, the units, and
+# the sha256 of the SIMION text export it was converted from (lab record,
+# task 62). The .npz parse cache this function used to keep is gone with the
+# text: a plateau-window read off Parquet is faster than loading that cache
+# was, so a second, provenance-free copy of every trajectory had nothing left
+# to buy.
+#
+# What is returned is unchanged, and deliberately so: ion velocities in m/s
+# (the archived km/s times the documented 1e3), time of flight in
+# microseconds, and the SIMION ion number per event row, which task 04's
+# per-ion collision rate needs. The convention mirrors
+# `iontemperature.relative_speed_distribution.import_trajectory_text`
 # (bushgroup/translational-temperature at commit 6b51d4c, the transcription
-# source named in physics.lsq_baseline) but also keeps the Ion N column, so a
-# per-ion collision rate can be estimated (task 04 needs it).
-# Parsing a file takes ~30 s and the arrays are tens of megabytes, so results
-# are cached as .npz keyed on the source filename.
+# source named in physics.lsq_baseline).
 # ---------------------------------------------------------------------------
-
-# Task 03 wrote its cache inside its own exploration directory before the
-# cache was recognised as shared infrastructure. Read it if present (49 M of
-# already-parsed data) rather than re-parsing; new caches go to pyrometer.CACHE.
-# EXPLORATIONS resolves into the lab repo, and the candidate is existence-
-# checked, so this is inert wherever the lab tree is absent.
-_LEGACY_CACHE = os.path.join(EXPLORATIONS, "03-ionspa-steady-state", "cache")
-
-
-def _cache_candidates(fname, root=None):
-    if root == "data-project":
-        # Separate cache key, for two reasons. data-project may reuse a
-        # data-sample basename; and its layout is one subdirectory per ion set
-        # (data-project/<set>/trajectories/...), so the key must keep the
-        # relative path rather than flatten to a basename -- otherwise
-        # ubq-6plus/trajectories/25Vguard.txt.gz and
-        # bk-2plus/trajectories/25Vguard.txt.gz share one .npz and the second
-        # ion silently loads the first one's velocities.
-        slug = fname.replace("\\", "/").strip("/").replace("/", "__")
-        return [os.path.join(CACHE, "dataproject_" + slug + ".npz")]
-    base = os.path.basename(fname) + ".npz"
-    return [os.path.join(CACHE, base),
-            os.path.abspath(os.path.join(_LEGACY_CACHE, base))]
 
 
 def _resolve_path(fname, root=None):
@@ -696,16 +686,19 @@ def _resolve_path(fname, root=None):
         if not os.path.exists(path):
             raise FileNotFoundError(
                 f"data-sample file {fname!r} not found at {path}. "
-                f"data-sample/ holds the two legacy SIMION trajectories the "
-                f"benchmark set needs (flat, under trajectories/) and lives "
-                f"in the private lab repo (pyrometer-lab), resolved via "
-                f"$PYROMETER_LAB or the sibling ../pyrometer-lab. The exports "
+                f"data-sample/ holds the two legacy trajectories the "
+                f"benchmark set needs (flat, under trajectories/, one "
+                f"self-describing .parquet per condition -- pyrometer.traj) "
+                f"and lives in the private lab repo (pyrometer-lab), resolved "
+                f"via $PYROMETER_LAB or the sibling ../pyrometer-lab. They "
                 f"are git-ignored even there and must be copied in by hand -- "
                 f"see the lab repo's data-sample/README.md and its "
-                f"MANIFEST.sha256. They were moved out of the frozen "
-                f"bushgroup/translational-temperature checkout, which is "
-                f"still where a lost copy is re-fetched from (lab record, "
-                f"task 61).")
+                f"MANIFEST.sha256. A lost copy is rebuilt by re-fetching the "
+                f"SIMION text export from the frozen "
+                f"bushgroup/translational-temperature checkout and "
+                f"re-converting it with traj.from_simion_text; the README "
+                f"carries that chain and the hashes both ends of it must "
+                f"reproduce (lab record, tasks 61 and 62).")
         return path
     if root == "data-project":
         path = os.path.join(DATA_PROJECT, fname)
@@ -713,56 +706,39 @@ def _resolve_path(fname, root=None):
             raise FileNotFoundError(
                 f"data-project file {fname!r} not found at {path}. "
                 f"data-project/ holds the documented SIMION sweeps (one "
-                f"subdirectory per ion set, trajectories under "
-                f"<set>/trajectories/) and lives in the private lab repo "
-                f"(pyrometer-lab), resolved via $PYROMETER_LAB or the "
-                f"sibling ../pyrometer-lab. The exports and potential arrays "
-                f"are git-ignored even there and must be copied in by hand "
-                f"-- see the lab repo's data-project/README.md and each "
-                f"set's MANIFEST.sha256 (lab record, task 23).")
+                f"subdirectory per ion set, one self-describing .parquet per "
+                f"condition under <set>/trajectories/ -- pyrometer.traj) and "
+                f"lives in the private lab repo (pyrometer-lab), resolved via "
+                f"$PYROMETER_LAB or the sibling ../pyrometer-lab. The "
+                f"trajectories and potential arrays are git-ignored even "
+                f"there and must be copied in by hand -- see the lab repo's "
+                f"data-project/README.md and each set's MANIFEST.sha256 (lab "
+                f"record, tasks 23 and 62).")
         return path
     raise ValueError(f"unknown dataset root {root!r}; have None, "
                      f"'data-project'")
 
 
-def load_trajectory(fname, root=None):
-    """Parse (or load from cache) a SIMION trajectory export.
+def load_trajectory(fname, root=None, tof_range=None):
+    """Load a trajectory condition from the project's Parquet format.
 
     Returns (v_ion, tof, ion_n): ion velocity vectors in m/s (N,3), time of
     flight in microseconds, and the SIMION ion number per event row.
     `root=None` reads from DATA_SAMPLE/trajectories (the two legacy files);
-    `root="data-project"` reads from DATA_PROJECT, where
-    `fname` is a path relative to it including the ion-set subdirectory
-    ("ubq-6plus/trajectories/<file>.txt.gz").
+    `root="data-project"` reads from DATA_PROJECT, where `fname` is a path
+    relative to it including the ion-set subdirectory
+    ("ubq-6plus/trajectories/<file>.parquet").
+
+    `tof_range=(lo, hi)` reads only the half-open window, skipping row groups
+    on their `tof` statistics instead of materialising the whole flight. The
+    arrays come back the same either way, and fully materialised -- mc.simulate
+    gathers by random index.
     """
-    for cache in _cache_candidates(fname, root=root):
-        if os.path.exists(cache):
-            z = np.load(cache)
-            return z["v_ion"], z["tof"], z["ion_n"]
-
     path = _resolve_path(fname, root=root)
-    quotes = " \"'"
-    with gzip.open(path, "rt") as fh:
-        header, first_data = None, None
-        for i, line in enumerate(fh):
-            if "Ion N" in line:
-                header = [s.strip(quotes) for s in line.strip().split(",")]
-            elif header and line[:1].isdigit():
-                first_data = i
-                break
-    if header is None:
-        raise ValueError("no 'Ion N' header line found in " + path)
-    cols = {k: header.index(k) for k in ("Ion N", "TOF", "Vx")}
-    with gzip.open(path, "rt") as fh:
-        data = np.loadtxt(fh, delimiter=",", skiprows=first_data)
-    v_ion = data[:, cols["Vx"]:cols["Vx"] + 3] * 1.0e3   # km/s -> m/s
-    tof = data[:, cols["TOF"]]                           # microseconds
-    ion_n = data[:, cols["Ion N"]].astype(int)
-
-    os.makedirs(CACHE, exist_ok=True)
-    np.savez_compressed(_cache_candidates(fname, root=root)[0],
-                        v_ion=v_ion, tof=tof, ion_n=ion_n)
-    return v_ion, tof, ion_n
+    cols = traj.read(path, columns=("vx", "vy", "vz", "tof", "ion_n"),
+                     tof_range=tof_range)
+    v_ion = np.column_stack((cols["vx"], cols["vy"], cols["vz"])) * 1.0e3
+    return v_ion, cols["tof"], cols["ion_n"]
 
 
 # ---------------------------------------------------------------------------

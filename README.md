@@ -71,14 +71,50 @@ file entering history.
 ## Layout
 
 ```
-src/pyrometer/   constants, dataset registry, trajectory ingestion, heat capacity, physics
-                 primitives, internal-energy MC, the self-consistent MC with its correction
-                 store and licensing workflow, the non-Boltzmann metric, the benchmark-case
-                 registry, windowed time-resolved reporting, and figure/results conventions
-tools/           bootstrap.py (fetches external/) and check_public.py (the self-check)
+src/pyrometer/   constants, dataset registry, the trajectory storage format and its
+                 ingestion, heat capacity, physics primitives, internal-energy MC, the
+                 self-consistent MC with its correction store and licensing workflow, the
+                 non-Boltzmann metric, the benchmark-case registry, windowed time-resolved
+                 reporting, and figure/results conventions
+tools/           bootstrap.py (fetches external/), simion_to_parquet.py (the converter CLI)
+                 and check_public.py (the self-check)
 external/        another lab's published code, cloned in place by bootstrap.py and imported
                  in place, never vendored (not in this repository; see below)
 ```
+
+## Trajectory files
+
+`pyrometer.traj` defines how this project stores a trajectory: **a
+self-describing Parquet event table, one file per condition**. A reader holding
+only the file — no conditions table, no lab notes, no copy of this package —
+can still say what the file is, because the condition, the workbench facts
+(what each velocity axis physically is, what one row represents, the segment
+structure), the unit and meaning of every column, and the provenance of the
+SIMION export it was converted from all travel in the file's own metadata.
+
+- Required core: `tof` (µs) and `vx`/`vy`/`vz` (**km/s, as the instrument
+  exported them**; the documented ×1e3 to m/s is applied on read).
+- A fixed superset of canonical names for every known SIMION column, plus
+  declared extras for anything else — so it stores trajectories generally, not
+  SIMION dumps.
+- `tof` ascending with row groups sized in microseconds of flight, so
+  `traj.read(path, tof_range=(lo, hi))` skips whole row groups instead of
+  decompressing a flight to keep a plateau.
+- **Float columns are stored `float32` and `read` always hands back `float64`.**
+  Those belong together. Narrowing is defensible because it is *measured*
+  lossless against the source, not because 7.2 digits sounds like enough:
+  SIMION prints six significant digits, and `write` checks every column with
+  `traj.decimal_preserved`, refusing a cast that would drop a printed digit
+  rather than rounding it away. Widening on read matters because storage dtype
+  is not compute dtype — reducing over 10⁷ float32 values accumulates in
+  float32 and loses far more than the archive ever did. `float64` storage stays
+  available for a source that needs it, declared per file.
+
+`tools/simion_to_parquet.py` converts a SIMION recording export and verifies
+the result against it column by column — at the declared storage width, and
+against the source's printed precision — before it counts as done.
+`check_public.py` round-trips the whole path on synthetic data, so a clone with
+no trajectories at all still exercises it.
 
 ## Reference code
 
