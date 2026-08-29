@@ -41,12 +41,19 @@ Structural caveats a caller must know (all measured, lab record, task 18):
 * **Per-window `sig_ratio` is the exogenous width, and the bimodality gate
   guards the width channel only.** Where the ambient bimodality gate fails,
   the exogenous width does not measure the true internal width (measured true
-  widths 1.38-1.51 where the exogenous reads ~1; lab record, task 54) -- so
-  in `gate_mode="mask"` a bimodality failure masks `sigma_u`/`sig_ratio`/
+  widths 1.21-1.85 where the exogenous reads ~1; lab record, tasks 54, 56) --
+  so in `gate_mode="mask"` a bimodality failure masks `sigma_u`/`sig_ratio`/
   `sigma_T` and keeps the temperature/energy means, exactly mirroring the
   steady-state pipeline, where that gate withdrew widths but tier-2 `T_u` is
   the standing default for coherent-driven conditions (it is the input every
   tier-3 correction is applied to). Only `min_events` masks a whole window.
+
+* **That gate is a property of the condition, not of the window** -- it is
+  evaluated once, on the whole segment's ambient pool (`segment_gate`), and
+  every window carries the same verdict. Per-window `bimodality_ambient` is
+  still reported, and it is a *diagnostic, never a verdict*: the same trap
+  the windowed `Z_K` falls into, arrived at from the other direction. See
+  `segment_gate` for the measurement that settled it.
 
 The ordered-replay channel (widths and lags through the actual recorded
 sequence, phase-folded) remains lab-side pending its promotion gates; its
@@ -84,46 +91,83 @@ TIER_CAP = 2
 # (sc.license_condition); shared, not duplicated, so the two cannot drift.
 GATE_BIMODALITY_MAX = sc.BIMODALITY_LICENCE_MAX
 
-# The licence threshold was calibrated on full segments (1e5-1e6 events),
-# where the thermal null reads 1.00-1.04. At per-window event counts the
-# max/centre histogram ratio has a 1/sqrt(n) noise floor: on seeded synthetic
-# thermal recorded pools (benchmark.thermal_ambient + record, 298 and 485 K,
-# 60 replicates each) the null's p99 reads ~1.41 at 5k events, ~1.22 at 15k
-# and ~1.10 at 50k -- so a fixed 1.2 gate false-fires on 2-27 % of genuinely
-# thermal windows. The failure mode the gate exists to catch reads 2.4-2.5 on
-# real periodic following and >= 2.58 on the synthetic coherent extreme at
-# window scale. The per-window threshold is therefore
-#     max(bimodality_max, 1 + BIMODALITY_NOISE_COEF / sqrt(n)),
-# with the coefficient set to the measured null envelope (max observed
-# excess-over-1 times sqrt(n) was 36.2 at 5k events; 36 also brackets the
-# 15k and 50k envelopes). It reduces to the licence's own 1.2 for
-# n >= ~32k and still separates the >= 2.4 failure mode down to ~700 events;
-# below that the statistic cannot discriminate and the gate is effectively
-# blind -- the min_events floor is doing the work there.
-BIMODALITY_NOISE_COEF = 36.0
+
+def segment_gate(v_ion, rng, *, bimodality_max=GATE_BIMODALITY_MAX,
+                 drive_axis=1, T_gas=T_GAS, mg_da=MG_DA):
+    """The width-trust verdict for a whole segmented condition.
+
+    `sc.bimodality` of the ambient-resampled `drive_axis` component of the
+    **entire** input pool, against the tier-3 licence's own threshold. This is
+    `sc.license_condition`'s bimodality leg, computed at the scale it was
+    calibrated at; `window_report` evaluates it once and stamps every window
+    of the segment with the result.
+
+    **Why it is not evaluated per window** (lab record, task 57, which
+    replaced a per-window threshold calibrated on synthetic i.i.d. pools).
+    The statistic only converges to 1 on a thermal component over many
+    independent samples of the drive axis, and the events inside one window
+    are not independent -- they are consecutive points on one continuous
+    trajectory. On the real conditions the licence *certifies* (segment-scale
+    1.00-1.05), per-window values at the default window read 1.07-1.83 in the
+    median and to 3.0 in the tail, while equal-sized samples drawn from
+    across the same segment read 1.02-1.20: the excess is temporal, not a
+    small-sample effect. Thinning windows to a fixed event count confirms it
+    directly -- the value keeps falling with window *duration* at fixed count
+    (log-log slope -0.11 to -0.62 on those conditions) where a count-driven
+    floor would be flat. The scale that sets it is the drive-axis envelope
+    autocorrelation time, measured at 22-56 us on ten of the eleven certified
+    conditions against a 100 us default window; the eleventh, at 5 us, is the
+    one whose windows do sit near the i.i.d. null.
+
+    The consequence is that no per-window threshold works. Over 11 certified
+    and 9 gate-failing real conditions, the best achievable per-window
+    threshold at the default window still false-fires on 36 % of certified
+    windows while missing 12 % of exposed ones (AUC 0.81), and the overlap
+    survives to 800 us windows. At segment scale the same statistic separates
+    the two classes completely (certified <= 1.05, exposed >= 1.28 across
+    those 20 conditions), which is where the gate belongs.
+
+    Returns a dict carrying the value, the threshold and the verdict; pass it
+    to `window_gates`, or hand `window_report` one measured elsewhere (the
+    `bimodality_ambient` of `sc.license_condition` on the same pool is this
+    same quantity).
+    """
+    v_ion = np.asarray(v_ion)
+    v_amb, _ = physics.ambient_pool(v_ion, rng, T_gas=T_gas, mg=mg_da * DA)
+    bim = float(sc.bimodality(v_amb[:, drive_axis]))
+    return {"n_events": int(v_ion.shape[0]),
+            "bimodality_ambient": bim,
+            "bimodality_max": float(bimodality_max),
+            "drive_axis": int(drive_axis),
+            "passed": bool(bim <= float(bimodality_max))}
 
 
-def window_gates(v_w, rng, *, min_events=MIN_EVENTS,
-                 bimodality_max=GATE_BIMODALITY_MAX, drive_axis=1,
+def window_gates(v_w, rng, segment, *, min_events=MIN_EVENTS, drive_axis=1,
                  T_gas=T_GAS, mg_da=MG_DA):
     """Evaluate one window's quality gates. -> (gates, v_amb, diag)
+
+    `segment` is the condition-level verdict from `segment_gate`. It is
+    required, and it is the only thing the bimodality gate consults: the
+    width-trust decision cannot be made from one window's events at all (see
+    `segment_gate` for the measurement that settled that).
 
     Gates, in order:
 
     * `"min_events"` -- fewer than `min_events` recorded events. Nothing
       sound can be computed, so the ambient resample is skipped too and
       `(gates, None, None)` is returned.
-    * `"bimodality"` -- `sc.bimodality` of the ambient-resampled pool's
-      `drive_axis` component exceeds the *effective* threshold
-      `max(bimodality_max, 1 + BIMODALITY_NOISE_COEF/sqrt(n))`. This is the
-      tier-3 licence's own gate (periodic drive-following produces 2.4-2.5
-      against 1.00-1.04 on licensed conditions), widened at window-scale
-      event counts to the statistic's measured 1/sqrt(n) null envelope --
-      see `BIMODALITY_NOISE_COEF`. It marks the windows whose exogenous
-      width cannot be trusted (lab record, task 54); the temperature/energy
-      means stay reportable at tier 2 (see the module docstring). The
-      applied threshold travels in
-      `thresholds["bimodality_max_effective"]`.
+    * `"bimodality"` -- the *segment* failed `segment_gate`: this condition's
+      ambient drive-axis pool is bimodal past the tier-3 licence's threshold
+      (periodic drive-following reads 1.28-3.02 there against 1.00-1.05 on
+      licensed conditions). It marks the windows whose exogenous width cannot
+      be trusted (lab record, tasks 54, 56); the temperature/energy means
+      stay reportable at tier 2 -- see the module docstring. Every window of
+      one segment carries the same verdict.
+
+    `gates["bimodality_ambient"]` is this window's own value of the
+    statistic. It is reported as a **diagnostic only**: at window scale it is
+    duration-driven and decides nothing. The verdict actually applied travels
+    in `thresholds["segment_bimodality"]`.
 
     `v_amb`/`diag` are `physics.ambient_pool`'s resample and diagnostics --
     returned so the estimator consumes exactly the pool the gate judged (one
@@ -131,25 +175,23 @@ def window_gates(v_w, rng, *, min_events=MIN_EVENTS,
     """
     v_w = np.asarray(v_w)
     n = int(v_w.shape[0])
-    bim_eff = max(float(bimodality_max),
-                  1.0 + BIMODALITY_NOISE_COEF / np.sqrt(max(n, 1)))
     gates = {"n_events": n, "failed": [],
              "bimodality_ambient": float("nan"),
-             "thresholds": {"min_events": int(min_events),
-                            "bimodality_max": float(bimodality_max),
-                            "bimodality_max_effective": float(bim_eff)}}
+             "thresholds": {
+                 "min_events": int(min_events),
+                 "bimodality_max": float(segment["bimodality_max"]),
+                 "segment_bimodality":
+                     float(segment["bimodality_ambient"])}}
     if n < int(min_events):
         gates["failed"].append("min_events")
         gates["passed"] = False
         return gates, None, None
     v_amb, diag = physics.ambient_pool(v_w, rng, T_gas=T_gas, mg=mg_da * DA)
-    bim = sc.bimodality(v_amb[:, drive_axis])
-    gates["bimodality_ambient"] = float(bim)
-    if bim > bim_eff:
+    gates["bimodality_ambient"] = float(sc.bimodality(v_amb[:, drive_axis]))
+    if not segment["passed"]:
         gates["failed"].append("bimodality")
     gates["passed"] = not gates["failed"]
     return gates, v_amb, diag
-
 
 def resolve_tier(case, tier="auto"):
     """`mc.resolve_tier` with the time-resolved cap at tier 2.
@@ -208,8 +250,8 @@ def _masked_record(t0, t1, window_us, gates, gate_mode, case, resolved,
 def window_report(v_ion, tof, m_da, hc, case=None, label=None,
                   window_us=WINDOW_US, tier="auto", gate_mode="mask",
                   min_events=MIN_EVENTS, bimodality_max=GATE_BIMODALITY_MAX,
-                  drive_axis=1, n_ens=MC_N_ENS, n_steps=MC_N_STEPS,
-                  mg_da=MG_DA, T_gas=T_GAS):
+                  segment=None, drive_axis=1, n_ens=MC_N_ENS,
+                  n_steps=MC_N_STEPS, mg_da=MG_DA, T_gas=T_GAS):
     """Windowed, tier-stamped time series of the internal energy/temperature.
 
     `v_ion`/`tof` are the recorded events of **one segmented condition**
@@ -232,6 +274,17 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
     reported -- module docstring, width caveat). `"flag"`: values are
     reported wherever computable and the flags travel with the record.
 
+    **The bimodality gate is evaluated once for the whole trace**, by
+    `segment_gate` on the entire input pool, and applies to every window
+    (`segment_gate` says why it cannot be per-window). So the width channel
+    is withdrawn for all windows or for none, matching the segment-scale
+    licence verdict the condition already has. Pass `segment=` a verdict dict
+    to skip the extra ambient resample -- e.g. one built from an
+    `sc.license_condition` run on the same pool. That makes the segmentation
+    prerequisite load-bearing in one more place: hand this function a pooled
+    activation sequence rather than one condition and the gate averages over
+    it (`pyrometer.metric.detect_pooling` first).
+
     One tier for the whole trace: `resolve_tier(case, tier)` is called once
     and its result stamps every window (the `tiered_report_set` mechanism),
     capped at tier 2.
@@ -241,10 +294,11 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
     the whole trace reproduces from the label alone and adding a window
     cannot shift another window's numbers.
 
-    Returns `{"windows": [...], "resolved": ..., "settings": ...,
-    "n_windows": int, "n_masked": int, "n_width_masked": int}` --
-    `n_masked` counts fully masked windows, `n_width_masked` those whose
-    width channel alone is masked.
+    Returns `{"windows": [...], "resolved": ..., "segment": ...,
+    "settings": ..., "n_windows": int, "n_masked": int,
+    "n_width_masked": int}` -- `n_masked` counts fully masked windows,
+    `n_width_masked` those whose width channel alone is masked, and
+    `"segment"` is the `segment_gate` verdict every window was stamped with.
     """
     if gate_mode not in ("mask", "flag"):
         raise ValueError("gate_mode must be 'mask' or 'flag', got {!r}"
@@ -257,6 +311,11 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
     mu = mi * mg / (mi + mg)
 
     resolved = resolve_tier(case, tier)
+    if segment is None:
+        segment = segment_gate(
+            v_ion, stream("timeseries:{}:segment".format(label)),
+            bimodality_max=bimodality_max, drive_axis=drive_axis,
+            T_gas=T_gas, mg_da=mg_da)
 
     t0, t1 = float(tof.min()), float(tof.max())
     n_win = max(1, int((t1 - t0) / float(window_us)))
@@ -270,8 +329,8 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
         v_w = v_ion[m]
         rk = stream("timeseries:{}:{}".format(label, k))
         gates, v_amb, diag = window_gates(
-            v_w, rk, min_events=min_events, bimodality_max=bimodality_max,
-            drive_axis=drive_axis, T_gas=T_gas, mg_da=mg_da)
+            v_w, rk, segment, min_events=min_events, drive_axis=drive_axis,
+            T_gas=T_gas, mg_da=mg_da)
         if "min_events" in gates["failed"]:
             rows.append(_masked_record(edges[k], edges[k + 1], window_us,
                                        gates, gate_mode, case, resolved,
@@ -312,7 +371,7 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
         rows.append(rec)
 
     return {
-        "windows": rows, "resolved": resolved,
+        "windows": rows, "resolved": resolved, "segment": segment,
         "n_windows": len(rows), "n_masked": n_masked,
         "n_width_masked": n_width_masked,
         "settings": {"window_us": float(window_us), "n_ens": int(n_ens),
@@ -365,5 +424,5 @@ def model_series(out, hc):
 
 
 __all__ = ["WINDOW_US", "MC_N_ENS", "MC_N_STEPS", "MIN_EVENTS", "TIER_CAP",
-           "GATE_BIMODALITY_MAX", "BIMODALITY_NOISE_COEF", "window_gates",
+           "GATE_BIMODALITY_MAX", "segment_gate", "window_gates",
            "resolve_tier", "window_report", "model_series"]

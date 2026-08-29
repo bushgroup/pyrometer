@@ -187,30 +187,42 @@ try:
 except ValueError:
     check_true("tier 0 stays prohibited time-resolved", True)
 
-# The per-window gates, on pools with known character. The synthetic
-# generators drive axis 0 (benchmark.coherent_ambient), hence drive_axis=0.
+# The gates, on pools with known character. The synthetic generators drive
+# axis 0 (benchmark.coherent_ambient), hence drive_axis=0.
 g = rng.stream("check-public-ts-gates")
 v_th, _ = benchmark.record(benchmark.thermal_ambient(90_000, MI, 485.0, g), g)
 check_true("gate-check pool is licence-scale", v_th.shape[0] >= 35_000)
-_gates, _v_amb, _diag = timeseries.window_gates(v_th[:35_000], g, drive_axis=0)
-check_true("a thermal window passes both gates",
+_seg_th = timeseries.segment_gate(v_th, g, drive_axis=0)
+check_true("a thermal segment passes the licence gate",
+           _seg_th["passed"] and _seg_th["bimodality_ambient"]
+           <= timeseries.GATE_BIMODALITY_MAX)
+_gates, _v_amb, _diag = timeseries.window_gates(v_th[:35_000], g, _seg_th,
+                                                drive_axis=0)
+check_true("a window of a certified segment passes both gates",
            _gates["passed"] and _v_amb is not None)
-# The bimodality threshold is n-aware: it clamps to the licence's own value
-# at licence-scale pools and widens to the statistic's measured 1/sqrt(n)
-# null envelope at window-scale counts (see timeseries.BIMODALITY_NOISE_COEF).
-check_true("gate threshold clamps to the licence value at licence scale",
-           _gates["thresholds"]["bimodality_max_effective"]
+check_true("the threshold applied is the segment's verdict",
+           _gates["thresholds"]["segment_bimodality"]
+           == _seg_th["bimodality_ambient"]
+           and _gates["thresholds"]["bimodality_max"]
            == timeseries.GATE_BIMODALITY_MAX)
-_g5, _, _ = timeseries.window_gates(v_th[:5000], g, drive_axis=0)
-check("gate threshold widens to the null envelope at 5k events",
-      _g5["thresholds"]["bimodality_max_effective"],
-      1.0 + timeseries.BIMODALITY_NOISE_COEF / np.sqrt(5000.0), 1e-12)
+# The verdict is the segment's at every window size -- a small window of a
+# certified segment keeps its width however noisy its own statistic is. That
+# statistic is duration-driven at window scale, which is why the per-window
+# threshold this replaced could not work (see timeseries.segment_gate).
+_g5, _, _ = timeseries.window_gates(v_th[:5000], g, _seg_th, drive_axis=0)
+check_true("a small window of a certified segment still passes",
+           _g5["passed"] and not _g5["failed"])
 v_co, _ = benchmark.record(
     benchmark.coherent_ambient(40_000, MI, 900.0, 1.0, g), g)
-_gates_co, _, _ = timeseries.window_gates(v_co, g, drive_axis=0)
-check_true("a fully coherent window fails the bimodality gate",
+_seg_co = timeseries.segment_gate(v_co, g, drive_axis=0)
+check_true("a fully coherent segment fails the licence gate",
+           not _seg_co["passed"])
+_gates_co, _, _ = timeseries.window_gates(v_co[:5000], g, _seg_co,
+                                          drive_axis=0)
+check_true("a window of an exposed segment fails the bimodality gate",
            "bimodality" in _gates_co["failed"])
-_gates_thin, _v_thin, _ = timeseries.window_gates(v_th[:100], g, drive_axis=0)
+_gates_thin, _v_thin, _ = timeseries.window_gates(v_th[:100], g, _seg_th,
+                                                  drive_axis=0)
 check_true("a thin window fails min_events and skips the resample",
            _gates_thin["failed"] == ["min_events"] and _v_thin is None)
 
@@ -352,41 +364,77 @@ else:
               4.0, "K")
         check("  sigma_u/sigma_B", _r["sig_ratio"], 1.0, 0.06)
 
-    # Gate modes, on a composite trace: window 0 thermal (passes), window 1
-    # fully coherent (fails bimodality), window 2 thin (fails min_events).
+    # Gate modes. The bimodality gate is a segment-level verdict, so the two
+    # cases are two traces rather than two windows of one: a certified
+    # (thermal) segment and an exposed (coherent) one, each with a thin third
+    # window that min_events must mask on its own.
     g = rng.stream("check-public-ts-gatemode")
     _va, _ta = benchmark.record(
         benchmark.thermal_ambient(24_000, MI, 485.0, g), g)
+    _va2, _ta2 = benchmark.record(
+        benchmark.thermal_ambient(24_000, MI, 485.0, g), g)
     _vb, _tb = benchmark.record(
         benchmark.coherent_ambient(24_000, MI, 900.0, 1.0, g), g)
-    _vc = _va[:200]
+    _vb2, _tb2 = benchmark.record(
+        benchmark.coherent_ambient(24_000, MI, 900.0, 1.0, g), g)
     _tc = 400.0 + np.linspace(0.0, 199.99, 200)
-    _v_all = np.concatenate([_va, _vb, _vc])
-    _t_all = np.concatenate([_ta, _tb + 200.0, _tc])
-    _w = float(_t_all.max() - _t_all.min()) / 3.0 * (1.0 - 1e-9)
-    rep_m = timeseries.window_report(_v_all, _t_all, M_DA, hc, window_us=_w,
+
+    def _trace(x1, t1, x2, t2, thin):
+        return (np.concatenate([x1, x2, thin]),
+                np.concatenate([t1, t2 + 200.0, _tc]))
+
+    _v_ok, _t_ok = _trace(_va, _ta, _va2, _ta2, _va[:200])
+    _w = float(_t_ok.max() - _t_ok.min()) / 3.0 * (1.0 - 1e-9)
+    rep_ok = timeseries.window_report(_v_ok, _t_ok, M_DA, hc, window_us=_w,
+                                      gate_mode="mask", drive_axis=0)
+    _ro = rep_ok["windows"]
+    check_true("certified segment: only min_events masks, and only its window",
+               rep_ok["segment"]["passed"]
+               and np.isfinite(_ro[0]["sig_ratio"])
+               and np.isfinite(_ro[1]["sig_ratio"])
+               and _ro[0]["gates"]["passed"] and _ro[1]["gates"]["passed"]
+               and np.isnan(_ro[2]["T_u"])
+               and _ro[2]["gates"]["failed"] == ["min_events"]
+               and rep_ok["n_masked"] == 1
+               and rep_ok["n_width_masked"] == 0)
+    check_true("masked and reported records share one key set",
+               set(_ro[2].keys()) == set(_ro[0].keys()))
+
+    _v_ex, _t_ex = _trace(_vb, _tb, _vb2, _tb2, _vb[:200])
+    rep_m = timeseries.window_report(_v_ex, _t_ex, M_DA, hc, window_us=_w,
                                      gate_mode="mask", drive_axis=0)
     _rm = rep_m["windows"]
-    check_true("mask mode: min_events masks the window, bimodality the widths",
-               np.isfinite(_rm[0]["T_u"]) and _rm[0]["gates"]["passed"]
-               and np.isfinite(_rm[1]["T_u"])          # tier-2 mean stays
-               and np.isnan(_rm[1]["sig_ratio"])       # width channel masked
-               and np.isnan(_rm[1]["sigma_u"])
+    check_true("exposed segment: bimodality masks every window's widths",
+               not rep_m["segment"]["passed"]
+               and np.isfinite(_rm[0]["T_u"])          # tier-2 mean stays
+               and np.isnan(_rm[0]["sig_ratio"])       # width channel masked
+               and np.isnan(_rm[0]["sigma_u"])
+               and _rm[0]["gates"]["failed"] == ["bimodality"]
                and _rm[1]["gates"]["failed"] == ["bimodality"]
                and np.isnan(_rm[2]["T_u"])
                and _rm[2]["gates"]["failed"] == ["min_events"]
                and rep_m["n_masked"] == 1
-               and rep_m["n_width_masked"] == 1)
-    check_true("masked and reported records share one key set",
-               set(_rm[2].keys()) == set(_rm[0].keys()))
-    rep_f = timeseries.window_report(_v_all, _t_all, M_DA, hc, window_us=_w,
+               and rep_m["n_width_masked"] == 2)
+    rep_f = timeseries.window_report(_v_ex, _t_ex, M_DA, hc, window_us=_w,
                                      gate_mode="flag", drive_axis=0)
     _rf = rep_f["windows"]
     check_true("flag mode: values reported with flags; min_events still masks",
-               np.isfinite(_rf[1]["T_u"]) and np.isfinite(_rf[1]["sig_ratio"])
-               and _rf[1]["gates"]["failed"] == ["bimodality"]
+               np.isfinite(_rf[0]["T_u"]) and np.isfinite(_rf[0]["sig_ratio"])
+               and _rf[0]["gates"]["failed"] == ["bimodality"]
                and np.isnan(_rf[2]["T_u"]) and rep_f["n_masked"] == 1
                and rep_f["n_width_masked"] == 0)
+
+    # One verdict for the whole trace, which is why the caller must segment:
+    # a half-coherent pool is judged as a pool, not window by window.
+    _v_mix, _t_mix = _trace(_va, _ta, _vb, _tb, _va[:200])
+    rep_x = timeseries.window_report(_v_mix, _t_mix, M_DA, hc, window_us=_w,
+                                     gate_mode="mask", drive_axis=0)
+    check_true("a pooled trace gets one segment verdict, not per-window ones",
+               len({tuple(w["gates"]["failed"])
+                    for w in rep_x["windows"][:2]}) == 1
+               and rep_x["windows"][0]["gates"]["thresholds"][
+                   "segment_bimodality"]
+               == rep_x["segment"]["bimodality_ambient"])
 
 print()
 if SKIPPED:
