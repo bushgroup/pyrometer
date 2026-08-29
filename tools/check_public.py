@@ -18,7 +18,9 @@ Run:  uv run tools/check_public.py
 """
 
 import gzip
+import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -520,6 +522,65 @@ check_true("read refuses a Parquet file that is not a trajectory",
 shutil.rmtree(_tmp, ignore_errors=True)
 
 
+print()
+print("--- the worked example: records, and the anti-rot guard " + "-" * 17)
+# examples/ is tracked, so these run in every clone with no data fetched.
+# What is checked here is that the shipped *records* are intact -- the
+# notebook execution below is a separate, optional check.
+_EX = os.path.join(pyrometer.EXAMPLE_DIR, "data")
+_STEM = "bradykinin-1plus-35Vguard"
+_gz = os.path.join(_EX, _STEM + ".txt.gz")
+_nb_path = os.path.join(pyrometer.EXAMPLE_DIR, "trajectory-walkthrough.ipynb")
+
+check_true("EXAMPLE_DIR resolves and holds the export and both sidecars",
+           os.path.isfile(_gz)
+           and os.path.isfile(os.path.join(_EX, _STEM + ".condition.json"))
+           and os.path.isfile(os.path.join(_EX, _STEM + ".workbench.json")))
+
+# The 5 MiB refusal in .githooks/pre-commit is the one mistake in this repo
+# with no clean undo, since the history must not be rewritten. Check the
+# margin here too, so a re-generated example fails in the checker rather than
+# at the commit.
+_gz_mib = os.path.getsize(_gz) / 1048576.0
+check_true("the export is under the 5 MiB pre-commit ceiling "
+           "({:.2f} MiB)".format(_gz_mib), _gz_mib < 5.0)
+
+with open(os.path.join(_EX, _STEM + ".condition.json")) as _fh:
+    _cond = json.load(_fh)
+with open(os.path.join(_EX, _STEM + ".workbench.json")) as _fh:
+    _wb = json.load(_fh)
+check_true("the condition sidecar parses and carries the ion and the "
+           "instrument",
+           all(k in _cond for k in ("ion", "charge", "m_da", "natoms",
+                                    "guard_V", "pressure_torr", "gas",
+                                    "row_is", "is_sequence")))
+check_true("the workbench sidecar parses and names the axes, the row and "
+           "the segments",
+           all(k in _wb for k in ("axes", "row_is", "decimation", "segments"))
+           and set(_wb["axes"]) == {"vx", "vy", "vz"})
+# The sidecars describe *this* export, so the header they imply must be the
+# header it has -- a 14-column generated-sweep export.
+_hl, _ = traj.read_simion_text(_gz)
+check_true("the export is the 14-column layout the sidecars describe",
+           len([h.strip(' "') for h in _hl.split(",")]) == 14
+           and "Ion N" in _hl)
+
+# The anti-rot guard. The notebook ships with outputs stripped, and this is a
+# pure JSON check -- no nbformat, no git filter, no nbstripout. A notebook
+# committed with execution artefacts in it fails here.
+with open(_nb_path, encoding="utf-8") as _fh:
+    _nb = json.load(_fh)
+_code = [c for c in _nb["cells"] if c["cell_type"] == "code"]
+_dirty = [i for i, c in enumerate(_code)
+          if c.get("outputs") or c.get("execution_count") is not None]
+check_true("the notebook is committed with outputs stripped "
+           "({} code cells, {} markdown)".format(
+               len(_code), len(_nb["cells"]) - len(_code)),
+           not _dirty and len(_code) > 0)
+if _dirty:
+    print("     cells carrying execution artefacts: {}".format(_dirty))
+
+
 # ---------------------------------------------------------------------------
 # Checks that need the reference checkout under external/.
 # ---------------------------------------------------------------------------
@@ -778,6 +839,63 @@ else:
                and bool(np.all(np.diff(trc["t_us"]) > 0))
                and bool(np.all(trc["u_mean"] > 0.0)))
 
+# ---------------------------------------------------------------------------
+# The worked example, executed. Needs the dev group (nbclient/ipykernel, which
+# are deliberately not runtime dependencies) *and* external/, since sections
+# 7-8 of the notebook run the MC. Mirrors the _HAVE_EXTERNAL gate above, so a
+# bare clone still passes.
+# ---------------------------------------------------------------------------
+try:
+    import nbclient
+    import nbformat
+    _HAVE_NB = True
+except ImportError:
+    _HAVE_NB = False
+
+if not (_HAVE_NB and _HAVE_EXTERNAL):
+    SKIPPED.append(
+        "notebook not executed -- needs {}. Run `uv sync --group dev`{}."
+        .format(" and ".join(
+            ([] if _HAVE_NB else ["the dev group (nbclient/ipykernel)"])
+            + ([] if _HAVE_EXTERNAL else ["external/GetIonSPA"])),
+            "" if _HAVE_EXTERNAL else " and `uv run tools/bootstrap.py`"))
+else:
+    print()
+    print("--- the worked example, executed end to end " + "-" * 29)
+    _nb_doc = nbformat.read(_nb_path, as_version=4)
+    _client = nbclient.NotebookClient(
+        _nb_doc, timeout=1800, kernel_name="python3",
+        resources={"metadata": {"path": pyrometer.ROOT}})
+    try:
+        _client.execute()
+        _nb_err = None
+    except Exception as _exc:                                  # noqa: BLE001
+        _nb_err = "{}: {}".format(type(_exc).__name__, _exc)
+    check_true("every cell runs", _nb_err is None)
+    if _nb_err:
+        print("     " + _nb_err.replace("\n", "\n     ")[:1500])
+    else:
+        # Not just "it ran": the temperature cells must produce finite
+        # numbers. A notebook that silently took the HAVE_EXTERNAL skip
+        # branch would otherwise pass this check having computed nothing.
+        _text = "".join(
+            o.get("text", "") for c in _nb_doc.cells
+            if c.cell_type == "code" for o in c.get("outputs", [])
+            if o.output_type == "stream")
+        _want = ("T_lsq", "T_amb_E", "T_u", "Z_K", "verdict: coherent",
+                 "of pure recording artefact")
+        _miss = [w for w in _want if w not in _text]
+        check_true("the estimator ladder actually ran and reported",
+                   not _miss)
+        if _miss:
+            print("     missing from the output: {}".format(_miss))
+        _nums = re.findall(r"T_u\s+(\d+\.\d+) K", _text)
+        check_true("every temperature cell produced a finite number "
+                   "({} T_u readings)".format(len(_nums)),
+                   bool(_nums) and all(np.isfinite(float(x)) for x in _nums))
+        check_true("the notebook does not report the licence it lacks",
+                   "licensed as a width claim: False" in _text)
+
 print()
 if SKIPPED:
     for s_ in SKIPPED:
@@ -785,5 +903,5 @@ if SKIPPED:
 if FAIL:
     print("FAILED:", ", ".join(FAIL))
     sys.exit(1)
-print("all checks passed" + (" (external-dependent checks skipped)"
-                             if SKIPPED else ""))
+print("all checks passed" + (" ({} check group(s) skipped -- see above)"
+                             .format(len(SKIPPED)) if SKIPPED else ""))

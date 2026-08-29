@@ -15,10 +15,14 @@ if you are reading this file *without* that import, you have a public clone — 
 
 - **Run anything with `uv run <path/to/script.py>`** — no flags, no venv activation. Never
   rely on the `python` on PATH.
-- **`uv run tools/check_public.py`** after touching `src/pyrometer/` — data-free, seeded, and
-  it exercises the external-dependent layers when `external/` is present. The lab-side
+- **`uv run tools/check_public.py`** after touching `src/pyrometer/` **or `examples/`** —
+  data-free, seeded, and it exercises the external-dependent layers when `external/` is
+  present and executes the example notebook when the `dev` group is too. The lab-side
   regression (`check_core.py`, run from the lab repo root) is the stronger gate; run both
   when you have the lab checkout.
+- **`examples/` ships with the notebook's outputs stripped**, and `check_public.py` fails on
+  one that does not. Re-run it before committing only through a tool that strips, or clear
+  the cells by hand; `examples/out/` is where its generated files belong and is ignored.
 - **`external/` is read-only reference material** (another lab's published code —
   `prellgroup/GetIonSPA` — fetched by `uv run tools/bootstrap.py` at a pinned commit). Never
   vendor, edit or reformat it. `pyrometer.external` is the only module that knows its layout.

@@ -26,6 +26,12 @@ DOCS = os.path.join(ROOT, "docs")
 # Read-only reference checkout (prellgroup/GetIonSPA), cloned by
 # `uv run tools/bootstrap.py`. See external.py.
 EXTERNAL = os.path.join(ROOT, "external")
+# The worked example: one purpose-built SIMION export, its condition and
+# workbench records, and the notebook that walks export -> Parquet ->
+# temperature. Resolved against this repo root the way EXTERNAL is, and with
+# no fallback chain, because unlike the lab trees it is always present -- it
+# is tracked here. `examples/README.md` says what it is and what it is not.
+EXAMPLE_DIR = os.path.join(ROOT, "examples")
 # There is no trajectory parse cache. There was one -- `cache/`, keyed on a
 # pinned directory layout, holding a second provenance-free copy of every
 # trajectory -- and it is gone with the text exports it existed to avoid
@@ -86,7 +92,8 @@ ALPHA_N2 = 1.7403e-30      # N2 polarizability volume, m^3
 # (b) common random numbers can be shared deliberately. See pyrometer/rng.py.
 MASTER_SEED = 20260818
 
-__all__ = ["ROOT", "SRC", "DOCS", "EXTERNAL", "NOTES", "EXPLORATIONS",
+__all__ = ["ROOT", "SRC", "DOCS", "EXTERNAL", "EXAMPLE_DIR", "NOTES",
+           "EXPLORATIONS",
            "DATA_PROJECT", "DATA_EXPERIMENT", "DATA_SAMPLE",
            "KB", "AV", "DA", "QE", "EPS0", "EV",
            "T_GAS", "MG_DA", "MG", "ALPHA_N2", "MASTER_SEED"]

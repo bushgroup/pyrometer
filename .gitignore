@@ -6,3 +6,7 @@ __pycache__/
 docs/
 .claude/
 CLAUDE.local.md
+# The worked example's own output: the .parquet the notebook builds from the
+# tracked .txt.gz, and the copies of the condition/workbench blocks it writes.
+# All derived in seconds; the source and the two sidecars are tracked.
+examples/out/

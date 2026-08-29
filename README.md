@@ -68,6 +68,32 @@ Use `uv run` or activate `.venv/` rather than a bare `python` on `PATH`.
 commits do not receive the `Assisted-by:` trailer rewrite, and nothing refuses an oversized
 file entering history.
 
+## Worked example
+
+`examples/trajectory-walkthrough.ipynb` takes one real SIMION recording export
+the whole way — text to Parquet to three effective temperatures — against a
+purpose-built trajectory that ships with it. It is the fastest way to see the
+path, and it is written to be pointed at your own export: its last section
+lists what to change.
+
+```
+uv sync --group dev
+uv run jupyter lab examples/trajectory-walkthrough.ipynb
+```
+
+Sections 1–6 need nothing fetched; sections 7–8 use `external/` and skip with
+a message when it is absent. The notebook ships with outputs stripped, and
+`check_public.py` both refuses one committed with execution artefacts in it
+and executes it end to end whenever the dev group and `external/` are present,
+so it cannot rot silently.
+
+On its one condition the three estimators read about 552 K (`T_lsq`, the
+published least-squares fit), 547 K (`T_amb_E`) and 539 K (`T_u`, the primary,
+at correction tier 2) — and the same cell shows the step that is not optional,
+since `T_lsq` computed on the recorded pool rather than the ambient one reads
+about 596 K, of which **+44 K is pure recording artefact**. `examples/README.md`
+says what the file is and, at more length, what it is not.
+
 ## Layout
 
 ```
@@ -78,6 +104,9 @@ src/pyrometer/   constants, dataset registry, the trajectory storage format and 
                  reporting, and figure/results conventions
 tools/           bootstrap.py (fetches external/), simion_to_parquet.py (the converter CLI)
                  and check_public.py (the self-check)
+examples/        the worked example: one purpose-built SIMION export with its condition and
+                 workbench records, and the notebook that walks export -> Parquet ->
+                 temperature. pyrometer.EXAMPLE_DIR resolves it
 external/        another lab's published code, cloned in place by bootstrap.py and imported
                  in place, never vendored (not in this repository; see below)
 ```
@@ -114,7 +143,11 @@ SIMION export it was converted from all travel in the file's own metadata.
 the result against it column by column — at the declared storage width, and
 against the source's printed precision — before it counts as done.
 `check_public.py` round-trips the whole path on synthetic data, so a clone with
-no trajectories at all still exercises it.
+no trajectories at all still exercises it, and `examples/` walks the same path
+on a real one. To open a trajectory you already have — your own converted
+export, rather than a key in one of this project's data trees — use
+`pyrometer.data.open_trajectory(path)`, which returns `(v_ion, tof, ion_n)`
+with velocities in m/s.
 
 ## Reference code
 

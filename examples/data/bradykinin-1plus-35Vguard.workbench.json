@@ -1,0 +1,36 @@
+{
+  "applied_rf_phase_deg": 0.0,
+  "applied_rf_phase_note": "The batch notebook asks for 180 deg, but that adjustable is inert on this workbench; 0 deg is what was applied.",
+  "axes": {
+    "vx": "drift / traveling-wave propagation axis (the wave is stationary in these runs, so a static well)",
+    "vy": "lateral in-board axis: simultaneously the guard-confinement axis and the axis across the rf rails",
+    "vz": "board-normal axis, 6.30 mm board gap"
+  },
+  "ccs_nm2": 3.146,
+  "collision_model": "hard-sphere elastic (HS1)",
+  "decimation": null,
+  "decimation_note": "The batch notebook passes --adjustable _trace_skip=5, but collision_hs1.lua gates every use of it behind _trace_level >= 2, which defaults to 0 and is never overridden. Inert; nothing is dropped on export.",
+  "export_frame": "geometry frame",
+  "export_frame_is_geometry_frame": true,
+  "frame_note": "The PA instance has scale 0.063 mm/gu, origin (0,0,0) and no rotation, so the export frame IS sim/standard.GEM's frame. `vy` is the guard-confinement dimension the CLOCK prose describes; it is NOT the Fig. 6A-C `v_x` label.",
+  "gas": "n2",
+  "matches_clock_figure_frame": false,
+  "position_axes": {
+    "x": "drift / traveling-wave propagation axis (the wave is stationary in these runs, so a static well)",
+    "y": "lateral in-board axis: simultaneously the guard-confinement axis and the axis across the rf rails",
+    "z": "board-normal axis, 6.30 mm board gap"
+  },
+  "ramp_time_note": "_ion_settle_time, _guard_rise_time and _tw_amp_bias_rise_time are physical oscilloscope measurements (1000, 100 and 2000 us) and are set to 1 us here. That is defensible only because they are voltage no-ops at this example's equal init/act values: they bound ramps that ramp between identical voltages. Do not carry these values to any run whose condition actually changes.",
+  "row_is": "collision",
+  "row_note": "One row per HS1 collision event (standard.lua declares _mark_collisions = 1); confirmed against data by row count to 0.8 % on an undriven 90 us test job.",
+  "segments": {
+    "steady": [
+      0.0,
+      501.0
+    ]
+  },
+  "steady_note": "One condition for the whole 501 us flight: this example's standard.lua holds _guard_init == _guard_act == 35 V and _tw_amp_bias_init == _tw_amp_bias_act == 0, so every ramp branch of the time program interpolates between equal values and no electrode voltage ever moves. The logic is byte-identical to the 1+ bradykinin sweep's; seven adjustable default values differ and nothing else. There is therefore no window to select before fitting -- tof_range is an optimization on this file, not a correctness requirement -- which is the opposite of every other run these conventions describe and is why the segment table has one entry.",
+  "tw_bias_offset_V": 0.0,
+  "unseeded_note": "collision_hs1.lua's _random_seed is 0, as in every run behind it, so this flight is one realization and is not reproducible run to run.",
+  "workbench_source": "lab record, task 64"
+}

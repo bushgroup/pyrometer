@@ -719,26 +719,55 @@ def _resolve_path(fname, root=None):
                      f"'data-project'")
 
 
+def open_trajectory(path, tof_range=None):
+    """Load a trajectory file **at a path you have**. -> (v_ion, tof, ion_n).
+
+    Ion velocity vectors in m/s (N,3), time of flight in microseconds, and the
+    SIMION ion number per event row -- the project's reading convention, and
+    the same triple `load_trajectory` returns.
+
+    This is the entry point for a trajectory that is not in one of the
+    project's own trees: your own converted SIMION export, a file a
+    collaborator sent you, the worked example under `pyrometer.EXAMPLE_DIR`.
+    `load_trajectory` is the registry-facing form of the same operation and
+    resolves a key against a known tree; this one takes a file. They are kept
+    separate deliberately, so that "I do not have that dataset" and "that path
+    does not exist" stay different errors.
+
+    `tof_range=(lo, hi)` reads only the half-open window, skipping row groups
+    outside it on their `tof` statistics instead of materialising the whole
+    flight. The arrays come back the same either way, and fully materialised.
+
+    **The x1e3 is here.** Velocities are archived in km/s exactly as SIMION
+    exported them, with the unit declared per column, and the documented
+    conversion to m/s is applied on read (`pyrometer.traj`). Read the file
+    yourself with `traj.read` and you get km/s; read it through this function
+    and you get m/s, which is what every estimator in the package expects.
+    """
+    cols = traj.read(path, columns=("vx", "vy", "vz", "tof", "ion_n"),
+                     tof_range=tof_range)
+    v_ion = np.column_stack((cols["vx"], cols["vy"], cols["vz"])) * 1.0e3
+    return v_ion, cols["tof"], cols["ion_n"]
+
+
 def load_trajectory(fname, root=None, tof_range=None):
-    """Load a trajectory condition from the project's Parquet format.
+    """Load a trajectory condition from one of the project's own data trees.
 
     Returns (v_ion, tof, ion_n): ion velocity vectors in m/s (N,3), time of
     flight in microseconds, and the SIMION ion number per event row.
     `root=None` reads from DATA_SAMPLE/trajectories (the two legacy files);
     `root="data-project"` reads from DATA_PROJECT, where `fname` is a path
     relative to it including the ion-set subdirectory
-    ("ubq-6plus/trajectories/<file>.parquet").
+    ("ubq-6plus/trajectories/<file>.parquet"). Both trees live in the private
+    lab repo; `open_trajectory` reads a file at an arbitrary path instead.
 
     `tof_range=(lo, hi)` reads only the half-open window, skipping row groups
     on their `tof` statistics instead of materialising the whole flight. The
     arrays come back the same either way, and fully materialised -- mc.simulate
     gathers by random index.
     """
-    path = _resolve_path(fname, root=root)
-    cols = traj.read(path, columns=("vx", "vy", "vz", "tof", "ion_n"),
-                     tof_range=tof_range)
-    v_ion = np.column_stack((cols["vx"], cols["vy"], cols["vz"])) * 1.0e3
-    return v_ion, cols["tof"], cols["ion_n"]
+    return open_trajectory(_resolve_path(fname, root=root),
+                           tof_range=tof_range)
 
 
 # ---------------------------------------------------------------------------
