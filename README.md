@@ -23,6 +23,12 @@ The reported set is declared in code as `pyrometer.physics.REPORTED`:
 - **`T_lsq`**, the least-squares Boltzmann fit, kept for continuity with prior work.
 - **`Z_K`** and **`dT_coll`**, signed diagnostics of non-Boltzmann shape, with `Q_het` and
   `Q_shape` partitioning its mechanism (`pyrometer.metric`).
+- **`T_u(t)` and `u(t)`**, the same internal temperature and energy as functions of time:
+  `pyrometer.timeseries.window_report` runs the estimator independently per fixed-width time
+  window, with per-window quality gates and the tier stamp on every window. Time-resolved
+  reports cap at tier 2, because the per-condition corrections are steady-state measurements.
+  `pyrometer.timeseries.model_series` and `pyrometer.sc.condition_clock` expose the
+  self-consistent model's own trajectories on a condition's physical clock.
 
 Every reported number also states its **correction tier**: how much of the known error it has
 actually had removed, as opposed to merely stated. The ladder is declared in
@@ -59,7 +65,7 @@ file entering history.
 src/pyrometer/   constants, dataset registry, trajectory ingestion, heat capacity, physics
                  primitives, internal-energy MC, the self-consistent MC with its correction
                  store and licensing workflow, the non-Boltzmann metric, the benchmark-case
-                 registry, and figure/results conventions
+                 registry, windowed time-resolved reporting, and figure/results conventions
 tools/           bootstrap.py (fetches external/) and check_public.py (the self-check)
 external/        two other labs' published code, cloned in place by bootstrap.py and imported
                  in place, never vendored (not in this repository; see below)
