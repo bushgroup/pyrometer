@@ -248,6 +248,92 @@ check_true("condition_clock's nu_ref is far above NU_REF_DEFAULT",
            and _ck["omega_over_nu_drag"] is None)
 
 print()
+print("--- ordered-replay channel: fold identities, refusal, lag "
+      + "-" * 15)
+# The pre-registered public structural block for the ordered channel (lab
+# record, tasks 58, 59). Data-free half: the fold-accumulator identities on
+# programmed input, the temperature-refusal semantics of the record class,
+# and transition_lag recovering injected lags on synthetic logistic traces.
+# The record-level checks that need a real replay (and the heat capacity)
+# are in the external-dependent section below.
+
+# Fold accumulator: drive _PhaseAccum with a programmed per-phase-bin
+# modulation plus a programmed i.i.d. ensemble spread. within must recover
+# the ensemble variance, between the modulation variance, and the law of
+# total variance must hold on the accumulated moments (up to the
+# finite-ensemble mean jitter sw^2/n_ens, which is the walk analog the fold
+# exists to drop).
+g = rng.stream("check-public-ordered-fold")
+_P, _NB, _SW, _NE = 10.0, 5, 0.07, 512
+_m_bin = 1.0 + 0.2 * np.sin(2.0 * np.pi * (np.arange(_NB) + 0.5) / _NB)
+_acc = timeseries._PhaseAccum(0.0, _P, _NB, 0.0, 200.0)
+_pool = []
+for _t in np.arange(0.0, 200.0, 0.05):
+    _b = int(_t % _P / _P * _NB)
+    _u = _m_bin[_b] + g.normal(0.0, _SW, _NE)
+    _acc.add(_t, _u)
+    _pool.append(_u)
+_d = _acc.decompose()
+check("fold within recovers the programmed ensemble variance",
+      _d["within"], _SW ** 2 * (1.0 - 1.0 / _NE), 1e-4)
+check("fold between recovers the phase-locked modulation variance",
+      _d["between"], float(_m_bin.var()), 1e-3)
+check("law of total variance on the accumulated moments",
+      _d["within"] + _d["between"] + _SW ** 2 / _NE,
+      float(np.concatenate(_pool).var()), 2e-4)
+check_true("split-half diagnostic correlates the programmed profile",
+           _acc.split_half()["corr"] > 0.99)
+# Out-of-window steps are refused by the accumulator, not silently pooled.
+check_true("the accumulator pools only inside the whole-cycle window",
+           not _acc.add(200.0, np.ones(4)) and not _acc.add(-0.1, np.ones(4))
+           and _d["n_steps"] == 4000)
+
+# The record class: reading or writing any temperature-vocabulary key is an
+# explained refusal, not a bare KeyError; ordinary keys behave as dict.
+_rec = timeseries.OrderedRecord({"u_mean_replay": 1.0})
+for _k in ("T_u", "T_int", "T_amb_E", "phase_T_raw", "sigma_T"):
+    try:
+        _rec[_k]
+        _ok = False
+    except KeyError as e:
+        _ok = "re-weighting" in str(e) and "u_mean_replay" in str(e)
+    check_true("OrderedRecord refuses {} with the explanation".format(_k),
+               _ok)
+try:
+    _rec["T_u"] = 5.0
+    check_true("OrderedRecord refuses to store a temperature key", False)
+except KeyError:
+    check_true("OrderedRecord refuses to store a temperature key", True)
+check_true("OrderedRecord passes ordinary keys through",
+           _rec["u_mean_replay"] == 1.0)
+
+# transition_lag on synthetic logistic traces: injected lags of -20/0/+20 us
+# must come back within max(2 us, 2 * fit err), with converged fits -- the
+# two series deliberately in different units (K-scale vs J-scale).
+g = rng.stream("check-public-ordered-lag")
+_t = np.arange(0.0, 800.0, 4.0)
+
+
+def _logi(t, A0, A1, tmid, w):
+    return A0 + (A1 - A0) / (1.0 + np.exp(-(t - tmid) / w))
+
+
+for _lag in (-20.0, 0.0, 20.0):
+    _y_ref = _logi(_t, 300.0, 450.0, 400.0, 50.0) + g.normal(0.0, 2.0,
+                                                             _t.shape[0])
+    _y_pr = (_logi(_t, 4e-19, 7e-19, 400.0 + _lag, 60.0)
+             + g.normal(0.0, 4e-21, _t.shape[0]))
+    _out = timeseries.transition_lag(_t, _y_ref, _t, _y_pr, 380.0)
+    check_true(
+        "transition_lag recovers an injected {:+.0f} us lag "
+        "(got {})".format(
+            _lag, "{:+.1f} +/- {:.1f} us".format(_out["lag_us"],
+                                                 _out["lag_err_us"])
+            if _out["lag_us"] is not None else "failed fit"),
+        _out["lag_us"] is not None
+        and abs(_out["lag_us"] - _lag) <= max(2.0, 2.0 * _out["lag_err_us"]))
+
+print()
 print("--- metric null on a synthetic Boltzmann pool " + "-" * 28)
 g = rng.stream("check-public-null")
 v_null = metric.maxwellian_pool(100_000, 500.0, MI, g)
@@ -435,6 +521,92 @@ else:
                and rep_x["windows"][0]["gates"]["thresholds"][
                    "segment_bimodality"]
                == rep_x["segment"]["bimodality_ambient"])
+
+    print()
+    print("--- ordered-replay channel: the record, on a synthetic replay "
+          + "-" * 11)
+    # The external-dependent half of the pre-registered structural block
+    # (lab record, tasks 58, 59): a real (reduced) replay on a synthetic
+    # stationary recorded pool, checking the record's structure -- never its
+    # null values, which are the lab-side gates' job.
+    g = rng.stream("check-public-ordered-replay")
+    v_rec, tof_rec = benchmark.record(
+        benchmark.thermal_ambient(20_000, MI, 485.0, g), g)
+    rep = timeseries.ordered_width_report(
+        v_rec, tof_rec, M_DA, hc, 10.0, label="check-ordered", n_ens=48,
+        n_phase_bins=10, burn_cycles=3.0, burn_min_us=30.0,
+        record_every_us=0.5, drive_axis=0)
+    check_true("the record carries no temperature-vocabulary key",
+               not any(timeseries._is_temperature_key(k) for k in rep)
+               and "tier" not in rep and rep["channel"] == "ordered")
+    check_true("settings carries T_gas and the rng labels, nothing hotter",
+               rep["settings"]["T_gas"] == T_GAS
+               and "ordered" in rep["settings"]["rng_labels"])
+    try:
+        rep["T_u"]
+        check_true("rec['T_u'] raises with the weighting explanation", False)
+    except KeyError as e:
+        check_true("rec['T_u'] raises with the weighting explanation",
+                   "re-weighting" in str(e) and "rate-weighted" in str(e))
+    check_true("sig_ratio_pooled_naive is present (the quarantined "
+               "diagnostic)", np.isfinite(rep["sig_ratio_pooled_naive"]))
+    check_true("whole cycles only: the pool window is n_cycles * period",
+               abs((rep["pool_window_us"][1] - rep["pool_window_us"][0])
+                   - rep["n_cycles"] * rep["period_us"]) < 1e-6
+               and rep["n_cycles"] >= 2 and rep["n_events_pooled"] > 0)
+    check_true("the decomposition is coherent (folded^2 = within^2 + "
+               "between^2, referenced widths finite)",
+               abs(rep["sig_ratio_folded"] ** 2
+                   - (rep["sig_ratio_within"] ** 2
+                      + rep["sig_ratio_between"] ** 2)) < 1e-9
+               and rep["sigma_B_ref"] > 0.0 and rep["u_mean_replay"] > 0.0)
+    check("  sig_ratio_within is width-shaped on a stationary replay",
+          rep["sig_ratio_within"], 1.0, 0.35)
+    check_true("phase profile arrays are consistent",
+               len(rep["phase_us"]) == len(rep["phase_u"])
+               == len(rep["phase_weight"]) == rep["n_phase_bins"]
+               and abs(sum(rep["phase_weight"]) - 1.0) < 1e-9)
+    check_true("segment verdict attached as context (it decides nothing)",
+               rep["segment"]["passed"] in (True, False)
+               and "bimodality_ambient" in rep["segment"])
+    try:
+        timeseries.ordered_width_report(
+            v_rec, tof_rec, M_DA, hc, 10.0, label="check-ordered-raise",
+            n_ens=8, min_cycles=1000, drive_axis=0)
+        check_true("fewer than min_cycles whole cycles raises", False)
+    except ValueError as e:
+        check_true("fewer than min_cycles whole cycles raises",
+                   "whole cycles" in str(e))
+    # Phase-origin invariance: the fold may not depend on the absolute clock
+    # zero, so a globally shifted copy of the same events (same label, same
+    # draws) must decompose identically.
+    rep_sh = timeseries.ordered_width_report(
+        v_rec, tof_rec + 137.03, M_DA, hc, 10.0, label="check-ordered",
+        n_ens=48, n_phase_bins=10, burn_cycles=3.0, burn_min_us=30.0,
+        record_every_us=0.5, drive_axis=0)
+    check_true("phase-origin invariance of the decomposition",
+               abs(rep_sh["sig_ratio_folded"] - rep["sig_ratio_folded"])
+               < 1e-12
+               and abs(rep_sh["sig_ratio_between"]
+                       - rep["sig_ratio_between"]) < 1e-12
+               and abs(rep_sh["u_mean_replay"] - rep["u_mean_replay"]) == 0.0)
+
+    # ordered_trace: same refusal, unfolded trace in J/ion.
+    trc = timeseries.ordered_trace(v_rec[:3000], tof_rec[:3000], M_DA, hc,
+                                   label="check-ordered-trace", n_ens=16,
+                                   record_every_us=0.5)
+    check_true("ordered_trace record refuses temperature keys",
+               trc["channel"] == "ordered"
+               and not any(timeseries._is_temperature_key(k) for k in trc))
+    try:
+        trc["T_u"]
+        check_true("  ...with the explanation", False)
+    except KeyError as e:
+        check_true("  ...with the explanation", "re-weighting" in str(e))
+    check_true("ordered_trace arrays are aligned and chronological",
+               len(trc["t_us"]) == len(trc["u_mean"]) == len(trc["u_sd_ens"])
+               and bool(np.all(np.diff(trc["t_us"]) > 0))
+               and bool(np.all(trc["u_mean"] > 0.0)))
 
 print()
 if SKIPPED:

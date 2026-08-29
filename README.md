@@ -29,6 +29,15 @@ The reported set is declared in code as `pyrometer.physics.REPORTED`:
   reports cap at tier 2, because the per-condition corrections are steady-state measurements.
   `pyrometer.timeseries.model_series` and `pyrometer.sc.condition_clock` expose the
   self-consistent model's own trajectories on a condition's physical clock.
+- **`sig_ratio_folded`**, the phase-locked internal-energy width at a stated programmed
+  modulation period: `pyrometer.timeseries.ordered_width_report` replays the recorded collision
+  sequence in chronological order and phase-folds it over whole cycles. On a condition whose
+  driving is programmed to cycle (a gated guard), this is the width estimator of record; on any
+  other condition it is a lower bound, because the fold cannot see width that is not
+  phase-locked. This channel never reports a temperature — its driving pool is rate-weighted by
+  construction, and the record refuses temperature keys with the explanation.
+  `pyrometer.timeseries.ordered_trace` and `transition_lag` expose the same replay unfolded, for
+  measuring equilibration lags between the translational and internal-energy transitions.
 
 Every reported number also states its **correction tier**: how much of the known error it has
 actually had removed, as opposed to merely stated. The ladder is declared in

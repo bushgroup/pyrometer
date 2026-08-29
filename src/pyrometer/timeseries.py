@@ -2,7 +2,8 @@
 
 Promoted from the windowed-trace exploration in the lab record (task 18), the
 same promotion event that moved the exogenous MC (task 11) and the
-self-consistent stepper here. Two channels:
+self-consistent stepper here; the ordered-replay channel followed under its
+own pre-registered gates (lab record, tasks 58, 59). Three channels:
 
 * `window_report` -- the reported channel. Slice one segmented condition's
   recorded events into fixed-width time windows and run the standing tier-2
@@ -20,6 +21,22 @@ self-consistent stepper here. Two channels:
   `T_int` is that model's truth, not a reported estimate, so it carries no
   tier stamp; its clock is physical only when `nu_ref` was matched to the
   condition's own event rate (`pyrometer.sc.condition_clock`).
+
+* `ordered_width_report` / `ordered_trace` -- the ordered-replay channel
+  (lab record, tasks 18, 35, 58): one ensemble carried through the *actual*
+  recorded collision sequence in chronological order, the only estimator here
+  that carries internal-energy state through time. `ordered_width_report`
+  phase-folds the replay at a stated **programmed** period and reports
+  `sig_ratio_folded` -- the phase-locked width at that period, the true-width
+  estimator on a gated (programmed-modulation) condition and a lower bound
+  everywhere else, because the fold removes aperiodic envelope-following
+  width together with the estimator's own shared-drive walk (both are
+  common-mode and phase-uncorrelated; measured: folded 1.022 on a condition
+  whose true width is >= 1.284). `ordered_trace` is the unfolded trace, for
+  lag work (`transition_lag`). **Neither ever reports a temperature**: the
+  replay drives from the recorded, rate-weighted pool, and no ordered analog
+  of the ambient re-weighting exists -- the records refuse temperature keys
+  with the explanation (see `OrderedRecord`).
 
 Structural caveats a caller must know (all measured, lab record, task 18):
 
@@ -55,13 +72,10 @@ Structural caveats a caller must know (all measured, lab record, task 18):
   the windowed `Z_K` falls into, arrived at from the other direction. See
   `segment_gate` for the measurement that settled it.
 
-The ordered-replay channel (widths and lags through the actual recorded
-sequence, phase-folded) remains lab-side pending its promotion gates; its
-temperature is a tier-0-class quantity (it drives from the recorded,
-rate-weighted pool) and will never be reported from it.
 """
 
 import numpy as np
+from scipy.optimize import curve_fit
 
 from . import DA, KB, MG_DA, T_GAS
 from . import mc, physics, sc
@@ -423,6 +437,432 @@ def model_series(out, hc):
             "channel": "model"}
 
 
+# ---------------------------------------------------------------------------
+# The ordered-replay channel (lab record, tasks 18, 35, 58, 59).
+# ---------------------------------------------------------------------------
+
+# Defaults promoted from the measurements that set them (lab record, tasks 18,
+# 35): the width fold pools ~16 gate cycles so n_ens=1500 is not the limiting
+# statistic; the trace runs 300 because a lag fit wants time resolution, not
+# ensemble depth. Burn-in is max(2 periods, 400 us) -- the slower of the two
+# equilibration scales seen on the real holds.
+ORDERED_N_ENS = 1500
+ORDERED_TRACE_N_ENS = 300
+ORDERED_PHASE_BINS = 20
+ORDERED_BURN_CYCLES = 2.0
+ORDERED_BURN_MIN_US = 400.0
+ORDERED_MIN_CYCLES = 2
+ORDERED_RECORD_US = 2.0
+
+_ORDERED_T_REFUSAL = (
+    "the ordered-replay channel never reports a temperature, permanently "
+    "(lab record, task 58). The replay drives from the recorded -- "
+    "rate-weighted, pipe-biased -- event sequence, and no ordered analog of "
+    "the ambient re-weighting exists: the update is stateful, so importance "
+    "weights on increments change the dynamics rather than the average, and "
+    "thinning events to 1/w breaks the real per-time collision rate that the "
+    "lag channel exists to preserve. A temperature formed from this pool "
+    "would carry the recording-rule bias (+9 to +187 K equivalent on the "
+    "stationary anchors). The mean is published as u_mean_replay (J/ion, "
+    "named for what it is); the width ratio survives the bias because it is "
+    "referenced to canonical at the replay's own mean (measured 0.98-1.02 on "
+    "stationary nulls). For a reported temperature use window_report."
+)
+
+
+def _is_temperature_key(key):
+    k = str(key)
+    return (k == "T" or k.startswith("T_") or k.startswith("phase_T")
+            or k.endswith("_T") or "temperature" in k.lower())
+
+
+class OrderedRecord(dict):
+    """An ordered-channel record: a dict that refuses temperature keys.
+
+    Reading *or writing* any temperature-vocabulary key (`T_u`, `T_int`,
+    `T_amb_E`, `phase_T*`, `sigma_T`, ...) raises a `KeyError` carrying the
+    weighting explanation, so `rec["T_u"]` is an explained refusal rather
+    than a bare missing-key error. The refusal is permanent, not provisional
+    -- see the module docstring and `ordered_width_report`. Everything else
+    behaves as a plain dict.
+    """
+
+    def __missing__(self, key):
+        if _is_temperature_key(key):
+            raise KeyError("{!r}: {}".format(key, _ORDERED_T_REFUSAL))
+        raise KeyError(key)
+
+    def __setitem__(self, key, value):
+        if _is_temperature_key(key):
+            raise KeyError("{!r}: {}".format(key, _ORDERED_T_REFUSAL))
+        dict.__setitem__(self, key, value)
+
+
+class _PhaseAccum:
+    """Per-phase-bin moment accumulator: the fold lives here, not downstream.
+
+    `add(t, u)` books one replay step into the phase bin of `t` -- the step
+    count, the ensemble mean of `u`, and the (population) ensemble variance
+    -- but only inside the whole-cycle pool window `[t0, t1)`, so the fold is
+    applied in the accumulator over exact per-bin sums rather than to a
+    stored trace after the fact (lab record, task 35's estimator shape).
+    Phase is `(t - t_origin) mod period`; each bin also keeps first-half /
+    second-half cycle sums for the split-half diagnostic.
+
+    `decompose()` returns the law-of-total-variance split on the accumulated
+    moments:
+
+        sigma_true^2 = E_phase[ Var_ens(u) ]  +  Var_phase( E[u | phase] )
+                       "within", canonical      "between", the locked signal
+
+    Averaging each bin over the pooled cycles kills the shared-drive random
+    walk of the ensemble mean -- common-mode across members and uncorrelated
+    with phase -- while keeping anything phase-locked at the stated period,
+    which is exactly the split the naive pooled estimator cannot make.
+    """
+
+    def __init__(self, t_origin, period_us, n_bins, t0, t1):
+        self.t_origin = float(t_origin)
+        self.period = float(period_us)
+        self.n_bins = int(n_bins)
+        self.t0, self.t1 = float(t0), float(t1)
+        self.n_cycles = int(round((self.t1 - self.t0) / self.period))
+        self._n_first = self.n_cycles // 2
+        self.b_n = np.zeros(self.n_bins)
+        self.b_mean = np.zeros(self.n_bins)
+        self.b_var = np.zeros(self.n_bins)
+        self.h_n = np.zeros((2, self.n_bins))
+        self.h_mean = np.zeros((2, self.n_bins))
+
+    def add(self, t, u):
+        """Book one step; returns True iff `t` fell inside the pool window."""
+        if not (self.t0 <= t < self.t1):
+            return False
+        m = float(u.mean())
+        var = float(np.dot(u, u) / u.shape[0] - m * m)
+        b = int((t - self.t_origin) % self.period / self.period * self.n_bins)
+        b = self.n_bins - 1 if b >= self.n_bins else b
+        self.b_n[b] += 1.0
+        self.b_mean[b] += m
+        self.b_var[b] += var
+        h = 0 if int((t - self.t0) / self.period) < self._n_first else 1
+        self.h_n[h, b] += 1.0
+        self.h_mean[h, b] += m
+        return True
+
+    def decompose(self):
+        ok = self.b_n > 0
+        w = self.b_n[ok] / self.b_n[ok].sum()
+        mean_b = self.b_mean[ok] / self.b_n[ok]
+        var_b = self.b_var[ok] / self.b_n[ok]
+        u_bar = float((w * mean_b).sum())
+        return {"u_bar": u_bar,
+                "within": float((w * var_b).sum()),
+                "between": float((w * (mean_b - u_bar) ** 2).sum()),
+                "w": w, "mean_b": mean_b, "ok": ok,
+                "n_steps": int(self.b_n.sum())}
+
+    def split_half(self):
+        """Phase profile of the first vs second half of the pooled cycles.
+
+        The internal check that the stated period is right: a wrong period or
+        a drifting one decorrelates the two half-profiles. Diagnostic only --
+        it is meaningful when the between term is large and pure noise
+        (corr ~ 0, or nan on an exactly flat profile) when it is not; nothing
+        gates on it (lab record, task 58).
+        """
+        both = (self.h_n[0] > 0) & (self.h_n[1] > 0)
+        out = {"n_cycles_first": int(self._n_first),
+               "n_cycles_second": int(self.n_cycles - self._n_first),
+               "n_bins_compared": int(both.sum()), "corr": float("nan")}
+        if both.sum() >= 3:
+            a = self.h_mean[0, both] / self.h_n[0, both]
+            b = self.h_mean[1, both] / self.h_n[1, both]
+            if a.std() > 0.0 and b.std() > 0.0:
+                out["corr"] = float(np.corrcoef(a, b)[0, 1])
+        return out
+
+
+def _ordered_replay(v_ord, tof_ord, hc, rng, n_ens, mg, T_gas):
+    """Carry ONE ensemble through the recorded collision sequence, in order.
+
+    The private core both public entry points consume. Same per-collision
+    IonSPA update as `mc.simulate`, with one structural difference: every
+    ensemble member sees the *same* recorded ion velocity at each step, in
+    recorded order, differing only in independent gas-partner draws. No
+    resampling, no thinning -- each recorded event drives exactly one update,
+    so the per-time collision rate is the real one (which is what makes the
+    lag physical) and the pipe-weighting critique of treating the pool as
+    i.i.d. does not arise; what remains is the rate-weighted *mean* bias the
+    temperature refusal exists for. Yields `(t_us, u)` after every event; `u`
+    is the live ensemble array (J/ion) -- callers must copy it to keep it.
+    """
+    u = np.full(int(n_ens), float(hc.UfromT(T_gas)))
+    sig_g = np.sqrt(KB * T_gas / mg)
+    for i in range(v_ord.shape[0]):
+        vi = v_ord[i]
+        Ti = hc.TfromU(u)
+        speed = float(np.sqrt(vi[0] ** 2 + vi[1] ** 2 + vi[2] ** 2))
+        ma = physics.pseudoatom_mass_n2(Ti, speed) * DA
+        vg = rng.normal(0.0, sig_g, (u.shape[0], 3))
+        va = rng.normal(size=(u.shape[0], 3)) * np.sqrt(KB * Ti / ma)[:, None]
+        r = va - (vg - vi[None, :])
+        Df = 2.0 * mg / (ma + mg)
+        du = 0.5 * ma * (-2.0 * Df * np.einsum("ij,ij->i", va, r)
+                         + Df ** 2 * np.einsum("ij,ij->i", r, r))
+        u = np.maximum(u + du, 0.0)
+        yield float(tof_ord[i]), u
+
+
+def ordered_width_report(v_ion, tof, m_da, hc, period_us, *, label=None,
+                         n_ens=ORDERED_N_ENS, n_phase_bins=ORDERED_PHASE_BINS,
+                         burn_cycles=ORDERED_BURN_CYCLES,
+                         burn_min_us=ORDERED_BURN_MIN_US,
+                         min_cycles=ORDERED_MIN_CYCLES,
+                         record_every_us=ORDERED_RECORD_US, drive_axis=1,
+                         segment=None, mg_da=MG_DA, T_gas=T_GAS):
+    """The phase-locked internal-energy width at a stated programmed period.
+
+    Replays the recorded events of **one segmented condition** in
+    chronological order (`_ordered_replay`), burns in
+    `max(burn_cycles * period_us, burn_min_us)`, pools **whole cycles only**
+    (raises if fewer than `min_cycles` fit -- no silent fallback), and folds
+    in the accumulator at `period_us` (`_PhaseAccum`). The reported number is
+
+        sig_ratio_folded^2 = sig_ratio_within^2 + sig_ratio_between^2
+
+    referenced to the canonical width at the replay's own mean. **What it
+    is**: on a gated condition -- programmed modulation, physically pooled
+    faster than the observable -- the width is phase-locked at the gate
+    period by construction, so this is the true-width estimator of record
+    there (measured 2.77-6.79 against exogenous reads of 1.01-1.10; lab
+    record, task 35). **What it is everywhere else**: a lower bound. The fold
+    removes everything not phase-locked at `period_us`, which is both the
+    estimator's own shared-drive walk (the artefact it exists to kill) and
+    any real aperiodic envelope-following width -- inseparably, so a folded
+    ~1 on a non-gated condition does not certify a canonical width (measured:
+    folded 1.022 where the true width is >= 1.284; lab record, tasks 54, 58).
+
+    `period_us` is the **programmed** modulation period (the gate period on
+    the gated class) and must be passed explicitly. Never a carrier period
+    and never estimated from the data: the fold survives only while
+    dP/P << 1/(n_phase_bins * n_cycles), a budget the carrier knowledge
+    misses ~30x over a hold-length pool (lab record, task 58). The
+    `phase_split_half` diagnostic (first- vs second-half phase profiles) is
+    the internal check that the stated period is right; nothing gates on it.
+
+    **No temperature is ever reported** -- the returned `OrderedRecord`
+    refuses temperature keys with the explanation, and there is no tier
+    stamp: the tier ladder is temperature vocabulary. The mean is
+    `u_mean_replay` (J/ion, rate-weighted, named for what it is); the phase
+    profile is `phase_u` (J/ion). `sig_ratio_pooled_naive` is quarantined as
+    a diagnostic -- the un-folded pooled value, kept so the size of the walk
+    the fold removes stays visible (reads 1.47-2.49 on stationary nulls
+    where the folded estimator reads 0.98-1.02).
+
+    Gate interactions: `segment` is a `segment_gate` verdict, computed here
+    if not passed, and attached as **context that decides nothing**. On a
+    gated condition it fails by construction -- the ambient pool is a
+    duty-weighted mixture -- and that failure is precisely why this channel
+    is the estimator of record there; likewise `metric.detect_pooling`
+    flagging a gated hold is the correct answer, not a defect (lab record,
+    task 35). Nothing is masked: the folded number is a valid lower bound
+    everywhere.
+
+    Cost: ~5 min per 3200 us hold (~6e5 events) at `n_ens=1500` -- one numpy
+    op per recorded collision. Reproducibility: the replay draws from
+    `rng.stream("timeseries:ordered:{label}:replay")` and the segment gate
+    from `...:segment`, so the record reproduces from the label alone.
+    """
+    v_ion = np.asarray(v_ion)
+    tof = np.asarray(tof, dtype=float)
+    period = float(period_us)
+    if not period > 0.0:
+        raise ValueError("period_us must be positive, got {!r}"
+                         .format(period_us))
+    label = label if label is not None else "ordered"
+    order = np.argsort(tof, kind="stable")
+    v_ord, tof_ord = v_ion[order], tof[order]
+    t_first, t_last = float(tof_ord[0]), float(tof_ord[-1])
+
+    t0 = t_first + max(float(burn_cycles) * period, float(burn_min_us))
+    n_cyc = int(np.floor((t_last - t0) / period))
+    if n_cyc < int(min_cycles):
+        raise ValueError(
+            "ordered_width_report pools whole cycles only: {} cycle(s) of "
+            "period_us={} fit after the {:.1f} us burn-in of a "
+            "[{:.1f}, {:.1f}] us input, below min_cycles={}. A partial cycle "
+            "weights one phase above its duty for a bookkeeping reason, so "
+            "there is no silent fallback -- shorten the burn-in explicitly, "
+            "or use a longer input.".format(
+                n_cyc, period, t0 - t_first, t_first, t_last, min_cycles))
+    t1 = t0 + n_cyc * period
+
+    if segment is None:
+        segment = segment_gate(
+            v_ion, stream("timeseries:ordered:{}:segment".format(label)),
+            drive_axis=drive_axis, T_gas=T_gas, mg_da=mg_da)
+
+    acc = _PhaseAccum(t_first, period, n_phase_bins, t0, t1)
+    r = stream("timeseries:ordered:{}:replay".format(label))
+    trace_t, trace_u = [], []
+    last = -np.inf
+    n_pooled = 0
+    for t, u in _ordered_replay(v_ord, tof_ord, hc, r, n_ens, mg_da * DA,
+                                T_gas):
+        n_pooled += acc.add(t, u)
+        if t - last >= float(record_every_us):
+            trace_t.append(t)
+            trace_u.append(float(u.mean()))
+            last = t
+
+    dec = acc.decompose()
+    u_bar, within, between = dec["u_bar"], dec["within"], dec["between"]
+    sig_B = float(hc.sigma_canonical(hc.TfromU(u_bar)))
+    tr_t, tr_u = np.array(trace_t), np.array(trace_u)
+    m = (tr_t >= t0) & (tr_t < t1)
+    naive = (float(np.sqrt(within + tr_u[m].var()) / sig_B)
+             if m.any() else float("nan"))
+    idx = np.arange(acc.n_bins)[dec["ok"]]
+
+    return OrderedRecord({
+        "channel": "ordered",
+        "period_us": period,
+        "n_phase_bins": int(n_phase_bins),
+        "n_cycles": int(n_cyc),
+        "pool_window_us": [t0, t1],
+        "n_events_replayed": int(v_ord.shape[0]),
+        "n_events_pooled": int(n_pooled),
+        "n_ens": int(n_ens),
+        "u_mean_replay": u_bar,
+        "sigma_u_folded": float(np.sqrt(within + between)),
+        "sigma_B_ref": sig_B,
+        "sig_ratio_folded": float(np.sqrt(within + between) / sig_B),
+        "sig_ratio_within": float(np.sqrt(within) / sig_B),
+        "sig_ratio_between": float(np.sqrt(between) / sig_B),
+        "sig_ratio_pooled_naive": naive,
+        "phase_us": ((idx + 0.5) * period / acc.n_bins).tolist(),
+        "phase_u": dec["mean_b"].tolist(),
+        "phase_weight": dec["w"].tolist(),
+        "phase_split_half": acc.split_half(),
+        "trace": {"t_us": tr_t.tolist(), "u_mean": tr_u.tolist()},
+        "segment": segment,
+        "settings": {"label": label, "m_da": float(m_da),
+                     "mg_da": float(mg_da), "T_gas": float(T_gas),
+                     "burn_cycles": float(burn_cycles),
+                     "burn_min_us": float(burn_min_us),
+                     "min_cycles": int(min_cycles),
+                     "record_every_us": float(record_every_us),
+                     "drive_axis": int(drive_axis),
+                     "rng_labels":
+                         "timeseries:ordered:{}:{{segment,replay}}"
+                         .format(label)},
+    })
+
+
+def ordered_trace(v_ion, tof, m_da, hc, *, label=None,
+                  n_ens=ORDERED_TRACE_N_ENS, record_every_us=1.0,
+                  mg_da=MG_DA, T_gas=T_GAS):
+    """The unfolded chronological replay trace, for lag work and plotting.
+
+    One ensemble through the recorded sequence (`_ordered_replay`), recorded
+    every `record_every_us`: `t_us`, `u_mean`, `u_sd_ens` (numpy arrays,
+    J/ion). This is the only estimator in the package that carries
+    internal-energy state through time, so a transition in `u_mean(t)`
+    trailing the translational transition at the same wall-clock time is a
+    genuine equilibration signal -- fit both with `transition_lag`. The
+    ensemble starts at `T_gas` internal energy: give the input a margin
+    before any feature of interest (the measured lags used ~500 us; lab
+    record, task 18).
+
+    Same temperature refusal as `ordered_width_report`, same grounds; the
+    record is an `OrderedRecord` and the trace is published in J/ion.
+    Reproducibility: draws from
+    `rng.stream("timeseries:ordered:{label}:trace")`.
+    """
+    v_ion = np.asarray(v_ion)
+    tof = np.asarray(tof, dtype=float)
+    label = label if label is not None else "ordered"
+    order = np.argsort(tof, kind="stable")
+    v_ord, tof_ord = v_ion[order], tof[order]
+    r = stream("timeseries:ordered:{}:trace".format(label))
+    trace_t, trace_u, trace_sd = [], [], []
+    last = -np.inf
+    for t, u in _ordered_replay(v_ord, tof_ord, hc, r, n_ens, mg_da * DA,
+                                T_gas):
+        if t - last >= float(record_every_us):
+            trace_t.append(t)
+            trace_u.append(float(u.mean()))
+            trace_sd.append(float(u.std()))
+            last = t
+    return OrderedRecord({
+        "channel": "ordered",
+        "t_us": np.array(trace_t),
+        "u_mean": np.array(trace_u),
+        "u_sd_ens": np.array(trace_sd),
+        "n_events_replayed": int(v_ord.shape[0]),
+        "n_ens": int(n_ens),
+        "settings": {"label": label, "m_da": float(m_da),
+                     "mg_da": float(mg_da), "T_gas": float(T_gas),
+                     "record_every_us": float(record_every_us),
+                     "rng_labels":
+                         "timeseries:ordered:{}:trace".format(label)},
+    })
+
+
+def _logistic(t, A0, A1, tmid, w):
+    return A0 + (A1 - A0) / (1.0 + np.exp(-(t - tmid) / w))
+
+
+def _fit_transition(t, y, tmid_guess, w_guess):
+    t = np.asarray(t, dtype=float)
+    y = np.asarray(y, dtype=float)
+    p0 = [float(y[:5].mean()), float(y[-5:].mean()), float(tmid_guess),
+          float(w_guess)]
+    try:
+        popt, pcov = curve_fit(_logistic, t, y, p0=p0, maxfev=20000)
+        perr = np.sqrt(np.diag(pcov))
+        return {"A0": float(popt[0]), "A1": float(popt[1]),
+                "tmid": float(popt[2]), "w": float(popt[3]),
+                "tmid_err": float(perr[2]), "w_err": float(perr[3])}
+    except Exception as e:                          # curve_fit's failure modes
+        return {"error": str(e)}
+
+
+def transition_lag(t_ref, y_ref, t_probe, y_probe, tmid_guess, *,
+                   w_guess=100.0):
+    """Lag of one transition behind another: paired logistic center fits.
+
+    Fits `A0 + (A1 - A0) / (1 + exp(-(t - tmid)/w))` independently to the
+    reference series (typically a translational trace) and the probe series
+    (typically `ordered_trace`'s `u_mean`), and differences the centers:
+    `lag_us = tmid_probe - tmid_ref`, positive when the probe trails. The fit
+    is unit-agnostic -- the two series need not share units or sampling, only
+    a clock -- and each must span its transition with settled ends (the
+    initial amplitudes come from the first/last five points). `tmid_guess` is
+    the shared initial center (us); `w_guess` the initial width.
+
+    Returns `{"fit_ref", "fit_probe", "lag_us", "lag_err_us"}`; a failed fit
+    carries `{"error": ...}` in its slot and `lag_us`/`lag_err_us` are None.
+    `lag_err_us` is the quadrature sum of the two center errors. Measured on
+    the four real ramps in hand, the lag is consistent with zero to
+    +/- 9-23 us (lab record, task 18).
+    """
+    fit_ref = _fit_transition(t_ref, y_ref, tmid_guess, w_guess)
+    fit_probe = _fit_transition(t_probe, y_probe, tmid_guess, w_guess)
+    out = {"fit_ref": fit_ref, "fit_probe": fit_probe,
+           "lag_us": None, "lag_err_us": None}
+    if "tmid" in fit_ref and "tmid" in fit_probe:
+        out["lag_us"] = fit_probe["tmid"] - fit_ref["tmid"]
+        out["lag_err_us"] = float(np.hypot(fit_ref["tmid_err"],
+                                           fit_probe["tmid_err"]))
+    return out
+
+
 __all__ = ["WINDOW_US", "MC_N_ENS", "MC_N_STEPS", "MIN_EVENTS", "TIER_CAP",
            "GATE_BIMODALITY_MAX", "segment_gate", "window_gates",
-           "resolve_tier", "window_report", "model_series"]
+           "resolve_tier", "window_report", "model_series",
+           "ORDERED_N_ENS", "ORDERED_TRACE_N_ENS", "ORDERED_PHASE_BINS",
+           "ORDERED_BURN_CYCLES", "ORDERED_BURN_MIN_US", "ORDERED_MIN_CYCLES",
+           "ORDERED_RECORD_US", "OrderedRecord", "ordered_width_report",
+           "ordered_trace", "transition_lag"]
