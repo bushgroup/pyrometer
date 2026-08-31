@@ -12,6 +12,13 @@ If a repo function ever has to be modified rather than called, copy it into
 `pyrometer/` with an explicit provenance comment naming file and function --
 never edit anything under `external/`.
 
+`external/` also holds two checkouts this module deliberately does not know
+about, because nothing imports them: `UIMF-Library` and `uimfpy`, pinned by
+`tools/bootstrap.py` for lab record, task 82. They are the sources
+`pyrometer.uimf`'s decode was checked against -- read, not called -- so a
+clone without them loses documentation, not behaviour, and no accessor here
+needs to raise for their absence.
+
 There was a second checkout here, `bushgroup/translational-temperature`, and
 task 61 (2026-08-29) retired it. The rationale above turns on *silently
 forking a moving record*: that repo's development ended, it stays public and

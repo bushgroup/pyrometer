@@ -22,13 +22,14 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import sys
 import tempfile
 
 import numpy as np
 
 import pyrometer
-from pyrometer import KB, DA, MG, MG_DA, T_GAS, metric, physics, rng, traj
+from pyrometer import KB, DA, MG, MG_DA, T_GAS, metric, physics, rng, traj, uimf
 
 
 def _plain_parquet(tmp):
@@ -495,10 +496,10 @@ check_true("a declared extra column round-trips with its declaration",
            == "check_public synthetic")
 
 # The three refusals that keep a bad archive from being written silently.
-def _refuses(fn):
+def _refuses(fn, exc=(ValueError, KeyError)):
     try:
         fn()
-    except (ValueError, KeyError):
+    except exc:
         return True
     return False
 
@@ -519,6 +520,205 @@ check_true("write refuses a narrowing that would drop a printed digit",
                                        _ref, significant_digits=9)))
 check_true("read refuses a Parquet file that is not a trajectory",
            _refuses(lambda: traj.read(_plain_parquet(_tmp))))
+shutil.rmtree(_tmp, ignore_errors=True)
+
+
+print()
+print("--- UIMF format: a data-free round trip " + "-" * 33)
+# Build a UIMF file from a seeded synthetic spectrum and read it back through
+# pyrometer.uimf. No instrument data involved: the point is that the *decode*
+# is pinned, because a reading that puts every intensity at the wrong bin
+# still reproduces NonZeroCount, BPI and TIC -- those are blind to position.
+# So the encoder here deliberately writes the legacy clamp marker (a run of
+# zeros longer than 32768, split as -32768, 0, -rest), and the checks below
+# separate the two readings of it.
+_tmp = tempfile.mkdtemp(prefix="pyrometer-uimf-")
+_g = rng.stream("check-public-uimf")
+_NBINS, _BINW = 114688, 1.0
+_SLOPE, _ICEPT = 0.738123, 0.07690495
+_TOFLEN = 129003.921568627
+_NSCANS = 64
+
+
+def _rlze_encode(spec):
+    """Spectrum -> legacy run-length-zero-encoded int32, clamping at 32768."""
+    out, zeros = [], 0
+    for _v in spec:
+        if _v == 0:
+            zeros += 1
+            continue
+        while zeros > 32768:
+            out += [-32768, 0]          # the legacy clamp marker pair
+            zeros -= 32768
+        if zeros:
+            out.append(-zeros)
+            zeros = 0
+        out.append(int(_v))
+    return np.array(out, dtype="<i4")
+
+
+def _lzf_literal(raw):
+    """Valid LZF using literal runs only -- a control byte < 32 means the next
+    ctrl+1 bytes are literal, so no compressor is needed to write a legal
+    stream the decompressor must handle."""
+    out = bytearray()
+    for _i in range(0, len(raw), 32):
+        _chunk = raw[_i:_i + 32]
+        out.append(len(_chunk) - 1)
+        out += _chunk
+    return bytes(out)
+
+
+def _write_uimf(path, spectra, legacy_only=False):
+    con = sqlite3.connect(path)
+    con.execute("CREATE TABLE Frame_Scans (FrameNum INTEGER NOT NULL, "
+                "ScanNum SMALLINT NOT NULL, NonZeroCount INTEGER NOT NULL, "
+                "BPI INTEGER NOT NULL, BPI_MZ DOUBLE NOT NULL, "
+                "TIC INTEGER NOT NULL, Intensities BLOB)")
+    con.execute("CREATE TABLE Global_Parameters (DateStarted TEXT, "
+                "NumFrames INTEGER NOT NULL, BinWidth DOUBLE NOT NULL, "
+                "Bins INTEGER NOT NULL, Instrument_Name TEXT)")
+    con.execute("INSERT INTO Global_Parameters VALUES (?,?,?,?,?)",
+                ("1/1/2026 00:00:00 AM", 1, _BINW, _NBINS, "SYNTHETIC"))
+    con.execute("CREATE TABLE Frame_Parameters (FrameNum INTEGER PRIMARY KEY, "
+                "Scans INTEGER, AverageTOFLength DOUBLE NOT NULL, "
+                "CalibrationSlope DOUBLE, CalibrationIntercept DOUBLE)")
+    con.execute("INSERT INTO Frame_Parameters VALUES (?,?,?,?,?)",
+                (1, _NSCANS, _TOFLEN, _SLOPE, _ICEPT))
+    if not legacy_only:
+        con.execute("CREATE TABLE Global_Params (ParamID INTEGER NOT NULL, "
+                    "ParamName TEXT NOT NULL, ParamValue TEXT, "
+                    "ParamDataType TEXT NOT NULL, ParamDescription TEXT NULL)")
+        con.executemany(
+            "INSERT INTO Global_Params VALUES (?,?,?,?,NULL)",
+            [(1, "InstrumentName", "SYNTHETIC", "System.String"),
+             (5, "BinWidth", repr(_BINW), "System.Double"),
+             (6, "Bins", str(_NBINS), "System.Int32"),
+             (2, "DateStarted", "1/1/2026 00:00:00 AM", "System.String")])
+        con.execute("CREATE TABLE Frame_Param_Keys (ParamID INTEGER NOT NULL, "
+                    "ParamName TEXT NOT NULL, ParamDataType TEXT NOT NULL, "
+                    "ParamDescription TEXT NULL)")
+        con.execute("CREATE TABLE Frame_Params (FrameNum INTEGER NOT NULL, "
+                    "ParamID INTEGER NOT NULL, ParamValue TEXT)")
+        _keys = [(7, "Scans", str(_NSCANS)), (11, "AverageTOFLength", repr(_TOFLEN)),
+                 (12, "CalibrationSlope", repr(_SLOPE)),
+                 (13, "CalibrationIntercept", repr(_ICEPT))]
+        con.executemany("INSERT INTO Frame_Param_Keys VALUES (?,?,'System.Double',NULL)",
+                        [(pid, nm) for pid, nm, _ in _keys])
+        con.executemany("INSERT INTO Frame_Params VALUES (1,?,?)",
+                        [(pid, val) for pid, _, val in _keys])
+    _cal = uimf.MzCalibrator(_SLOPE / 1e4, _ICEPT * 1e4, _BINW)
+    for _scan, _spec in spectra.items():
+        _blob = _lzf_literal(_rlze_encode(_spec).tobytes())
+        _nz = int((_spec != 0).sum())
+        _bpi = int(_spec.max())
+        _bpi_mz = float(_cal.bin_to_mz(int(np.argmax(_spec))))
+        con.execute("INSERT INTO Frame_Scans VALUES (1,?,?,?,?,?,?)",
+                    (_scan, _nz, _bpi, _bpi_mz, int(_spec.sum()), _blob))
+    con.commit()
+    con.close()
+
+
+# Peaks placed above bin 32768 so a clamped leading run precedes them, which
+# is exactly the case the two readings disagree about.
+_PEAK_BINS = [33200, 40821, 45010]
+_truth = {}
+for _s in range(6, _NSCANS, 8):
+    _spec = np.zeros(_NBINS, dtype=np.int64)
+    for _b in _PEAK_BINS:
+        _w = _g.integers(1, 4)
+        _spec[_b - _w:_b + _w + 1] = _g.integers(1, 5000, 2 * _w + 1)
+    _truth[_s] = _spec
+
+_path = os.path.join(_tmp, "synthetic.uimf")
+_write_uimf(_path, _truth)
+
+with uimf.UimfFile(_path) as _f:
+    check_true("global and frame parameters read (key-value preferred)",
+               _f.bins == _NBINS and _f.instrument == "SYNTHETIC"
+               and _f.frame_numbers == [1])
+    _mz, _summed = _f.summed_spectrum(zero_marker=uimf.ZERO_STRUCTURAL)
+    _want_sum = np.sum(list(_truth.values()), axis=0)
+    check_true("decode round-trips every scan to the exact input spectrum",
+               np.array_equal(_summed, _want_sum))
+
+    # Position, the part NonZeroCount/BPI/TIC cannot see. One clamp precedes
+    # every peak here, so the counted reading must sit exactly one bin high.
+    _rows = dict((_r[0], _r[1:]) for _r in sqlite3.connect(_path).execute(
+        "SELECT ScanNum, NonZeroCount, BPI, TIC, BPI_MZ FROM Frame_Scans"))
+    _pos_ok, _field_ok, _shift_ok = True, True, True
+    for _scan, _b, _i in _f.iter_scans(zero_marker=uimf.ZERO_STRUCTURAL):
+        _nz, _bpi, _tic, _bpimz = _rows[_scan]
+        _field_ok &= (_i.size == _nz and int(_i.max()) == _bpi
+                      and int(_i.sum()) == _tic)
+        _pos_ok &= np.array_equal(np.flatnonzero(_truth[_scan]), _b)
+    _spurious_ok = True
+    for _scan, _b, _i in _f.iter_scans(zero_marker=uimf.ZERO_COUNTED):
+        # One clamp precedes all three peaks here, so every real intensity
+        # moves up exactly one bin -- and the marker itself becomes a point of
+        # intensity zero, which is what inflates a total when the caller adds
+        # one count per stored point.
+        _real = _i != 0
+        _shift_ok &= np.array_equal(_b[_real], np.flatnonzero(_truth[_scan]) + 1)
+        _spurious_ok &= int((~_real).sum()) == 1
+    check_true("writer's NonZeroCount, BPI and TIC all reproduce", _field_ok)
+    check_true("structural reading puts every intensity at its true bin", _pos_ok)
+    check_true("counted reading is one bin high per clamp, as documented",
+               _shift_ok)
+    check_true("counted reading emits the clamp marker as a spurious zero point",
+               _spurious_ok)
+
+    # The calibration, against the BPI_MZ written from the true peak bin.
+    _cal_ok = True
+    for _scan, _b, _i in _f.iter_scans():
+        _cal_ok &= np.isclose(_f.calibrator(1).bin_to_mz(_b[int(np.argmax(_i))]),
+                              _rows[_scan][3], rtol=1e-12)
+    check_true("bin -> m/z reproduces the stored BPI_MZ", _cal_ok)
+    _probe = np.array([300.0, 531.3, 904.45, 1100.0])
+    check_true("m/z -> bin -> m/z round-trips",
+               np.allclose(_f.calibrator(1).bin_to_mz(
+                   _f.calibrator(1).mz_to_bin(_probe)), _probe))
+
+    # Window integration and binning against the truth, computed independently.
+    _lo, _hi = float(_mz[_PEAK_BINS[1] - 3]), float(_mz[_PEAK_BINS[1] + 3])
+    _in_window = _want_sum[(_mz >= _lo) & (_mz <= _hi)].sum()
+    check("m/z window integrates to the synthesized intensity",
+          _f.window_intensity(_lo, _hi), float(_in_window), 0.0)
+    _npts = sum(int(((_mz[np.flatnonzero(_s2)] >= _lo)
+                     & (_mz[np.flatnonzero(_s2)] <= _hi)).sum())
+                for _s2 in _truth.values())
+    check("per-point offset adds exactly one count per stored point",
+          _f.window_intensity(_lo, _hi, per_point_offset=1),
+          float(_in_window + _npts), 0.0)
+    _c, _acc = _f.binned_spectrum(500.0, 1000.0, 0.1)
+    _grid_truth = _want_sum[(_mz >= 500.0 - 0.05) & (_mz < 1000.0 - 0.05)].sum()
+    check("binned spectrum conserves intensity over its range",
+          float(_acc.sum()), float(_grid_truth), 0.0)
+
+    # Arrival-time profile: uniform over declared scans, peaks where written.
+    _t, _prof = _f.arrival_time_profile(_lo, _hi)
+    check_true("arrival-time axis spans every declared scan",
+               _prof.size == _NSCANS and np.isclose(
+                   _t[1] - _t[0], _TOFLEN * 1e-6))
+    check_true("arrival-time profile is non-zero exactly at the written scans",
+               set(np.flatnonzero(_prof)) == set(_truth))
+
+# Fallback to the legacy table generation, and the actionable errors.
+_legacy = os.path.join(_tmp, "legacy.uimf")
+_write_uimf(_legacy, _truth, legacy_only=True)
+with uimf.UimfFile(_legacy) as _f:
+    _mz2, _summed2 = _f.summed_spectrum()
+    check_true("legacy-only Global_Parameters/Frame_Parameters still read",
+               np.array_equal(_summed2, _want_sum))
+check_true("a missing file raises UimfError, not sqlite3/OSError",
+           _refuses(lambda: uimf.UimfFile(os.path.join(_tmp, "nope.uimf")),
+                    uimf.UimfError))
+check_true("a SQLite file that is not a UIMF raises UimfError",
+           _refuses(lambda: uimf.UimfFile(_plain_parquet(_tmp)),
+                    uimf.UimfError))
+check_true("an unknown zero_marker is refused rather than guessed",
+           _refuses(lambda: uimf.decode_rlze(np.array([-5, 3], "<i4"), "whatever"),
+                    uimf.UimfError))
 shutil.rmtree(_tmp, ignore_errors=True)
 
 
