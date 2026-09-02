@@ -109,6 +109,18 @@ drive frequency against the model's own `nu_drag` at the achieved driving
 condition's event rate. Do not read the default as a physical rate.
 `condition_clock()` computes that matched `nu_ref` (and the drive placement)
 from a benchmark case's own event rate.
+
+Bath gas
+--------
+`run()`, `zero_field_control()` and the drive-matching helpers
+(`T_amb_E_from_v2`, `_v2_target`, `_base_amp`, `model_rates`, `qhet_tracks`)
+take `mg` (kg) and, where a collision is modelled, `pseudoatom_mass_fn`, both
+defaulting to the project's N2 branch, so every archived N2 run reproduces
+bit-for-bit and only a caller passing the He pair (`physics.GASES["he"]`)
+drives the second gas -- the same generalisation `pyrometer.mc.simulate`
+carries (lab record, tasks 17 and 60). The correction store, the licence and
+`measure_correction` remain N2 by construction: every real condition this
+project holds was flown in N2.
 """
 
 import time
@@ -245,7 +257,8 @@ def run(m_da, hc, drive, rng, n_ens=4000, n_coll_target=20000,
         rate="pa", pairing=None, bookkeeping="conserving", va_reduced=False,
         nu_ref=NU_REF_DEFAULT, T_tr0=T_GAS, T_int0=T_GAS, T_gas=T_GAS,
         v_cap_sigmas=6.0, burn_frac=0.25, snap_every=101, trace_every=250,
-        pipe_frac=1.0, max_pool_rows=2_500_000, track_n=0, track_every=2):
+        pipe_frac=1.0, max_pool_rows=2_500_000, track_n=0, track_every=2,
+        mg=MG, pseudoatom_mass_fn=pseudoatom_mass_n2):
     """Evolve `n_ens` ions self-consistently to ~`n_coll_target` collisions each.
 
     Returns a dict with the three pools (post-burn-in), traces, steady-state
@@ -265,10 +278,13 @@ def run(m_da, hc, drive, rng, n_ens=4000, n_coll_target=20000,
     that the pooled snapshots cannot support (lab record, task 25).  Returned
     under "track" as (n_samples, track_n) arrays; the final internal-energy
     ensemble is returned as "u_final".
+
+    `mg` / `pseudoatom_mass_fn` select the bath gas (default N2); pass
+    `physics.GASES["he"]`'s mass in kg and its fit for helium.
     """
     mi = m_da * DA
     n = n_ens
-    sig_g = np.sqrt(KB * T_gas / MG)
+    sig_g = np.sqrt(KB * T_gas / mg)
     v = rng.normal(0.0, np.sqrt(KB * T_tr0 / mi), (n, 3))
     off = drive.init_offset(0.0, n, rng)
     if off is not None:
@@ -277,7 +293,7 @@ def run(m_da, hc, drive, rng, n_ens=4000, n_coll_target=20000,
 
     # rate normalisation: hazard(v) = C * <|v - vg|>;  C fixes a stationary
     # ion's hazard at nu_ref.
-    mrs0 = float(mean_rel_speed(1e-9, T_gas))
+    mrs0 = float(mean_rel_speed(1e-9, T_gas, mg))
     C = nu_ref / mrs0
 
     # fixed cap rate for the whole run (fixed => candidate times are
@@ -289,14 +305,14 @@ def run(m_da, hc, drive, rng, n_ens=4000, n_coll_target=20000,
     v_therm = np.sqrt(KB * max(T_tr0, T_gas) / mi)
     v_cap = v_cap_sigmas * v_therm * np.sqrt(3.0) + amp
     if rate == "ion":
-        nu_max = 1.05 * C * float(mean_rel_speed(v_cap, T_gas))
+        nu_max = 1.05 * C * float(mean_rel_speed(v_cap, T_gas, mg))
     elif rate == "pa":
         # bound on C |v_pa - vg| = C |v + noise|, noise per-component
         # sigma_c^2 = sigma_va^2 + sigma_g^2:  |noise| is chi_3, so
         # P(|noise| > 4.5 sqrt(3) sigma_c) ~ 1e-10 per proposal.  sigma_va is
-        # bounded by the lightest pa mass (ma >= MG) at 2x the initial
+        # bounded by the lightest pa mass (ma >= mg) at 2x the initial
         # internal temperature.
-        sig_va_cap = np.sqrt(KB * 2.0 * max(T_int0, T_gas) / MG)
+        sig_va_cap = np.sqrt(KB * 2.0 * max(T_int0, T_gas) / mg)
         nu_max = 1.05 * C * (v_cap + 4.5 * np.sqrt(
             3.0 * (sig_va_cap ** 2 + sig_g ** 2)))
     else:
@@ -309,7 +325,7 @@ def run(m_da, hc, drive, rng, n_ens=4000, n_coll_target=20000,
 
     n_iter = int(np.ceil(n_coll_target * nu_max / (C * float(
         mean_rel_speed(np.sqrt(3.0 * KB * max(T_tr0, T_gas) / mi) + amp / 2,
-                       T_gas)))))
+                       T_gas, mg)))))
     # generous upper bound; the loop stops on measured mean collisions.
 
     t = np.zeros(n)
@@ -357,7 +373,7 @@ def run(m_da, hc, drive, rng, n_ens=4000, n_coll_target=20000,
 
         # --- observation snapshot (ambient + SIMION-rule pipe) -----------
         if in_post and it % snap_every == 0:
-            nu_hs = mean_rel_speed(speed, T_gas)
+            nu_hs = mean_rel_speed(speed, T_gas, mg)
             acc["v2_amb"] += float(np.sum(speed ** 2))
             acc["v2xz_amb"] += float(np.sum(v[:, 1] ** 2 + v[:, 2] ** 2))
             acc["n_amb"] += n
@@ -383,7 +399,7 @@ def run(m_da, hc, drive, rng, n_ens=4000, n_coll_target=20000,
 
         # --- collision proposal ------------------------------------------
         if rate == "ion":
-            p = C * mean_rel_speed(speed, T_gas) / nu_max
+            p = C * mean_rel_speed(speed, T_gas, mg) / nu_max
             clip_count += int(np.sum(p > 1.0))
             hit = rng.random(n) < p
             nh = int(hit.sum())
@@ -395,13 +411,13 @@ def run(m_da, hc, drive, rng, n_ens=4000, n_coll_target=20000,
             else:
                 vg = _flux_partner(vh, rng, sig_g)
             Tih = Ti[hit]
-            mah = pseudoatom_mass_n2(Tih, speed[hit]) * DA
+            mah = pseudoatom_mass_fn(Tih, speed[hit]) * DA
             var_a = KB * Tih / mah
             if va_reduced:
                 var_a = np.maximum(var_a - KB * Tih / mi, 1e-30)
             va = rng.normal(size=(nh, 3)) * np.sqrt(var_a)[:, None]
         else:  # rate == "pa": joint thinning on the actual pair
-            ma = pseudoatom_mass_n2(Ti, speed) * DA
+            ma = pseudoatom_mass_fn(Ti, speed) * DA
             var_a = KB * Ti / ma
             if va_reduced:
                 var_a = np.maximum(var_a - KB * Ti / mi, 1e-30)
@@ -420,7 +436,7 @@ def run(m_da, hc, drive, rng, n_ens=4000, n_coll_target=20000,
 
         # --- collision update ---------------------------------------------
         r = va - (vg - vh)
-        Df = 2.0 * MG / (mah + MG)
+        Df = 2.0 * mg / (mah + mg)
         va_r = np.einsum("ij,ij->i", va, r)
         r2 = np.einsum("ij,ij->i", r, r)
         du = 0.5 * mah * (-2.0 * Df * va_r + Df ** 2 * r2)
@@ -482,7 +498,7 @@ def run(m_da, hc, drive, rng, n_ens=4000, n_coll_target=20000,
         se_T_int, se_v2 = float("nan"), float("nan")
 
     return {
-        "m_da": m_da, "rate": rate, "pairing": pairing,
+        "m_da": m_da, "mg": float(mg), "rate": rate, "pairing": pairing,
         "bookkeeping": bookkeeping, "va_reduced": bool(va_reduced),
         "drive": drive.kind, "n_ens": n, "n_coll_mean": float(n_coll.mean()),
         "iterations": it, "clip_count": int(clip_count),
@@ -504,11 +520,11 @@ def run(m_da, hc, drive, rng, n_ens=4000, n_coll_target=20000,
     }
 
 
-def T_amb_E_from_v2(v2_amb, m_da):
+def T_amb_E_from_v2(v2_amb, m_da, mg=MG):
     """mu <s^2>_amb / (3 kB) with <s^2> = <v^2>_amb + 3 kB T_gas/m_g."""
     mi = m_da * DA
-    mu = mi * MG / (mi + MG)
-    return mu * (v2_amb + 3.0 * KB * T_GAS / MG) / (3.0 * KB)
+    mu = mi * mg / (mi + mg)
+    return mu * (v2_amb + 3.0 * KB * T_GAS / mg) / (3.0 * KB)
 
 
 # ---------------------------------------------------------------------------
@@ -1133,33 +1149,35 @@ TRACK_N, TRACK_EVERY = 64, 8
 SEEDS = (0, 1, 2)
 
 
-def _v2_target(T_amb_E, m_da):
+def _v2_target(T_amb_E, m_da, mg=MG):
     mi = m_da * DA
-    mu = mi * MG / (mi + MG)
-    return 3.0 * KB * T_amb_E / mu - 3.0 * KB * T_GAS / MG
+    mu = mi * mg / (mi + mg)
+    return 3.0 * KB * T_amb_E / mu - 3.0 * KB * T_GAS / mg
 
 
-def _base_amp(v2_tgt, m_da):
+def _base_amp(v2_tgt, m_da, mg=MG):
     """First-guess zero-drag velocity amplitude for a coherent drive."""
     mi = m_da * DA
-    a2 = 2.0 * (v2_tgt - 3.0 * KB * T_GAS / mi) / (1.0 + MG / mi)
+    a2 = 2.0 * (v2_tgt - 3.0 * KB * T_GAS / mi) / (1.0 + mg / mi)
     return float(np.sqrt(max(a2, 1.0)))
 
 
-def model_rates(T_target, v2_target, m_da, nu_ref=NU_REF_DEFAULT):
+def model_rates(T_target, v2_target, m_da, nu_ref=NU_REF_DEFAULT, mg=MG,
+                pseudoatom_mass_fn=pseudoatom_mass_n2):
     """(nu_coll, gamma_drag, nu_drag) of the model at this driving level.
 
     The model's own drag rate is what a requested `omega/nu_drag` placement is
     set against, so that matching the ratio also matches collisions per drive
     period -- the dimensionless geometry a real condition is being compared to.
+    `mg` / `pseudoatom_mass_fn` select the bath gas, as in `run()`.
     """
     mi = m_da * DA
     v_typ = np.sqrt(v2_target)
-    mrs0 = float(mean_rel_speed(1e-9, T_GAS))
-    nu_coll = nu_ref * float(mean_rel_speed(v_typ, T_GAS)) / mrs0
-    ma = float(pseudoatom_mass_n2(np.array([T_target]),
+    mrs0 = float(mean_rel_speed(1e-9, T_GAS, mg))
+    nu_coll = nu_ref * float(mean_rel_speed(v_typ, T_GAS, mg)) / mrs0
+    ma = float(pseudoatom_mass_fn(np.array([T_target]),
                                   np.array([v_typ]))[0]) * DA
-    gamma = 2.0 * ma * MG / ((ma + MG) * mi)
+    gamma = 2.0 * ma * mg / ((ma + mg) * mi)
     return nu_coll, gamma, gamma * nu_coll
 
 
@@ -1196,15 +1214,16 @@ def tune_amplitude(m_da, hc, omega, T_target, stream_fn, label, n_iter=2,
     return _base_amp(v2_tgt, m_da) * float(np.sqrt(scale))
 
 
-def qhet_tracks(track, tau_s, min_samples=20):
+def qhet_tracks(track, tau_s, min_samples=20, mg=MG):
     """Per-ion noise-corrected CV^2 of the local temperature proxy.
 
     `pyrometer.metric.heterogeneity`'s logic applied to the model's own per-ion
     time series (`run(track_n=...)`), so the model's heterogeneity can be
-    compared with a real file's at matched dwell windows.
+    compared with a real file's at matched dwell windows. `mg` is the bath
+    gas the run was driven in (the relative-speed offset depends on it).
     """
     t, v2 = track["t"], track["v2"]           # (n_samples, track_n)
-    y_all = v2 + 3.0 * KB * T_GAS / MG
+    y_all = v2 + 3.0 * KB * T_GAS / mg
     qs = []
     for i in range(t.shape[1]):
         ti, yi = t[:, i], y_all[:, i]
@@ -1426,18 +1445,20 @@ def measure_correction(case, licence, hc, m_da, T_u_real, stream_fn,
 
 
 def zero_field_control(m_da, hc, rng, n_ens=N_ENS_PROD, n_coll=12000,
-                       tol_K=1.1, headline=None):
+                       tol_K=1.1, headline=None, mg=MG,
+                       pseudoatom_mass_fn=pseudoatom_mass_n2):
     """The control every dynamics variant must pass: no drive, no correction.
 
     Initialised exactly at the bath temperature, a defensible self-consistent
     dynamics holds it there with **no** recoil correction applied; the offset
     is the variant's detailed-balance violation. `tol_K` is the pass band the
-    headline variant was selected on (lab record, task 15).
+    headline variant was selected on (lab record, task 15). `mg` /
+    `pseudoatom_mass_fn` select the bath gas, as in `run()`.
     """
     headline = HEADLINE if headline is None else headline
     out = run(m_da, hc, NoDrive(), rng, n_ens=n_ens, n_coll_target=n_coll,
               T_tr0=T_GAS, T_int0=T_GAS, burn_frac=0.3, snap_every=61,
-              **headline)
+              mg=mg, pseudoatom_mass_fn=pseudoatom_mass_fn, **headline)
     return {"T_int": out["T_int"], "se_T_int": out["se_T_int"],
             "sig_ratio": out["sig_ratio"], "v2_amb": out["v2_amb"],
             "n_coll_mean": out["n_coll_mean"],
@@ -1445,7 +1466,7 @@ def zero_field_control(m_da, hc, rng, n_ens=N_ENS_PROD, n_coll=12000,
             "T_tr_all": float(m_da * DA * out["v2_amb"] / (3.0 * KB)),
             "dT_vs_bath": out["T_int"] - T_GAS,
             "passes": bool(abs(out["T_int"] - T_GAS) <= tol_K),
-            "tol_K": tol_K, "variant": dict(headline)}
+            "tol_K": tol_K, "variant": dict(headline), "mg": float(mg)}
 
 
 __all__ = ["NoDrive", "CoherentDrive", "DriftDrive", "NoiseDrive", "run",
