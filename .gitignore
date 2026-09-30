@@ -9,6 +9,7 @@ docs/*
 !docs/glossary.md
 !docs/reported-quantities.md
 !docs/reporting-guide.md
+!docs/README.md
 .claude/
 CLAUDE.local.md
 # The worked example's own output: the .parquet the notebook builds from the

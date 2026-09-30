@@ -1,0 +1,47 @@
+# pyrometer documentation
+
+These documents say what pyrometer's words and numbers mean, and how to report them. They are
+written for a mass spectrometrist who knows ion activation, drift physics and two-temperature
+theory and has not seen this project. How to install and run the package is in the
+[top-level README](../README.md); the worked example is the notebook in `examples/`.
+
+## The documents
+
+| Document | Read it to find out |
+| --- | --- |
+| [glossary.md](glossary.md) | What a word means here, where several mean something narrower than in everyday ion mobility usage, and which `pyrometer` function or constant carries each idea. |
+| [reported-quantities.md](reported-quantities.md) | What each number pyrometer reports is, its units and correction tier, what is printed beside it, and the condition under which it means what it says. |
+| [reporting-guide.md](reporting-guide.md) | What to quote for one simulated condition, in what order, which caveats travel with the numbers, and a worked example carried from the example notebook to a reported line. |
+
+The three are layered. The glossary defines the words, the reported quantities are defined in
+those words, and the reporting guide defines nothing of its own: it only uses the other two.
+A reader who wants to report a number can start at the reporting guide and follow its links
+back; a reader who wants the physics can read the glossary top to bottom, since it runs from
+physics background through the project's conventions to the kinetics vocabulary.
+
+## How the documents are kept honest
+
+`uv run tools/check_public.py` reads every `.md` file in this directory and checks three things,
+so a change to the code cannot leave the prose behind silently.
+
+1. **Every cited `pyrometer.*` name resolves**, so a renamed function cannot orphan an entry.
+2. **Every quoted value still equals its constant**, at the precision printed. The marker form
+   (a number, then the constant's name in backticks and parentheses) is stated in the header of
+   [reported-quantities.md](reported-quantities.md#reported-quantities).
+3. **Every relative link between the documents resolves**, anchors included, with headings
+   slugged the way GitHub renders them.
+
+Values held only in the development record carry "lab record, task NN". That record is private,
+and nothing in these documents depends on reading it.
+
+## Adding a document
+
+- **Re-include it by name in `.gitignore`.** Everything else in `docs/` is ignored, because this
+  directory also holds copyrighted reference papers that are not the project's to license; one
+  `!docs/<name>.md` line per public document keeps a paper's text from being tracked by accident.
+- **Use the glossary's heading form** if the document defines terms: one `###` heading per term,
+  its symbols in backticks after a comma, other names on an `*Also:*` line immediately below. The
+  form is stated in [the glossary's header](glossary.md#how-to-read-an-entry).
+- **Link, do not redefine.** A word the glossary defines, or a quantity the reported-quantities
+  document defines, is linked to its entry there.
+- **Run `uv run tools/check_public.py`** before committing.
