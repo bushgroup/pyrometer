@@ -1129,6 +1129,46 @@ else:
         shutil.rmtree(_bq_tmp, ignore_errors=True)
 
 # ---------------------------------------------------------------------------
+# docs/: every `pyrometer.*` name a public doc cites (the glossary's "Where it
+# enters" lines above all) must still resolve, so a rename cannot orphan an
+# entry silently. Import and getattr only: nothing is called.
+# ---------------------------------------------------------------------------
+import glob as _glob
+import importlib as _importlib
+
+
+def _resolves(dotted):
+    parts = dotted.split(".")
+    for cut in range(len(parts), 0, -1):
+        try:
+            obj = _importlib.import_module(".".join(parts[:cut]))
+        except ImportError:
+            continue
+        try:
+            for attr in parts[cut:]:
+                obj = getattr(obj, attr)
+        except AttributeError:
+            return False
+        return True
+    return False
+
+
+print()
+print("--- docs/: cited package names resolve " + "-" * 35)
+_doc_names = {}
+for _doc in sorted(_glob.glob(os.path.join(pyrometer.ROOT, "docs", "*.md"))):
+    with open(_doc, encoding="utf-8") as _fh:
+        for _name in re.findall(r"`(pyrometer(?:\.[A-Za-z_]\w*)+)(?:\(\))?`",
+                                _fh.read()):
+            _doc_names.setdefault(_name, os.path.basename(_doc))
+_unresolved = sorted(n for n in _doc_names if not _resolves(n))
+check_true("{} distinct pyrometer.* names cited in docs/*.md all "
+           "resolve".format(len(_doc_names)),
+           bool(_doc_names) and not _unresolved)
+for _name in _unresolved:
+    print("     {} ({}) does not resolve".format(_name, _doc_names[_name]))
+
+# ---------------------------------------------------------------------------
 # The worked example, executed. Needs the dev group (nbclient/ipykernel, which
 # are deliberately not runtime dependencies) *and* external/, since sections
 # 7-8 of the notebook run the MC. Mirrors the _HAVE_EXTERNAL gate above, so a

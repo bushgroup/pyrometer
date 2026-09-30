@@ -34,6 +34,10 @@ if you are reading this file *without* that import, you have a public clone — 
   name>`, no email — never `Co-Authored-By:`. `.githooks/commit-msg` rewrites,
   `.githooks/pre-commit` rejects staged files over 5 MiB; both need
   `git config core.hooksPath .githooks` once per clone.
+- **`docs/` is gitignored for the reference PDFs; the project's own public docs are re-included
+  by name** in `.gitignore` (`!docs/glossary.md`), one line per new doc. They follow the heading
+  form stated in `docs/glossary.md`'s header, and `check_public.py` resolves their `pyrometer.*`
+  names.
 - **`.gitattributes` pins `* text=auto eol=lf`.**
 - **No license while private**; licensing and the go-public date are open decisions recorded
   in the lab repo (task 39).

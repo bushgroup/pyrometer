@@ -10,6 +10,9 @@ state, which stays near-Boltzmann under trapping conditions where the speed dist
 not. The name is from pyrometry, i.e., inferring the temperature of something you cannot put
 a thermometer into.
 
+The words this project uses, several of which mean something narrower here than in everyday ion
+mobility usage, are defined in [`docs/glossary.md`](docs/glossary.md).
+
 ## What it reports
 
 The reported set is declared in code as `pyrometer.physics.REPORTED`:

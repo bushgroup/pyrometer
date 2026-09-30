@@ -3,7 +3,10 @@ __pycache__/
 *.pyc
 .venv/
 # Copyrighted reference papers and SI packages -- not ours to license.
-docs/
+# The project's own public docs are re-included by name, one line each, so a
+# paper's text dropped here as .md cannot be tracked by accident.
+docs/*
+!docs/glossary.md
 .claude/
 CLAUDE.local.md
 # The worked example's own output: the .parquet the notebook builds from the
