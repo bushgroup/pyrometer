@@ -278,6 +278,58 @@ def steady_state_report(u, hc, m_da, mg_da=MG_DA):
 #: uses for the `T_amb_E` sd, so the two error bars of one row are commensurable.
 N_BLOCKS = 50
 
+# The between-recording calibration (lab record, task 109). A block bootstrap
+# sees only the variance a recording's own blocks carry, and a single ion's
+# ambient <v^2> keeps correlated power out to hundreds of microseconds (the
+# ion's energy switching between its guard-lateral and board-normal motions),
+# so independent recordings of one condition scatter more than it says. With
+# S(L) the variance per microsecond of the ambient <v^2> series at batch
+# length L, a length-W recording bootstrapped over n_b equal blocks is short
+# by
+#
+#     F(W, n_b) = S(W) / S(W / n_b) * n_b / (n_b - 1).
+#
+# S is tabulated below as (L_us, S(L)/S(1 us)), from the 34 stationary
+# 2+ bradykinin plateaus (3200 us each), and validated on independent
+# recordings of 6+ ubiquitin that did not set it (436 us windows, 50 blocks;
+# 100 us windows, 10 blocks). Past `BETWEEN_L_MAX_US` S is held at its last
+# value -- an assumption, not a measurement, flagged on every result that uses
+# it.
+BETWEEN_CURVE = (
+    (1, 1.0), (2, 1.4964), (3, 1.8492), (4, 2.0975), (5, 2.2723),
+    (6, 2.3997), (7, 2.4998), (8, 2.587), (9, 2.6686), (10, 2.747),
+    (12, 2.8819), (15, 3.0005), (18, 3.0774), (22, 3.1866), (26, 3.2484),
+    (32, 3.3563), (38, 3.4417), (46, 3.5222), (56, 3.5866), (68, 3.6564),
+    (83, 3.7401), (100, 3.7884), (121, 3.8214), (147, 3.8786),
+    (178, 3.9534), (215, 4.0222), (261, 4.0765), (316, 4.1538),
+    (383, 4.2055), (436, 4.2779), (464, 4.3189), (562, 4.4082),
+    (640, 4.478))
+BETWEEN_L_MAX_US = 640.0
+
+
+def _between_S(L_us):
+    L = np.array([p[0] for p in BETWEEN_CURVE], dtype=float)
+    S = np.array([p[1] for p in BETWEEN_CURVE])
+    return float(np.interp(np.log(min(max(L_us, L[0]), L[-1])), np.log(L), S))
+
+
+def between_factor(span_us, n_blocks):
+    """The variance factor from a block-bootstrap recording term to the
+    scatter between independent recordings of the same length.
+
+    `span_us` is the recording's duration and `n_blocks` its bootstrap block
+    count (blocks of `span_us / n_blocks`). -> `(F, extrapolated)`, where
+    `extrapolated` is True when `span_us` lies past `BETWEEN_L_MAX_US` and F
+    rests on the held curve. See `BETWEEN_CURVE`.
+    """
+    span_us, n_blocks = float(span_us), int(n_blocks)
+    if span_us <= 0.0 or n_blocks < 2:
+        raise ValueError("between_factor needs span_us > 0 and n_blocks >= 2,"
+                         " got {!r}, {!r}".format(span_us, n_blocks))
+    F = (_between_S(span_us) / _between_S(span_us / n_blocks)
+         * n_blocks / (n_blocks - 1.0))
+    return float(F), bool(span_us > BETWEEN_L_MAX_US)
+
 
 def _groups(n_shards, workers):
     """Shard indices split into one contiguous group per process."""
@@ -378,7 +430,8 @@ def simulate_sharded(v_ion, mi_kg, hc, label, n_ens=10000, n_steps=20000,
     return np.concatenate(u_shards), trace_n, trace_T, trace_sig
 
 
-def combined_error(u_shards, hc, m_da, mg_da=MG_DA):
+def combined_error(u_shards, hc, m_da, mg_da=MG_DA, span_us=None,
+                   n_blocks=None):
     """The error of a pooled `T_u` from its shards' final ensembles.
 
     Every shard drove its own block-bootstrap resample of one recording.
@@ -404,6 +457,16 @@ def combined_error(u_shards, hc, m_da, mg_da=MG_DA):
     The 95 % half-width uses a Student t with the Satterthwaite degrees of
     freedom of the two terms: `K - 1` when the recording term dominates,
     effectively infinite when it floors at 0.
+
+    That is a *within-recording* error. Given the recording's duration
+    `span_us` and its bootstrap `n_blocks`, the recording term is scaled by
+    `between_factor(span_us, n_blocks)` and `sd_K` / `ci95_K` become the
+    *between-recording* error -- the scatter independent recordings of the
+    condition would show (lab record, task 109); the factor is taken as
+    known, so the degrees of freedom are unchanged. The within-recording
+    values stay in `sd_within_K` / `ci95_within_K` either way, `kind` says
+    which one `sd_K` is, and `between_extrapolated` flags a factor resting
+    on the held curve.
     """
     from scipy.stats import t as student_t
     u_shards = [np.asarray(u, dtype=float) for u in u_shards]
@@ -421,14 +484,24 @@ def combined_error(u_shards, hc, m_da, mg_da=MG_DA):
     # the pooled mean's MC variance given the shards' pools: within-shard
     # variances only (the all-member variance would add the pools' spread)
     v_mc = float(np.sum(n_k * var_k) / N ** 2)
-    a = v_rec * (1.0 + 1.0 / K)
+    if span_us is not None and n_blocks:
+        F, extrap = between_factor(span_us, n_blocks)
+        kind = "between-recording"
+    else:
+        F, extrap, kind = 1.0, False, "within-recording"
+    a_within = v_rec * (1.0 + 1.0 / K)
+    a = F * a_within
     v_tot = a + v_mc
     dof = (v_tot ** 2 / (a ** 2 / (K - 1) + v_mc ** 2 / (N - 1))
            if v_tot > 0.0 else float("inf"))
     t95 = float(student_t.ppf(0.975, dof))
+    v_within = a_within + v_mc
+    dof_w = (v_within ** 2 / (a_within ** 2 / (K - 1) + v_mc ** 2 / (N - 1))
+             if v_within > 0.0 else float("inf"))
     T_raw = float(hc.TfromU(u_all.mean()))
     dT_du = 1.0 / (float(hc.CfromT(T_raw)) * (1.0 + mg_da / m_da))
     sd = float(np.sqrt(v_tot) * dT_du)
+    sd_w = float(np.sqrt(v_within) * dT_du)
     return {"n_shards": K, "n_members": int(N),
             "var_between_u": s2_between, "var_mc_shard_u": mc_shard,
             "var_rec_u": v_rec, "rec_floored": bool(s2_between <= mc_shard),
@@ -436,7 +509,11 @@ def combined_error(u_shards, hc, m_da, mg_da=MG_DA):
             "sd_rec_K": float(np.sqrt(v_rec) * dT_du),
             "sd_mc_K": float(np.sqrt(v_mc) * dT_du),
             "sd_K": sd, "dof": float(dof), "t95": t95,
-            "ci95_K": t95 * sd}
+            "ci95_K": t95 * sd, "kind": kind,
+            "between_factor": F, "between_extrapolated": extrap,
+            "span_us": None if span_us is None else float(span_us),
+            "sd_within_K": sd_w,
+            "ci95_within_K": float(student_t.ppf(0.975, dof_w)) * sd_w}
 
 
 def _recorded_spec(v_ion, n_blocks, mg, T_gas):
@@ -512,31 +589,38 @@ def recorded_pool_shards(v_ion, hc, label, *, n_ens=10000, n_steps=16000,
 
 def recorded_pool_record(u_shards, hc, m_da, *, label=None, case=None,
                          tier="auto", resolved=None, n_steps=None,
-                         n_blocks=N_BLOCKS, mg_da=MG_DA, T_gas=T_GAS):
-    """`tiered_report` on the pooled shards, with `combined_error` attached."""
+                         n_blocks=N_BLOCKS, span_us=None, mg_da=MG_DA,
+                         T_gas=T_GAS):
+    """`tiered_report` on the pooled shards, with `combined_error` attached
+    (between-recording when `span_us` is given, see `recorded_pool_report`)."""
     u = np.concatenate(u_shards)
     rec = tiered_report(u, hc, m_da, case=case, tier=tier, mg_da=mg_da,
                         T_gas=T_gas, resolved=resolved)
-    err = combined_error(u_shards, hc, m_da, mg_da)
+    err = combined_error(u_shards, hc, m_da, mg_da, span_us=span_us,
+                         n_blocks=n_blocks)
     scale = 1.0 / (1.0 + rec["correction_f"]) if rec["tier"] >= 3 else 1.0
     rec["T_u_sd_tier2"] = err["sd_K"]
     rec["T_u_ci95_tier2"] = err["ci95_K"]
     rec["T_u_sd"] = err["sd_K"] * scale
     rec["T_u_ci95"] = err["ci95_K"] * scale
+    rec["T_u_sd_within"] = err["sd_within_K"] * scale
+    rec["T_u_ci95_within"] = err["ci95_within_K"] * scale
+    rec["error_kind"] = err["kind"]
     rec["error"] = err
     rec["error_settings"] = {
         "n_ens": int(u.shape[0]),
         "n_steps": None if n_steps is None else int(n_steps),
         "n_shards": len(u_shards),
         "n_blocks": None if not n_blocks else int(n_blocks),
+        "span_us": None if span_us is None else float(span_us),
         "label": label, "rng_labels": "{}:shard<k>".format(label)}
     return rec
 
 
 def recorded_pool_report(v_ion, m_da, hc, label, *, n_ens=10000,
                          n_steps=16000, n_shards=None, n_blocks=N_BLOCKS,
-                         workers=1, case=None, tier="auto", resolved=None,
-                         mg_da=MG_DA, T_gas=T_GAS):
+                         span_us=None, workers=1, case=None, tier="auto",
+                         resolved=None, mg_da=MG_DA, T_gas=T_GAS):
     """`T_u` of a recorded pool with its combined recording + MC error bar.
 
     `v_ion` is the **recorded** pool of one segmented condition, in recorded
@@ -552,25 +636,42 @@ def recorded_pool_report(v_ion, m_da, hc, label, *, n_ens=10000,
 
     Keys added to `tiered_report`'s record:
 
+    `span_us` is the recording's duration in microseconds (the segmented
+    window, `tof` max - min for a whole flight). **Pass it**: with it the
+    error bar is the *between-recording* one -- the scatter independent
+    recordings of this condition would show, through `between_factor` (lab
+    record, task 109). Without it the bar is the within-recording bootstrap
+    alone, which on a single ion understates that scatter (by ~1.3x in sd
+    on 436 us, 50 blocks), and `error_kind` says so.
+
+    Keys added to `tiered_report`'s record:
+
     * `T_u_sd` / `T_u_ci95` -- the combined statistical sd and 95 %
       half-width of the reported `T_u` (at tier 3 scaled by `1/(1 + f)`,
       exactly as the correction scales the excess); `T_u_sd_tier2` /
-      `T_u_ci95_tier2` the same for `T_u_tier2`;
-    * `error` -- `combined_error`'s full split (`sd_rec_K`, `sd_mc_K`, ...,
-      on the tier-2 scale), and `error_settings`.
+      `T_u_ci95_tier2` the same for `T_u_tier2`; `error_kind` --
+      `"between-recording"` or `"within-recording"`;
+    * `T_u_sd_within` / `T_u_ci95_within` -- the uncalibrated
+      within-recording error, the same scale;
+    * `error` -- `combined_error`'s full split (`sd_rec_K`, `sd_mc_K`,
+      `between_factor`, `between_extrapolated`, ..., on the tier-2 scale),
+      and `error_settings`.
 
-    What the error bar covers: the finite length of *this* recording, and
-    the Monte Carlo. What it cannot cover: every systematic (the tier-2 band,
-    or the tier-3 correction's own uncertainty, which is stated separately),
-    and anything common to the whole recording -- a mis-segmented window, or
-    a condition that differs from the one intended.
+    What the error bar covers: the recording's finite length -- calibrated,
+    given `span_us`, to independent recordings of the same length -- and the
+    Monte Carlo. What it cannot cover: every systematic (the tier-2 band, or
+    the tier-3 correction's own uncertainty, which is stated separately), and
+    anything common to the whole recording -- a mis-segmented window, or a
+    condition that differs from the one intended. The calibration is
+    measured to 640 us recordings; longer ones set `between_extrapolated`.
     """
     u_shards = recorded_pool_shards(
         v_ion, hc, label, n_ens=n_ens, n_steps=n_steps, n_shards=n_shards,
         n_blocks=n_blocks, workers=workers, mg_da=mg_da, T_gas=T_gas)
     return recorded_pool_record(u_shards, hc, m_da, label=label, case=case,
                                 tier=tier, resolved=resolved, n_steps=n_steps,
-                                n_blocks=n_blocks, mg_da=mg_da, T_gas=T_gas)
+                                n_blocks=n_blocks, span_us=span_us,
+                                mg_da=mg_da, T_gas=T_gas)
 
 
 # ---------------------------------------------------------------------------

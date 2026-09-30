@@ -61,13 +61,13 @@ excess below `T_amb_E` (lab record, task 14).
 
 **Where it enters:** `pyrometer.mc.steady_state_report` for the tier-2 value,
 `pyrometer.mc.tiered_report` for the value stamped with its tier,
-`pyrometer.mc.recorded_pool_report` for the value with its within-recording error, and the `T_u_K`
+`pyrometer.mc.recorded_pool_report` for the value with its error bar, and the `T_u_K`
 column of `pyrometer.batch`.
 
 **Report as:** kelvin, with its correction tier, which is tier 2 (`pyrometer.physics.REPORTED["tier_default"]`)
 unless a per-condition correction exists. Beside it goes the tier-2 systematic band in kelvin, or
 at tier 3 the correction's own uncertainty, and `T_amb_E`. Its statistical uncertainty is the
-within-recording error bar (next entry), labelled as such.
+error bar in the next entry.
 
 **Valid when:** the pool is one segmented condition and each recorded row is one collision, since
 the ambient reweighting inverts exactly that recording rule. The mean does not need the width
@@ -75,38 +75,55 @@ licence. The systematic band that qualifies it was measured on coherent and Bolt
 driving and does not transfer unchanged to temperature mixtures or to DC drift (see the
 systematic band).
 
-### Within-recording error bar of `T_u`, `T_u_sd`
-*Also:* `T_u_ci95`, `T_u_sd_K`, `T_u_ci95_K`, combined error, shard error
+### Error bar of `T_u`, `T_u_sd`
+*Also:* `T_u_ci95`, `T_u_sd_within`, `T_u_sd_K`, `T_u_ci95_K`, between-recording error, within-recording error, combined error, shard error
 
-The statistical uncertainty of `T_u` from one recording: the finite length of that recording plus
-the Monte Carlo. The ensemble is run as independent shards
+The statistical uncertainty of `T_u`: how far independent recordings of the same condition, of
+the same length, would scatter, plus the Monte Carlo. The ensemble is run as independent shards
 (`pyrometer.shard.N_SHARDS`), each driven from its own contiguous-block bootstrap resample of the
 recording, and the spread between shards is split into a recording term and a Monte Carlo term
-(`pyrometer.mc.combined_error`). `T_u` itself is the pooled estimate over all shards.
-`T_u_ci95` is its 95 % half-width, from a Student t with the degrees of freedom the two terms
-carry.
+(`pyrometer.mc.combined_error`). The bootstrap only sees variance inside the recording's own
+blocks. A single trapped ion's energy moves back and forth between its lateral and its
+board-normal motion in episodes of tens to hundreds of microseconds, and so its ambient `⟨v²⟩`
+stays weakly correlated over those times. The recording term is therefore scaled by
+`pyrometer.mc.between_factor(span_us, n_blocks)`, which is read off a measured curve of variance
+against averaging time (`pyrometer.mc.BETWEEN_CURVE`). In variance the factor is 1.65 for a
+436 µs recording in 50 blocks and 1.53 for a 100 µs window in 10. `T_u` itself is the pooled
+estimate over all shards. `T_u_ci95` is its 95 % half-width, from a Student t with the degrees of
+freedom the two terms carry.
 
-**Not to be confused with** the scatter between independent recordings of the same condition,
-which it understates. On independent 436 µs recordings of 34 stationary conditions of one
-calibrant, 2+ bradykinin, the observed scatter of `T_u` was about 1.3 times the reported `T_u_sd`,
-and unevenly so between conditions; `T_amb_E`'s block-bootstrap deviation understates by the same
-factor. No resampling inside one recording can see variance on timescales at or beyond the
-recording's own length (lab record, task 108). A 100 µs window of a time-resolved trace
-understates by about the same factor, 1.28, at its 10-block setting
-(`pyrometer.timeseries.WINDOW_N_BLOCKS`). Also not to be confused with `σ_T`, a spread across
-ions, or with the systematic band, which it does not include.
+The curve was measured on 34 stationary conditions of the 2+ bradykinin calibrant and then tested
+on independent recordings of 6+ ubiquitin, which played no part in setting it. On 8 × 7
+recordings of 436 µs the observed scatter of `T_u` was 0.81 of the calibrated variance (the
+uncalibrated bootstrap read 1.34), and 95 % intervals covered 0.95 of recordings. On 8 × 32
+windows of 100 µs the ratio was 1.15 (uncalibrated, 1.76) (lab record, task 109). Past
+640 µs (`pyrometer.mc.BETWEEN_L_MAX_US`) the curve is held at its last value. That is an
+assumption, not a measurement, and `between_extrapolated` flags every result that rests on it.
 
-**Where it enters:** `pyrometer.mc.recorded_pool_report` (`T_u_sd`, `T_u_ci95`, and the split in
-`error`), `pyrometer.timeseries.window_report` per window, and the `T_u_sd_K`, `T_u_ci95_K`,
-`T_u_sd_rec_K` and `T_u_sd_mc_K` columns of `pyrometer.batch`.
+**Not to be confused with** the within-recording error `T_u_sd_within`: the same calculation
+without the factor. It understates the scatter between independent recordings, by about 1.3
+times in standard deviation at 436 µs and 50 blocks. It is what `recorded_pool_report` returns
+when it is not told the recording's duration, and `error_kind` says which of the two a result
+carries. Also not to be confused with `σ_T`, a spread across ions, or with the systematic band,
+which it does not include.
 
-**Report as:** kelvin, beside `T_u`, named as a within-recording error, with the understatement
-stated. At tier 3 it is scaled with the excess and does not include the correction's own
-uncertainty, which is quoted separately.
+**Where it enters:** `pyrometer.mc.recorded_pool_report` with `span_us` (`T_u_sd`, `T_u_ci95`,
+`T_u_sd_within`, and the split in `error`), and `pyrometer.timeseries.window_report` per window,
+at the window's own length. The `T_u_sd_K`, `T_u_ci95_K`, `T_u_sd_rec_K` and `T_u_sd_mc_K`
+columns of `pyrometer.batch` are still the within-recording error, and are named as such where
+quoted.
 
-**Valid when:** the recording is one segmented condition, with the same conditions as `T_u`. It
-reads high where the recording's own noise is below one shard's Monte Carlo noise, which happens
-on long recordings of weakly driven ions; it is then conservative.
+**Report as:** kelvin, beside `T_u`. Pass the recording's duration, and say so when
+`between_extrapolated` is set. At tier 3 it is scaled with the excess and does not include the
+correction's own uncertainty, which is quoted separately.
+
+**Valid when:** the recording is one segmented condition, with the same conditions as `T_u`, on
+the device the curve was measured on. The curve covers two ions and one travelling-wave device
+with guard electrodes, in 3 Torr N₂; another device or pressure needs its own. The factor is
+taken as known and uniform across conditions. On the calibrant the slowest exchanges, and the
+largest factors, were at the weakest guard voltages, a trend the uniform curve does not follow.
+The error reads high where the recording's own noise is below one shard's Monte Carlo noise, which
+happens on long recordings of weakly driven ions, and it is then conservative.
 
 ### Internal temperature spread, `σ_T`
 *Also:* `sigma_T`, `sigma_T_spread_K`, ion-to-ion spread
@@ -186,8 +203,9 @@ on the recorded pool, `T_pipe_E` in the code, which estimates no ensemble temper
 deviation; the `T_amb_E_K` and `T_amb_E_sd_K` columns of `pyrometer.batch`.
 
 **Report as:** kelvin, tier 1, always beside `T_u`, with its block-bootstrap standard deviation,
-which like `T_u`'s is a within-recording error and understates the scatter between independent
-recordings by about 1.3 times (see the within-recording error bar of `T_u`).
+which is a within-recording error and understates the scatter between independent recordings by
+about 1.3 times at 436 µs and 50 blocks (see the error bar of `T_u`, whose calibration it does
+not carry).
 
 **Valid when:** the pool has been reweighted to ambient and is one segmented condition. It is
 blind to distribution shape by construction, which is what makes it the right comparison column

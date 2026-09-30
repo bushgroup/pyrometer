@@ -296,11 +296,16 @@ nearby collisions survive the resampling.
 A trajectory's rows are not independent: consecutive collisions of one ion share its velocity
 history. Resampling contiguous time blocks keeps that structure, whereas resampling individual rows
 treats them as independent and understates the uncertainty, by more than an order of magnitude on
-this project's single-ion files.
+this project's single-ion files. Blocks keep only correlations shorter than a block, though. A
+single ion's ambient `⟨v²⟩` stays weakly correlated over hundreds of microseconds, so a block
+bootstrap of one recording still understates how much independent recordings scatter.
+`pyrometer.mc.between_factor` scales it to that scatter (see the error bar of `T_u` in
+[reported-quantities.md](reported-quantities.md)).
 
 **Not to be confused with** the row-resampling bootstrap of the published least-squares fit.
 
-**Where it enters:** `pyrometer.rng.block_bootstrap`, `pyrometer.metric.noise_floor`.
+**Where it enters:** `pyrometer.rng.block_bootstrap`, `pyrometer.metric.noise_floor`,
+`pyrometer.mc.between_factor`.
 
 **Source:** Künsch (1989), [10.1214/aos/1176347265](https://doi.org/10.1214/aos/1176347265).
 

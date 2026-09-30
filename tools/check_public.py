@@ -1229,6 +1229,32 @@ else:
     check("  known V_rec recovered by the split (mean ratio)",
           float(np.mean(_ratios)), 1.0, 0.1)
 
+    # the between-recording calibration (lab record, task 109): the table
+    # reproduces the factors that were validated, flags the held curve, and
+    # scales the recording term only -- the within-recording error is kept.
+    check("between_factor(436 us, 50 blocks), the validated value",
+          mc.between_factor(436.0, 50)[0], 1.649, 0.002)
+    check("between_factor(100 us, 10 blocks), the windowed value",
+          mc.between_factor(100.0, 10)[0], 1.532, 0.002)
+    check_true("between_factor flags a recording past the curve",
+               not mc.between_factor(640.0, 50)[1]
+               and mc.between_factor(3200.0, 50)[1])
+    _e3 = mc.combined_error(_flat, hc, M_DA, span_us=436.0, n_blocks=50)
+    _F3 = mc.between_factor(436.0, 50)[0]
+    check_true("between-recording: recording term x F, dof and the "
+               "within-recording sd kept",
+               _e3["kind"] == "between-recording"
+               and _e2["kind"] == "within-recording"
+               and np.isclose(_e3["var_total_u"], _F3 * _mk.var(ddof=1)
+                              * (1.0 + 1.0 / 16), rtol=1e-9)
+               and np.isclose(_e3["dof"], 15.0, rtol=1e-9)
+               and np.isclose(_e3["sd_within_K"], _e2["sd_K"], rtol=1e-12)
+               and np.isclose(_e3["sd_K"], np.sqrt(_F3) * _e2["sd_K"],
+                              rtol=1e-9))
+    _e4 = mc.combined_error(_eq, hc, M_DA, span_us=436.0, n_blocks=50)
+    check_true("between-recording: no recording term, nothing to scale",
+               np.isclose(_e4["sd_K"], _e1["sd_K"], rtol=1e-12))
+
 # ---------------------------------------------------------------------------
 # The batch queue (pyrometer.batch, tools/tint_queue.py). The refusals are
 # data-free; the run needs external/ for the heat capacity and the MC. The

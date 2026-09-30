@@ -98,14 +98,15 @@ MC_N_STEPS = 4000
 # Per-window floor below which no estimator runs (lab record, task 18).
 MIN_EVENTS = 500
 
-# The per-window error bar (lab record, task 108): each window's T_u is the
-# pooled estimate of `WINDOW_N_SHARDS` shards, each driving its own
+# The per-window error bar (lab record, tasks 108-109): each window's T_u is
+# the pooled estimate of `WINDOW_N_SHARDS` shards, each driving its own
 # contiguous-block bootstrap resample of the window's recorded events
-# (`mc.recorded_pool_report`). It is a *within-recording* error: on 6 x 32
-# windows of stationary plateaus the observed window-to-window scatter was
-# 1.68 / 1.45 / 1.28 x the reported sd at 50 / 20 / 10 blocks (2 / 5 / 10 us
-# blocks, against a 22-56 us drive-envelope correlation time), so the count
-# is 10, where the understatement matches the steady-state one (~1.3 x).
+# (`mc.recorded_pool_report`), and its recording term is calibrated to the
+# scatter between independent windows (`mc.between_factor(window_us,
+# n_blocks)`, 1.53 at 100 us / 10 blocks). Uncalibrated, the within-window
+# bootstrap read 1.68 / 1.45 / 1.28 x too narrow in sd at 50 / 20 / 10 blocks
+# on 6 x 32 windows of stationary plateaus; the count stays 10, the least
+# short of the three, so the factor has the least to carry.
 WINDOW_N_SHARDS = 16
 WINDOW_N_BLOCKS = 10
 
@@ -266,7 +267,8 @@ def _masked_record(t0, t1, window_us, gates, gate_mode, case, resolved,
         "sig_ratio": float("nan"), "sigma_T": float("nan"),
         "T_u_sd": float("nan"), "T_u_ci95": float("nan"),
         "T_u_sd_tier2": float("nan"), "T_u_ci95_tier2": float("nan"),
-        "error": None, "error_settings": None,
+        "T_u_sd_within": float("nan"), "T_u_ci95_within": float("nan"),
+        "error_kind": None, "error": None, "error_settings": None,
         "m_da": m_da, "mg_da": mg_da,
         "T_amb_E": float("nan"),
         "bimodality_ambient": gates["bimodality_ambient"],
@@ -294,10 +296,12 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
     `mc.recorded_pool_report` on the window's recorded events, so each
     window's `T_u` carries `T_u_sd` / `T_u_ci95`, its combined recording + MC
     error (lab record, task 108; `n_shards`, `n_blocks`, and `workers` as in
-    `pyrometer.shard` -- every window's shards go to the workers together).
-    That error bar covers the window's finite recording and the MC; like the
-    trace itself it cannot show an equilibration lag, and it carries none of
-    the tier-2 systematic. Both channels are in every record -- energy (`u_mean`, `sigma_u`, J/ion) and temperature
+    `pyrometer.shard` -- every window's shards go to the workers together),
+    its recording term calibrated to the scatter between independent windows
+    of that length (`mc.between_factor`, task 109; the uncalibrated value is
+    `T_u_sd_within`). That error bar covers the window's finite recording and
+    the MC; like the trace itself it cannot show an equilibration lag, and it
+    carries none of the tier-2 systematic. Both channels are in every record -- energy (`u_mean`, `sigma_u`, J/ion) and temperature
     (`T_u`, `sig_ratio`, `sigma_T`, K) -- so the caller picks the plotting
     axis. See the module docstring for what this estimator structurally
     cannot show (equilibration lag) and does not report (per-window shape
@@ -393,15 +397,18 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
             rec = mc.recorded_pool_record(
                 u_shards, hc, m_da, label="timeseries:{}:{}:mc".format(
                     label, k), case=case, resolved=resolved,
-                n_steps=n_steps, n_blocks=n_blocks, mg_da=mg_da,
+                n_steps=n_steps, n_blocks=n_blocks,
+                span_us=float(edges[k + 1] - edges[k]), mg_da=mg_da,
                 T_gas=T_gas)
         else:
             rec = mc.tiered_report(u, hc, m_da, case=case, mg_da=mg_da,
                                    T_gas=T_gas, resolved=resolved)
             rec.update(T_u_sd=float("nan"), T_u_ci95=float("nan"),
                        T_u_sd_tier2=float("nan"),
-                       T_u_ci95_tier2=float("nan"), error=None,
-                       error_settings=None)
+                       T_u_ci95_tier2=float("nan"),
+                       T_u_sd_within=float("nan"),
+                       T_u_ci95_within=float("nan"), error_kind=None,
+                       error=None, error_settings=None)
         sig_ratio, sigma_T = rec["sig_ratio"], rec["sigma_T"]
 
         # the tier-1 pool-level channel, at the licence's own estimator:

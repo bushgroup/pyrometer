@@ -53,7 +53,10 @@ Columns of the CSV, in order (`COLUMNS`):
   error             `ExceptionType: message` on an error row, else empty
   T_u_K             the reported steady-state internal temperature, K
   T_u_sd_K          its combined statistical sd, K: the finite length of
-                      this recording plus the Monte Carlo (`mc.combined_error`)
+                      this recording plus the Monte Carlo (`mc.combined_error`),
+                      *within-recording* -- not calibrated to the scatter
+                      between independent recordings, which it understates
+                      (`mc.between_factor`; lab record, task 109)
   T_u_ci95_K        the 95 % half-width, K (Student t, Satterthwaite dof).
                       Neither covers the systematic below, nor anything
                       common to the whole window (a mis-segmented one above

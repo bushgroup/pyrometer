@@ -34,10 +34,11 @@ For one segmented condition, quote these, in this order.
 1. **`T_u` with its correction tier.** At tier 2, the default, put the systematic band beside it
    as two negative kelvin values. At tier 3, put the correction's own uncertainty beside it,
    name the measurement it came from (a store entry, or the condition's own sidecar), and give the
-   tier-2 value beside it so the number can still be set beside a tier-2 table. Its
-   within-recording error, `T_u_sd` or `T_u_ci95`, goes here too, named as such: it covers the
-   recording's length and the Monte Carlo, and understates the scatter between independent
-   recordings of the condition by about 1.3 times (lab record, task 108).
+   tier-2 value beside it so the number can still be set beside a tier-2 table. Its error
+   bar, `T_u_sd` or `T_u_ci95`, goes here too. Take it from `pyrometer.mc.recorded_pool_report`
+   with the recording's duration, so that it is the scatter independent recordings of the
+   condition would show plus the Monte Carlo, and say when it rests on the held curve past
+   640 µs (lab record, task 109).
 2. **`T_amb_E`**, at tier 1, with its contiguous-block bootstrap standard deviation. It is always
    printed beside `T_u`, because it is the number two-temperature theory and every Wannier-type
    estimate is comparable with.
@@ -54,7 +55,8 @@ For one segmented condition, quote these, in this order.
    threshold energy and effective sample size.
 
 The batch queue, `pyrometer.batch`, writes one row per file carrying items 1 to 3 except `σ_u/σ_B`,
-at tier 2 with the band in kelvin, and with `T_u`'s within-recording error and its two terms. A
+at tier 2 with the band in kelvin, and with `T_u`'s within-recording error and its two terms,
+which the queue does not yet calibrate. A
 time-resolved trace from `pyrometer.timeseries.window_report` carries the same items per window,
 stops at tier 2 (`pyrometer.timeseries.TIER_CAP`), and takes the licence once per segment rather
 than per window.
