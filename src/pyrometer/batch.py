@@ -419,6 +419,10 @@ def run_queue(paths, out_csv, workers=None, progress=print, **params):
     `workers` defaults to cores - 1. Returns a summary dict. On Ctrl-C the
     pool is terminated; every row already written stays, and a rerun picks up
     the rest.
+
+    Call it only from under an `if __name__ == "__main__":` guard. Workers are
+    spawned, so each re-imports the calling script, and a spawn pool replaces
+    a worker that dies on that import without end.
     """
     import multiprocessing as mp
 
