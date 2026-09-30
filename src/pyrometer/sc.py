@@ -258,7 +258,7 @@ def run(m_da, hc, drive, rng, n_ens=4000, n_coll_target=20000,
         nu_ref=NU_REF_DEFAULT, T_tr0=T_GAS, T_int0=T_GAS, T_gas=T_GAS,
         v_cap_sigmas=6.0, burn_frac=0.25, snap_every=101, trace_every=250,
         pipe_frac=1.0, max_pool_rows=2_500_000, track_n=0, track_every=2,
-        mg=MG, pseudoatom_mass_fn=pseudoatom_mass_n2):
+        mg=MG, pseudoatom_mass_fn=pseudoatom_mass_n2, moments=False):
     """Evolve `n_ens` ions self-consistently to ~`n_coll_target` collisions each.
 
     Returns a dict with the three pools (post-burn-in), traces, steady-state
@@ -281,6 +281,11 @@ def run(m_da, hc, drive, rng, n_ens=4000, n_coll_target=20000,
 
     `mg` / `pseudoatom_mass_fn` select the bath gas (default N2); pass
     `physics.GASES["he"]`'s mass in kg and its fit for helium.
+
+    `moments=True` (lab record, task 108) adds a `"moments"` entry: the raw
+    steady-state accumulators, the per-block sums and the per-trace-point
+    ensemble sums, which is what `merge_runs` merges shards on exactly. It
+    changes nothing else.
     """
     mi = m_da * DA
     n = n_ens
@@ -347,7 +352,10 @@ def run(m_da, hc, drive, rng, n_ens=4000, n_coll_target=20000,
            "u_sum": 0.0, "u2_sum": 0.0, "n_u": 0}
     # per-block sums for a crude autocorrelation-respecting error bar
     blocks = []
+    blk_sums = []
     blk = {"u": 0.0, "n": 0, "v2": 0.0, "nv": 0}
+    trm = ({"u_sum": [], "u2_sum": [], "t_sum": [], "v2_sum": [],
+            "v2xz_sum": [], "ncoll_sum": []} if moments else None)
     trk = ({"t": [], "v2": [], "u": []} if track_n else None)
 
     while n_coll.mean() < n_coll_target:
@@ -395,6 +403,7 @@ def run(m_da, hc, drive, rng, n_ens=4000, n_coll_target=20000,
             blk["v2"] += float(np.sum(speed ** 2)); blk["nv"] += n
             if blk["n"] >= 40 * n:
                 blocks.append((blk["u"] / blk["n"], blk["v2"] / blk["nv"]))
+                blk_sums.append((blk["u"], blk["n"], blk["v2"], blk["nv"]))
                 blk = {"u": 0.0, "n": 0, "v2": 0.0, "nv": 0}
 
         # --- collision proposal ------------------------------------------
@@ -470,6 +479,15 @@ def run(m_da, hc, drive, rng, n_ens=4000, n_coll_target=20000,
                 np.einsum("ij,ij->i", v, v)) / (3.0 * KB)))
             tr["mean_coll"].append(float(n_coll.mean()))
             tr["sig_u"].append(float(u.std()))
+            if trm is not None:
+                trm["u_sum"].append(float(u.sum()))
+                trm["u2_sum"].append(float(np.dot(u, u)))
+                trm["t_sum"].append(float(t.sum()))
+                trm["v2_sum"].append(float(np.sum(
+                    np.einsum("ij,ij->i", v, v))))
+                trm["v2xz_sum"].append(float(np.sum(v[:, 1] ** 2
+                                                    + v[:, 2] ** 2)))
+                trm["ncoll_sum"].append(float(n_coll.sum()))
         if it > 60 * n_iter:
             raise RuntimeError("runaway iteration count; check nu_max")
 
@@ -497,6 +515,11 @@ def run(m_da, hc, drive, rng, n_ens=4000, n_coll_target=20000,
     else:
         se_T_int, se_v2 = float("nan"), float("nan")
 
+    out_moments = None
+    if moments:
+        out_moments = {"acc": dict(acc), "blocks": blk_sums,
+                       "trace": {k: np.asarray(w) for k, w in trm.items()},
+                       "n_coll_sum": float(n_coll.sum())}
     return {
         "m_da": m_da, "mg": float(mg), "rate": rate, "pairing": pairing,
         "bookkeeping": bookkeeping, "va_reduced": bool(va_reduced),
@@ -517,6 +540,171 @@ def run(m_da, hc, drive, rng, n_ens=4000, n_coll_target=20000,
         "u_final": u.copy(),
         "track": ({k: np.asarray(w) for k, w in trk.items()}
                   if trk is not None else None),
+        **({"moments": out_moments} if moments else {}),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Ensemble shards of one self-consistent run (lab record, task 108).
+#
+# Every ion carries its own drive phase (`CoherentDrive`), its own noise
+# (`NoiseDrive`) or the common constant force (`DriftDrive`), and its own
+# collisions: ions never interact, so a run of n ions is exactly the union of
+# independent smaller runs, and the accumulators `run` reduces to merge
+# exactly. There is no recording here, so the shard-to-shard spread is the
+# run's complete Monte Carlo error -- the replica error `merge_runs` reports.
+# Each shard ends on its own mean collision count, so shards stop at slightly
+# different iterations; everything merged is a sum or a time average over the
+# post-burn-in stretch, which that does not bias.
+# ---------------------------------------------------------------------------
+
+def make_drive(spec, rng, n):
+    """A drive from a picklable spec, drawing any per-ion state from `rng`.
+
+    `("none",)`, `("coherent", amp0, omega)`, `("drift", accel, v_d_est)`
+    or `("noise", q)` -- the constructors' own arguments, in order.
+    """
+    kind = spec[0]
+    if kind == "none":
+        return NoDrive()
+    if kind == "coherent":
+        return CoherentDrive(spec[1], spec[2], rng, n)
+    if kind == "drift":
+        return DriftDrive(spec[1], spec[2])
+    if kind == "noise":
+        return NoiseDrive(spec[1])
+    raise ValueError("unknown drive spec {!r}".format(spec))
+
+
+def _run_job(job):
+    m_da, hc, spec, stream_fn, label, n, kw = job
+    rng = stream_fn(label)
+    return run(m_da, hc, make_drive(spec, rng, n), rng, n_ens=n,
+               moments=True, **kw)
+
+
+def run_sharded(m_da, hc, drive_spec, stream_fn, label, n_ens=4000,
+                n_shards=None, workers=1, **kw):
+    """`run` as `n_shards` independent shards, merged by `merge_runs`.
+
+    Shard `k` builds its drive (`make_drive(drive_spec, ...)`) and runs
+    `shard.sizes(n_ens, n_shards)[k]` ions from
+    `stream_fn(shard.shard_label(label, k))` -- the stream-then-drive order
+    `sc_vs_exogenous` uses for an unsharded run. `stream_fn` is normally
+    `pyrometer.rng.stream`, and must be a module-level function for
+    `workers > 1`. `max_pool_rows` (in `kw`) is the cap on the merged pools,
+    split across shards; `track_n` ions are tracked in shard 0.
+    """
+    from . import shard
+    n_shards = shard.N_SHARDS if n_shards is None else int(n_shards)
+    sizes = shard.sizes(n_ens, n_shards)
+    cap = int(kw.pop("max_pool_rows", 2_500_000))
+    track_n = int(kw.pop("track_n", 0))
+    if track_n > sizes[0]:
+        raise ValueError("track_n={} exceeds shard 0's {} ions".format(
+            track_n, sizes[0]))
+    jobs = [(m_da, hc, drive_spec, stream_fn, shard.shard_label(label, k), n,
+             dict(kw, max_pool_rows=max(cap // n_shards, 1),
+                  track_n=(track_n if k == 0 else 0)))
+            for k, n in enumerate(sizes)]
+    return merge_runs(shard.map_shards(_run_job, jobs, workers), hc, m_da)
+
+
+def merge_runs(outs, hc, m_da):
+    """One `run` record from shards run with `moments=True`.
+
+    Merged exactly on sums: the steady-state accumulators (so `T_int`,
+    `sig_u`, `v2_amb`, `v2_pipe`, `v2_coll`, `T_tr_xz` are those of the union
+    ensemble), the pools and the final ensemble (concatenated in shard
+    order), and the trace, point by point over the grid every shard reached.
+    Two error bars on `T_int`:
+
+    * `se_T_int` -- the historical one, from block means over time, the
+      shards' blocks merged index by index (a block is 40 snapshots in every
+      shard, so block `j` of the union is the union of the shards' block
+      `j`); valid only if a block outlasts the autocorrelation time;
+    * `se_T_int_replica` -- from the spread of the shards' own `T_int`: the
+      shards are independent replicas, so `sd(u_k) / sqrt(K)` (J/ion, mapped
+      through `TfromU` exactly as `se_T_int` is) is the pooled mean's Monte
+      Carlo error with `K - 1` degrees of freedom and no autocorrelation
+      assumption. `se_v2_amb_replica` likewise.
+    """
+    K = len(outs)
+    mi = m_da * DA
+    mom = [o["moments"] for o in outs]
+    acc = {k: sum(m["acc"][k] for m in mom) for k in mom[0]["acc"]}
+    n = int(sum(o["n_ens"] for o in outs))
+    mean_u = acc["u_sum"] / acc["n_u"]
+    var_u = acc["u2_sum"] / acc["n_u"] - mean_u ** 2
+    T_int = float(hc.TfromU(mean_u))
+    sig_u = float(np.sqrt(max(var_u, 0.0)))
+    sig_B = float(hc.sigma_canonical(T_int))
+    v2_amb = acc["v2_amb"] / acc["n_amb"]
+    v2_pipe = acc["v2_pipe_w"] / acc["w_pipe"]
+    v2_coll = (acc["v2_coll"] / acc["n_coll_acc"]
+               if acc["n_coll_acc"] else float("nan"))
+
+    nb = min(len(m["blocks"]) for m in mom)
+    bl = np.array([[sum(m["blocks"][j][0] for m in mom)
+                    / sum(m["blocks"][j][1] for m in mom),
+                    sum(m["blocks"][j][2] for m in mom)
+                    / sum(m["blocks"][j][3] for m in mom)]
+                   for j in range(nb)]).reshape(-1, 2)
+    if bl.shape[0] >= 4:
+        se_T_int = float(hc.TfromU(bl[:, 0].mean() + bl[:, 0].std(ddof=1)
+                                   / np.sqrt(bl.shape[0]))
+                         - hc.TfromU(bl[:, 0].mean()))
+        se_v2 = float(bl[:, 1].std(ddof=1) / np.sqrt(bl.shape[0]))
+    else:
+        se_T_int, se_v2 = float("nan"), float("nan")
+    u_k = np.array([m["acc"]["u_sum"] / m["acc"]["n_u"] for m in mom])
+    v2_k = np.array([m["acc"]["v2_amb"] / m["acc"]["n_amb"] for m in mom])
+    se_u_rep = float(u_k.std(ddof=1) / np.sqrt(K))
+    se_T_rep = float(hc.TfromU(mean_u + se_u_rep) - hc.TfromU(mean_u))
+
+    n_tr = min(len(o["trace"]["it"]) for o in outs)
+    tm = [m["trace"] for m in mom]
+    tsum = {k: np.sum([t[k][:n_tr] for t in tm], axis=0) for k in tm[0]}
+    tu = tsum["u_sum"] / n
+    trace = {
+        "it": np.asarray(outs[0]["trace"]["it"][:n_tr]),
+        "t_us": tsum["t_sum"] / n * 1e6,
+        "T_int": hc.TfromU(tu),
+        "T_tr_xz": mi * tsum["v2xz_sum"] / n / (2.0 * KB),
+        "T_tr_all": mi * tsum["v2_sum"] / n / (3.0 * KB),
+        "mean_coll": tsum["ncoll_sum"] / n,
+        "sig_u": np.sqrt(np.maximum(tsum["u2_sum"] / n - tu * tu, 0.0)),
+    }
+    n_coll_sum = sum(m["n_coll_sum"] for m in mom)
+    o0 = outs[0]
+    return {
+        "m_da": m_da, "mg": o0["mg"], "rate": o0["rate"],
+        "pairing": o0["pairing"], "bookkeeping": o0["bookkeeping"],
+        "va_reduced": o0["va_reduced"], "drive": o0["drive"], "n_ens": n,
+        "n_coll_mean": float(n_coll_sum / n),
+        "iterations": int(max(o["iterations"] for o in outs)),
+        "iterations_per_shard": [int(o["iterations"]) for o in outs],
+        "clip_count": int(sum(o["clip_count"] for o in outs)),
+        "acceptance": float(n_coll_sum / sum(o["iterations"] * o["n_ens"]
+                                             for o in outs)),
+        "nu_max": o0["nu_max"], "nu_ref": o0["nu_ref"],
+        "T_int": T_int, "se_T_int": se_T_int,
+        "se_T_int_replica": se_T_rep,
+        "T_int_shards": [float(hc.TfromU(x)) for x in u_k],
+        "sig_u": sig_u, "sig_ratio": sig_u / sig_B,
+        "sigma_T": sig_u / float(hc.CfromT(T_int)),
+        "T_tr_xz": float(mi * (acc["v2xz_amb"] / acc["n_amb"]) / (2.0 * KB)),
+        "v2_amb": float(v2_amb), "se_v2_amb": se_v2,
+        "se_v2_amb_replica": float(v2_k.std(ddof=1) / np.sqrt(K)),
+        "v2_pipe": float(v2_pipe), "v2_coll": float(v2_coll),
+        "B_pipe": float(v2_pipe / v2_amb),
+        "B_coll": float(v2_coll / v2_amb),
+        "pools": {k: np.concatenate([o["pools"][k] for o in outs])
+                  for k in ("amb", "pipe", "coll")},
+        "trace": trace,
+        "u_final": np.concatenate([o["u_final"] for o in outs]),
+        "track": o0["track"],
+        "n_shards": K,
     }
 
 
@@ -1288,9 +1476,22 @@ def qhet_tracks(track, tau_s, min_samples=20, mg=MG):
     return (float(np.mean(qs)) if qs else float("nan")), len(qs)
 
 
+def _chain_job(job):
+    """One shard of `sc_vs_exogenous`'s chain: the self-consistent shard, then
+    the exogenous estimator on that shard's own ambient pool."""
+    from . import mc
+    (m_da, hc, spec, stream_fn, label, exog_label, n, n_exog, kw) = job
+    out = _run_job((m_da, hc, spec, stream_fn, label, n, kw))
+    u, _, _, _ = mc.simulate(out["pools"]["amb"], m_da * DA, hc,
+                             stream_fn(exog_label), n_ens=n_exog,
+                             n_steps=MC_STEPS)
+    return out, u
+
+
 def sc_vs_exogenous(m_da, hc, omega, amp, T_target, stream_fn, label,
                     n_ens=None, n_coll=None, headline=None,
-                    track_n=None, track_every=None, verbose=True):
+                    track_n=None, track_every=None, verbose=True,
+                    n_shards=None, workers=1):
     """One production run: the self-consistent truth and the estimator's gap.
 
     Runs the stepper at (`omega`, `amp`), then the exogenous estimator on
@@ -1299,6 +1500,18 @@ def sc_vs_exogenous(m_da, hc, omega, amp, T_target, stream_fn, label,
     tier-3 correction divides through by. The run-size arguments default to
     the store's production settings; override them only for a smoke test,
     since a differently-sized run is not commensurable with the store.
+
+    `n_shards` (lab record, task 108): `None` or 1 is the unsharded run
+    above, unchanged. `n_shards >= 2` runs the whole chain per shard -- the
+    self-consistent shard from `stream_fn(label + ":shard<k>")` and its own
+    exogenous `mc.simulate` on *that shard's* ambient pool, with
+    `shard.sizes(MC_ENS, n_shards)[k]` members from
+    `stream_fn(label + ":exog:shard<k>")` -- because the residual is a ratio
+    through that step. The pooled record is the union's (`merge_runs`, and
+    the concatenated exogenous ensembles), and the shards are independent
+    replicas of the residual itself: `resid_exog_frac_excess_replica_se` is
+    `sd(f_k) / sqrt(K)` over the shards' own residuals. `workers` as in
+    `pyrometer.shard`.
     """
     from . import mc, physics
     headline = HEADLINE if headline is None else headline
@@ -1307,12 +1520,35 @@ def sc_vs_exogenous(m_da, hc, omega, amp, T_target, stream_fn, label,
     track_n = TRACK_N if track_n is None else track_n
     track_every = TRACK_EVERY if track_every is None else track_every
     t0 = time.time()
-    rng = stream_fn(label)
-    drv = CoherentDrive(amp, omega, rng, n_ens)
     T_tr_est = T_GAS + MG * (amp ** 2 / 2.0) / (3.0 * KB)
-    out = run(m_da, hc, drv, rng, n_ens=n_ens, n_coll_target=n_coll,
-              T_tr0=T_tr_est, T_int0=T_target, burn_frac=0.3, snap_every=61,
-              track_n=track_n, track_every=track_every, **headline)
+    sharded = n_shards is not None and int(n_shards) >= 2
+    if sharded:
+        from . import shard
+        K = int(n_shards)
+        sizes = shard.sizes(n_ens, K)
+        ex_sizes = shard.sizes(MC_ENS, K)
+        if track_n > sizes[0]:
+            raise ValueError("track_n={} exceeds shard 0's {} ions".format(
+                track_n, sizes[0]))
+        kw = dict(n_coll_target=n_coll, T_tr0=T_tr_est, T_int0=T_target,
+                  burn_frac=0.3, snap_every=61, track_every=track_every,
+                  **headline)
+        jobs = [(m_da, hc, ("coherent", amp, omega), stream_fn,
+                 shard.shard_label(label, k),
+                 shard.shard_label(label + ":exog", k), n, ex_sizes[k],
+                 dict(kw, max_pool_rows=2_500_000 // K,
+                      track_n=(track_n if k == 0 else 0)))
+                for k, n in enumerate(sizes)]
+        chains = shard.map_shards(_chain_job, jobs, workers)
+        out = merge_runs([c[0] for c in chains], hc, m_da)
+        u_ex = [c[1] for c in chains]
+    else:
+        rng = stream_fn(label)
+        drv = CoherentDrive(amp, omega, rng, n_ens)
+        out = run(m_da, hc, drv, rng, n_ens=n_ens, n_coll_target=n_coll,
+                  T_tr0=T_tr_est, T_int0=T_target, burn_frac=0.3,
+                  snap_every=61, track_n=track_n, track_every=track_every,
+                  **headline)
     amb = out["pools"]["amb"]
     rec = {k: out[k] for k in
            ("n_ens", "n_coll_mean", "acceptance", "clip_count", "T_int",
@@ -1325,8 +1561,12 @@ def sc_vs_exogenous(m_da, hc, omega, amp, T_target, stream_fn, label,
         physics.wannier_T_from_v2(out["v2_amb"]), m_da))
     rec["target_miss_K"] = rec["T_amb_E"] - float(T_target)
 
-    u, _, _, _ = mc.simulate(amb, m_da * DA, hc, stream_fn(label + ":exog"),
-                             n_ens=MC_ENS, n_steps=MC_STEPS)
+    if sharded:
+        u = np.concatenate(u_ex)
+    else:
+        u, _, _, _ = mc.simulate(amb, m_da * DA, hc,
+                                 stream_fn(label + ":exog"),
+                                 n_ens=MC_ENS, n_steps=MC_STEPS)
     T_u, sig_ratio_ex, sigma_T_ex = mc.steady_state_report(u, hc, m_da)
     rec["T_u_amb"] = float(T_u)
     rec["sig_ratio_exog"] = float(sig_ratio_ex)
@@ -1337,6 +1577,18 @@ def sc_vs_exogenous(m_da, hc, omega, amp, T_target, stream_fn, label,
     rec["resid_exog_frac_excess"] = rec["resid_exog"] / excess
     rec["resid_analytic"] = rec["T_steady_amb"] - rec["T_int"]
     rec["resid_analytic_frac_excess"] = rec["resid_analytic"] / excess
+    if sharded:
+        f_k = []
+        for (o, _), ue in zip(chains, u_ex):
+            T_k = float(mc.steady_state_report(ue, hc, m_da)[0])
+            f_k.append((T_k - o["T_int"]) / (o["T_int"] - T_GAS))
+        f_k = np.array(f_k)
+        rec["n_shards"] = K
+        rec["resid_exog_frac_excess_shards"] = f_k.tolist()
+        rec["resid_exog_frac_excess_replica_se"] = float(
+            f_k.std(ddof=1) / np.sqrt(K))
+        rec["se_T_int_replica"] = out["se_T_int_replica"]
+        rec["se_v2_amb_replica"] = out["se_v2_amb_replica"]
     rec["bimodality_driven"] = bimodality(amb[:, 0])
     rec["nu_coll_model_s"] = float(
         out["n_coll_mean"] / float(out["trace"]["t_us"][-1] * 1e-6))
@@ -1356,7 +1608,8 @@ def sc_vs_exogenous(m_da, hc, omega, amp, T_target, stream_fn, label,
 def measure_correction(case, licence, hc, m_da, T_u_real, stream_fn,
                        T_u_ci95_real=None, seeds=SEEDS, ladder=OMEGA_LADDER,
                        nu_coll_real=None, dwell_taus_us=(0.9, 8.0),
-                       source="measured in this session", verbose=True):
+                       source="measured in this session", verbose=True,
+                       n_shards=None, workers=1):
     """Tune, match and measure one condition's correction; return a `Correction`.
 
     `licence` is a `license_condition` record for the same condition: it
@@ -1371,6 +1624,18 @@ def measure_correction(case, licence, hc, m_da, T_u_real, stream_fn,
     statistical part (seed spread) from a matching part (target tolerance and
     placement, in quadrature). Refuses an unlicensed condition: a tier-3
     number there would be a correction the evidence does not support.
+
+    `n_shards` (lab record, task 108): `None` is the protocol every stored
+    entry was measured with, unchanged. `n_shards >= 2` runs every
+    `sc_vs_exogenous` of the protocol as that many shards (`workers` as in
+    `pyrometer.shard`) and takes `sig_stat` from the primary runs' replica
+    errors -- `sqrt(<se_k^2>) / sqrt(n_seeds)`, on `n_seeds (n_shards - 1)`
+    degrees of freedom instead of the seed spread's `n_seeds - 1` -- keeping
+    the seed spread in `detail` as the cross-check. Validated against
+    independent runs on three stored conditions (that task's check V7:
+    variance ratio 0.88 for f). The amplitude tuning stays unsharded; the
+    expectation of f does not depend on the shard size, since ions never
+    interact.
 
     Returns `(Correction, detail)` -- `detail` carries every run and the
     settings, for archiving next to the store entry.
@@ -1410,7 +1675,7 @@ def measure_correction(case, licence, hc, m_da, T_u_real, stream_fn,
         runs.append(sc_vs_exogenous(
             m_da, hc, ratio_primary * nu_drag_m, amps[ratio_primary],
             T_target, stream_fn, "{}:primary:s{}".format(case, seed),
-            verbose=verbose))
+            verbose=verbose, n_shards=n_shards, workers=workers))
         runs[-1]["role"] = "primary"
     exc_tgt = v2_tgt - 3.0 * KB * T_GAS / (m_da * DA)
     for sign, role in ((+1, "target+"), (-1, "target-")):
@@ -1419,12 +1684,14 @@ def measure_correction(case, licence, hc, m_da, T_u_real, stream_fn,
         amp_edge = amps[ratio_primary] * float(np.sqrt(exc_edge / exc_tgt))
         runs.append(sc_vs_exogenous(
             m_da, hc, ratio_primary * nu_drag_m, amp_edge, T_edge, stream_fn,
-            "{}:{}".format(case, role), verbose=verbose))
+            "{}:{}".format(case, role), verbose=verbose, n_shards=n_shards,
+            workers=workers))
         runs[-1]["role"] = role
     for r in ladder:
         runs.append(sc_vs_exogenous(
             m_da, hc, r * nu_drag_m, amps[r], T_target, stream_fn,
-            "{}:omega{:g}".format(case, r), verbose=verbose))
+            "{}:omega{:g}".format(case, r), verbose=verbose,
+            n_shards=n_shards, workers=workers))
         runs[-1]["role"] = "omega{:g}".format(r)
 
     # the model's own heterogeneity at dwell windows matched, in collision
@@ -1442,7 +1709,14 @@ def measure_correction(case, licence, hc, m_da, T_u_real, stream_fn,
     f_seeds = np.array([r["resid_exog_frac_excess"] for r in prim])
     f_mean = float(f_seeds.mean())
     sd_seed = float(f_seeds.std(ddof=1))
-    sig_stat = float(sd_seed / np.sqrt(len(prim)))
+    if n_shards is not None and int(n_shards) >= 2:
+        se_rep = np.array([r["resid_exog_frac_excess_replica_se"]
+                           for r in prim])
+        sig_stat = float(np.sqrt(np.mean(se_rep ** 2)) / np.sqrt(len(prim)))
+        sig_stat_method = "shard replicas"
+    else:
+        sig_stat = float(sd_seed / np.sqrt(len(prim)))
+        sig_stat_method = "seed spread"
     edges = {r["role"]: r["resid_exog_frac_excess"] for r in runs
              if r["role"].startswith("target")}
     d_target = abs(edges["target+"] - edges["target-"]) / 2.0
@@ -1465,11 +1739,14 @@ def measure_correction(case, licence, hc, m_da, T_u_real, stream_fn,
         "ratio_primary": ratio_primary, "nu_coll_model_s": nu_coll_m,
         "gamma_drag_model": gamma_m, "nu_drag_model_s": nu_drag_m,
         "f_primary_seeds": f_seeds.tolist(), "sd_seed": sd_seed,
+        "sig_stat_method": sig_stat_method,
+        "sig_stat_seed_spread": float(sd_seed / np.sqrt(len(prim))),
         "f_target_edges": edges, "d_target": float(d_target),
         "f_omega_rungs": f_rungs, "d_omega_full": float(d_omega),
         "settings": {"headline": dict(HEADLINE), "n_ens": N_ENS_PROD,
                      "n_coll": N_COLL_PROD, "mc_ens": MC_ENS,
                      "mc_steps": MC_STEPS,
+                     "n_shards": n_shards,
                      "ratios": [float(r) for r in ratios]},
         "runs": runs,
     }
@@ -1519,5 +1796,6 @@ __all__ = ["NoDrive", "CoherentDrive", "DriftDrive", "NoiseDrive", "run",
            "nu_ref_from_rate", "condition_clock",
            "model_rates", "tune_amplitude", "qhet_tracks",
            "sc_vs_exogenous", "measure_correction", "zero_field_control",
+           "make_drive", "run_sharded", "merge_runs",
            "Q_HET_WIDTH_THRESHOLD", "Q_HET_LICENCE_MAX",
            "BIMODALITY_LICENCE_MAX"]

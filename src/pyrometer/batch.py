@@ -17,10 +17,16 @@ The recipe, per file:
    `tof_range` in the package. The window is **not universal** -- it is a
    property of the flight programme, and it is a required parameter here for
    that reason. Fewer than `MIN_EVENTS` events in it is an error row.
-2. Re-weight the recorded pool to the ambient one (`physics.ambient_pool`).
+2. Re-weight the recorded pool to the ambient one (`physics.ambient_weights`).
    Not optional: the recorded pool over-represents fast ions.
-3. Drive the IonSPA collision update with it (`mc.simulate`, heat capacity
-   `data.HeatCapacity(natoms, "peptide")`), at the worked example's sizes.
+3. Drive the IonSPA collision update from it (heat capacity
+   `data.HeatCapacity(natoms, "peptide")`), at the worked example's sizes, as
+   `n_shards` ensemble shards, each on its own contiguous-block bootstrap
+   resample of the window (`mc.recorded_pool_report`, `n_blocks` blocks).
+   The shards run one after another inside the file's worker -- the queue's
+   parallelism is one file per worker -- and fused into one loop, so they
+   cost about one unsharded run. Their spread gives `T_u` its combined
+   recording + Monte Carlo error (lab record, task 108).
 4. Stamp the correction tier (`mc.tiered_report`, `case=None`,
    `tier="auto"`). A file outside the package's registry has no store key, so
    `mc.resolve_tier` resolves it to **tier 2** by construction, and the row
@@ -35,7 +41,8 @@ A failed licence still gets a `T_u`: the licence gates width claims
 
 Seeding: every draw for a file comes from `rng.stream` labelled by the file's
 basename, so a row does not depend on which worker ran it or in what order.
-One seeded run per file -- no seed replicates, no confidence interval.
+The error bar comes from the shards of that one seeded run, not from seed
+replicates.
 
 Columns of the CSV, in order (`COLUMNS`):
 
@@ -45,6 +52,15 @@ Columns of the CSV, in order (`COLUMNS`):
   status            `ok`, or `error`
   error             `ExceptionType: message` on an error row, else empty
   T_u_K             the reported steady-state internal temperature, K
+  T_u_sd_K          its combined statistical sd, K: the finite length of
+                      this recording plus the Monte Carlo (`mc.combined_error`)
+  T_u_ci95_K        the 95 % half-width, K (Student t, Satterthwaite dof).
+                      Neither covers the systematic below, nor anything
+                      common to the whole window (a mis-segmented one above
+                      all); both read somewhat high on a recording so long
+                      that its own noise falls below a shard's Monte Carlo
+  T_u_sd_rec_K,     the two terms of `T_u_sd_K`: recording and Monte Carlo
+  T_u_sd_mc_K
   tier              the correction tier `T_u_K` is reported at (2 here)
   tier_name         its name in `physics.CORRECTION_TIERS`
   dT_sys_lo_K,      the tier-2 systematic, K: the shift the pooled band
@@ -68,7 +84,7 @@ Columns of the CSV, in order (`COLUMNS`):
   n_events          events inside the CLOCK window
   m_da, natoms,     the shared parameters the row was computed under
   clock_lo_us, clock_hi_us, n_ions, drive_axis, gas, hc_profile, n_ens,
-  n_steps
+  n_steps, n_shards, n_blocks
   seed_label        the `rng.stream` label prefix the file's draws came from
   commit            this repository's commit (`+dirty` if uncommitted
                       changes were present) when the queue ran
@@ -107,6 +123,10 @@ from . import DA, ROOT
 N_ENS = 10000
 N_STEPS = 16000
 
+#: Shards and bootstrap blocks behind the error bar (lab record, task 108).
+N_SHARDS = 16
+N_BLOCKS = 50
+
 #: Heat-capacity profile. `peptide`, never `peptide90`.
 HC_PROFILE = "peptide"
 
@@ -121,16 +141,17 @@ MIN_EVENTS = 5000
 GASES = ("n2",)
 
 PARAMS = ("m_da", "natoms", "clock_lo_us", "clock_hi_us", "n_ions",
-          "drive_axis", "gas", "hc_profile", "n_ens", "n_steps")
+          "drive_axis", "gas", "hc_profile", "n_ens", "n_steps", "n_shards",
+          "n_blocks")
 
 COLUMNS = (("file", "path", "sha256", "status", "error",
-            "T_u_K", "tier", "tier_name", "dT_sys_lo_K", "dT_sys_hi_K",
+            "T_u_K", "T_u_sd_K", "T_u_ci95_K", "T_u_sd_rec_K", "T_u_sd_mc_K",
+            "tier", "tier_name", "dT_sys_lo_K", "dT_sys_hi_K",
             "sigma_T_spread_K", "T_amb_E_K", "T_amb_E_sd_K",
             "licensed", "failing_gates", "shape_verdict", "n_events")
            + PARAMS + ("seed_label", "commit", "elapsed_s", "finished_utc"))
 
-_THREAD_VARS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS",
-                "NUMEXPR_NUM_THREADS", "VECLIB_MAXIMUM_THREADS")
+from .shard import THREAD_VARS as _THREAD_VARS                  # noqa: E402
 
 
 def _sha256(path, chunk=1 << 22):
@@ -160,7 +181,8 @@ def commit():
 
 
 def check_params(*, m_da, natoms, clock_lo_us, clock_hi_us, n_ions,
-                 drive_axis, gas, n_ens, n_steps, **_):
+                 drive_axis, gas, n_ens, n_steps, n_shards=N_SHARDS,
+                 n_blocks=N_BLOCKS, **_):
     """Refuse a parameter set before any file is touched."""
     if gas not in GASES:
         raise ValueError(
@@ -177,6 +199,9 @@ def check_params(*, m_da, natoms, clock_lo_us, clock_hi_us, n_ions,
             clock_lo_us, clock_hi_us))
     if drive_axis not in (0, 1, 2):
         raise ValueError("drive_axis must be 0, 1 or 2 (vx, vy, vz)")
+    if not (n_shards >= 2 and n_blocks >= 2 and n_ens >= n_shards):
+        raise ValueError("the error bar needs n_shards >= 2, n_blocks >= 2 "
+                         "and n_ens >= n_shards")
 
 
 def read_window(path, clock_lo_us, clock_hi_us):
@@ -203,18 +228,20 @@ def read_window(path, clock_lo_us, clock_hi_us):
 
 def estimate_file(path, *, m_da, natoms, clock_lo_us, clock_hi_us, n_ions=1,
                   drive_axis=1, gas="n2", hc_profile=HC_PROFILE, n_ens=N_ENS,
-                  n_steps=N_STEPS, commit_id=None):
+                  n_steps=N_STEPS, n_shards=N_SHARDS, n_blocks=N_BLOCKS,
+                  commit_id=None):
     """One file through the recipe in the module docstring. -> one flat row.
 
     Raises on any failure; `run_queue` turns that into an error row.
     """
-    from . import data, mc, physics, rng, sc
+    from . import data, mc, rng, sc
     t0 = time.perf_counter()
     params = dict(m_da=float(m_da), natoms=int(natoms),
                   clock_lo_us=float(clock_lo_us),
                   clock_hi_us=float(clock_hi_us), n_ions=int(n_ions),
                   drive_axis=int(drive_axis), gas=gas, hc_profile=hc_profile,
-                  n_ens=int(n_ens), n_steps=int(n_steps))
+                  n_ens=int(n_ens), n_steps=int(n_steps),
+                  n_shards=int(n_shards), n_blocks=int(n_blocks))
     check_params(**params)
     if hc_profile != HC_PROFILE:
         raise ValueError("hc_profile must be {!r}".format(HC_PROFILE))
@@ -234,19 +261,21 @@ def estimate_file(path, *, m_da, natoms, clock_lo_us, clock_hi_us, n_ions=1,
                          "fewer than {}".format(n, clock_lo_us, clock_hi_us,
                                                 MIN_EVENTS))
 
-    mi = m_da * DA
     hc = data.HeatCapacity(int(natoms), hc_profile)
-    r = rng.stream(label + ":mc")
-    v_amb, _ = physics.ambient_pool(v_ion, r)
-    u, *_ = mc.simulate(v_amb, mi, hc, r, n_ens=n_ens, n_steps=n_steps)
-    rec = mc.tiered_report(u, hc, m_da, case=None, tier="auto")
+    rec = mc.recorded_pool_report(v_ion, m_da, hc, label + ":mc",
+                                  n_ens=n_ens, n_steps=n_steps,
+                                  n_shards=n_shards, n_blocks=n_blocks,
+                                  case=None, tier="auto")
 
     lic = sc.license_condition(v_ion, tof, m_da, rng.stream(label + ":licence"),
                                drive_axis=drive_axis, n_ions=n_ions)
     sys_k = rec.get("systematic_K") or (None, None)
     row.update(
         status="ok", error="",
-        T_u_K=rec["T_u"], tier=rec["tier"], tier_name=rec["tier_name"],
+        T_u_K=rec["T_u"], T_u_sd_K=rec["T_u_sd"], T_u_ci95_K=rec["T_u_ci95"],
+        T_u_sd_rec_K=rec["error"]["sd_rec_K"],
+        T_u_sd_mc_K=rec["error"]["sd_mc_K"],
+        tier=rec["tier"], tier_name=rec["tier_name"],
         dT_sys_lo_K=min(sys_k) if sys_k[0] is not None else None,
         dT_sys_hi_K=max(sys_k) if sys_k[0] is not None else None,
         sigma_T_spread_K=rec["sigma_T"],
@@ -320,7 +349,8 @@ def _key(row):
 
 
 def _coerce(k, v):
-    if k in ("natoms", "n_ions", "drive_axis", "n_ens", "n_steps"):
+    if k in ("natoms", "n_ions", "drive_axis", "n_ens", "n_steps",
+             "n_shards", "n_blocks"):
         return int(v)
     if k in ("m_da", "clock_lo_us", "clock_hi_us"):
         return float(v)
@@ -433,6 +463,8 @@ def run_queue(paths, out_csv, workers=None, progress=print, **params):
     params.setdefault("hc_profile", HC_PROFILE)
     params.setdefault("n_ens", N_ENS)
     params.setdefault("n_steps", N_STEPS)
+    params.setdefault("n_shards", N_SHARDS)
+    params.setdefault("n_blocks", N_BLOCKS)
     check_params(**params)
     paths = [os.path.abspath(p) for p in paths]
     if len({os.path.normcase(p) for p in paths}) != len(paths):
@@ -478,9 +510,9 @@ def run_queue(paths, out_csv, workers=None, progress=print, **params):
             ok = row["status"] == "ok"
             summary["n_ok" if ok else "n_error"] += 1
             if ok:
-                msg = ("T_u {:.1f} K (tier {}, sys {:+.1f} to {:+.1f} K)  "
-                       "licensed {}  {} events".format(
-                           row["T_u_K"], row["tier"],
+                msg = ("T_u {:.1f} +/- {:.1f} K (95 %; tier {}, sys {:+.1f} "
+                       "to {:+.1f} K)  licensed {}  {} events".format(
+                           row["T_u_K"], row["T_u_ci95_K"], row["tier"],
                            row["dT_sys_lo_K"] or 0.0,
                            row["dT_sys_hi_K"] or 0.0, row["licensed"],
                            row["n_events"]))

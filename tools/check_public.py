@@ -1120,6 +1120,115 @@ else:
                and bool(np.all(np.diff(trc["t_us"]) > 0))
                and bool(np.all(trc["u_mean"] > 0.0)))
 
+    print()
+    print("--- ensemble shards: exact merges, and the error bar's limits "
+          + "-" * 11)
+    # pyrometer.shard (lab record, task 108). Serial only -- this script has
+    # no __main__ guard, so it cannot spawn a pool -- but the property a pool
+    # relies on is checked directly: a shard's numbers do not depend on which
+    # other shards share its process, so any grouping gives the same bits.
+    from pyrometer import shard
+    g = rng.stream("check-public-shard-pool")
+    v_sh, _t_sh = benchmark.record(
+        benchmark.thermal_ambient(6_000, MI, 485.0, g), g)
+    _sizes = shard.sizes(203, 5)
+    _labs = [shard.shard_label("check-shard", k) for k in range(5)]
+    _solo = [mc.simulate(v_sh, MI, hc, rng.stream(_labs[k]), n_ens=n,
+                         n_steps=120, trace_moments=True)
+             for k, n in enumerate(_sizes)]
+    _u_sh, _tn, _tT, _ts = mc.simulate_sharded(v_sh, MI, hc, "check-shard",
+                                               n_ens=203, n_steps=120,
+                                               n_shards=5)
+    _tT_ref, _ts_ref = mc.merge_moments([s[4] for s in _solo], hc)
+    check_true("simulate_sharded = the shards run alone, concatenated (bits)",
+               np.array_equal(_u_sh, np.concatenate([s[0] for s in _solo]))
+               and np.array_equal(_tT, _tT_ref)
+               and np.array_equal(_ts, _ts_ref))
+
+    def _grouped(groups, spec):
+        out = []
+        for gr in groups:
+            out += mc._fused_job((v_sh, spec, [_sizes[k] for k in gr],
+                                  [_labs[k] for k in gr], hc, 120, T_GAS, 50,
+                                  pyrometer.MG, T_GAS,
+                                  physics.pseudoatom_mass_n2))[0]
+        return out
+
+    _spec_b = mc._recorded_spec(v_sh, 10, pyrometer.MG, T_GAS)
+    _a = _grouped([[0, 1, 2, 3, 4]], _spec_b)
+    _b = _grouped([[0, 1], [2], [3, 4]], _spec_b)
+    check_true("bootstrap shards: any grouping gives the same bits",
+               all(np.array_equal(x, y) for x, y in zip(_a, _b)))
+    _w_sh = physics.ambient_weights(v_sh)
+    _sm = mc._Weighted(_spec_b[1], _spec_b[2], np.bincount(
+        np.arange(10) % 7, minlength=10))
+    _p_true = _w_sh * np.repeat(np.bincount(np.arange(10) % 7,
+                                            minlength=10),
+                                np.diff(_spec_b[2]))
+    check("the bootstrap row sampler's exact distribution",
+          float(np.max(np.abs(_sm.pmf() - _p_true / _p_true.sum()))), 0.0,
+          1e-15)
+
+    _ord = np.argsort(_t_sh, kind="stable")
+    _S1, _S2, _n = timeseries._replay_moments(
+        v_sh[_ord][:400], hc, "check-shard-replay", 40, pyrometer.MG, T_GAS,
+        4, 1)
+    _alone = [timeseries._replay_fused(
+        v_sh[_ord][:400], hc, [rng.stream(shard.shard_label(
+            "check-shard-replay", k))], [10], pyrometer.MG, T_GAS)
+        for k in range(4)]
+    check_true("replay shards: fused sums = the shards run alone",
+               np.array_equal(_S1, ((_alone[0][0][0] + _alone[1][0][0])
+                                    + _alone[2][0][0]) + _alone[3][0][0]))
+
+    _kw_sc = dict(n_coll_target=200, T_tr0=T_GAS, T_int0=T_GAS,
+                  burn_frac=0.3, snap_every=7, **sc.HEADLINE)
+    _rs = sc.run_sharded(M_DA, hc, ("none",), rng.stream, "check-shard-sc",
+                         n_ens=60, n_shards=3, **_kw_sc)
+    _solo_sc = [sc.run(M_DA, hc, sc.NoDrive(), rng.stream(shard.shard_label(
+        "check-shard-sc", k)), n_ens=20, moments=True, **_kw_sc)
+        for k in range(3)]
+    check_true("sc.run_sharded: T_int of the union of solo shards",
+               _rs["T_int"] == float(hc.TfromU(
+                   sum(o["moments"]["acc"]["u_sum"] for o in _solo_sc)
+                   / sum(o["moments"]["acc"]["n_u"] for o in _solo_sc)))
+               and np.isfinite(_rs["se_T_int_replica"]))
+
+    # combined_error's two limits, exactly: shard means all equal (no
+    # recording term: the MC term alone), and no spread within any shard (no
+    # MC term: the between-shard spread, inflated by 1 + 1/K, on K - 1 dof).
+    g = rng.stream("check-public-shard-ci")
+    _u0 = hc.UfromT(600.0)
+    _base = [g.normal(0.0, 1.0, 400) for _ in range(16)]
+    _eq = [_u0 * (1.0 + 0.02 * (x - x.mean()) / x.std()) for x in _base]
+    _e1 = mc.combined_error(_eq, hc, M_DA)
+    _allu = np.concatenate(_eq)
+    check_true("no recording term: sd = the MC term exactly",
+               _e1["var_rec_u"] == 0.0 and _e1["rec_floored"]
+               and np.isclose(_e1["sd_K"], np.sqrt(
+                   sum(x.size * x.var(ddof=1) for x in _eq) / _allu.size ** 2)
+                   * _e1["dT_du"], rtol=1e-12))
+    _mk = _u0 * (1.0 + 0.01 * g.normal(0.0, 1.0, 16))
+    _flat = [np.full(400, m) for m in _mk]
+    _e2 = mc.combined_error(_flat, hc, M_DA)
+    check_true("no MC term: sd^2 = s2_between (1 + 1/K), on K - 1 dof",
+               _e2["var_mc_u"] <= 1e-20 * _e2["var_total_u"]
+               and np.isclose(_e2["var_total_u"],
+                              _mk.var(ddof=1) * (1.0 + 1.0 / 16), rtol=1e-9)
+               and np.isclose(_e2["dof"], 15.0, rtol=1e-9))
+    # ...and the random-effects split in between: a known recording
+    # variance, 10x a shard's MC variance, recovered on average (300 seeded
+    # replicates; the mean's own noise is ~2 %).
+    _ratios = []
+    for _i in range(300):
+        _off = g.normal(0.0, np.sqrt(10.0 / 200.0), 16)
+        _ush = [_u0 * (1.0 + 0.01 * (g.normal(0.0, 1.0, 200) + o))
+                for o in _off]
+        _ratios.append(mc.combined_error(_ush, hc, M_DA)["var_rec_u"]
+                       / ((0.01 * _u0) ** 2 * 10.0 / 200.0))
+    check("  known V_rec recovered by the split (mean ratio)",
+          float(np.mean(_ratios)), 1.0, 0.1)
+
 # ---------------------------------------------------------------------------
 # The batch queue (pyrometer.batch, tools/tint_queue.py). The refusals are
 # data-free; the run needs external/ for the heat capacity and the MC. The

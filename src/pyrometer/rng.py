@@ -95,3 +95,16 @@ def block_bootstrap(n_events, ion_n=None, n_rep=100, rng=None,
     for _ in range(n_rep):
         pick = rng.integers(0, len(blocks), len(blocks))
         yield np.concatenate([blocks[p] for p in pick])
+
+
+def block_multiplicity(n_blocks, rng):
+    """How many times each of `n_blocks` contiguous blocks appears in one
+    block-bootstrap resample -- the draw `block_bootstrap(n_blocks=...)`
+    makes, returned as counts instead of concatenated indices.
+
+    A resample is then the original rows weighted by their block's count,
+    which is how `mc.recorded_pool_shards` drives a bootstrap pool without
+    materialising it (lab record, task 108).
+    """
+    pick = rng.integers(0, int(n_blocks), int(n_blocks))
+    return np.bincount(pick, minlength=int(n_blocks))

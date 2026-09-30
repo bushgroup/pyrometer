@@ -60,21 +60,53 @@ moves `T_u` toward, or with `T_amb_E`, its mean-field limit: the two agree withi
 excess below `T_amb_E` (lab record, task 14).
 
 **Where it enters:** `pyrometer.mc.steady_state_report` for the tier-2 value,
-`pyrometer.mc.tiered_report` for the value stamped with its tier, and the `T_u_K` column of
-`pyrometer.batch`.
+`pyrometer.mc.tiered_report` for the value stamped with its tier,
+`pyrometer.mc.recorded_pool_report` for the value with its within-recording error, and the `T_u_K`
+column of `pyrometer.batch`.
 
 **Report as:** kelvin, with its correction tier, which is tier 2 (`pyrometer.physics.REPORTED["tier_default"]`)
 unless a per-condition correction exists. Beside it goes the tier-2 systematic band in kelvin, or
-at tier 3 the correction's own uncertainty, and `T_amb_E`. Its sampling uncertainty is a
-block-bootstrap interval where one was computed. The batch queue computes none, and there the Monte
-Carlo noise measured on the worked example, 0.42 K standard deviation over six seeds, is the scale
-to carry (lab record, task 98).
+at tier 3 the correction's own uncertainty, and `T_amb_E`. Its statistical uncertainty is the
+within-recording error bar (next entry), labelled as such.
 
 **Valid when:** the pool is one segmented condition and each recorded row is one collision, since
 the ambient reweighting inverts exactly that recording rule. The mean does not need the width
 licence. The systematic band that qualifies it was measured on coherent and Boltzmann-type
 driving and does not transfer unchanged to temperature mixtures or to DC drift (see the
 systematic band).
+
+### Within-recording error bar of `T_u`, `T_u_sd`
+*Also:* `T_u_ci95`, `T_u_sd_K`, `T_u_ci95_K`, combined error, shard error
+
+The statistical uncertainty of `T_u` from one recording: the finite length of that recording plus
+the Monte Carlo. The ensemble is run as independent shards
+(`pyrometer.shard.N_SHARDS`), each driven from its own contiguous-block bootstrap resample of the
+recording, and the spread between shards is split into a recording term and a Monte Carlo term
+(`pyrometer.mc.combined_error`). `T_u` itself is the pooled estimate over all shards.
+`T_u_ci95` is its 95 % half-width, from a Student t with the degrees of freedom the two terms
+carry.
+
+**Not to be confused with** the scatter between independent recordings of the same condition,
+which it understates. On independent 436 µs recordings of 34 stationary conditions of one
+calibrant, 2+ bradykinin, the observed scatter of `T_u` was about 1.3 times the reported `T_u_sd`,
+and unevenly so between conditions; `T_amb_E`'s block-bootstrap deviation understates by the same
+factor. No resampling inside one recording can see variance on timescales at or beyond the
+recording's own length (lab record, task 108). A 100 µs window of a time-resolved trace
+understates by about the same factor, 1.28, at its 10-block setting
+(`pyrometer.timeseries.WINDOW_N_BLOCKS`). Also not to be confused with `σ_T`, a spread across
+ions, or with the systematic band, which it does not include.
+
+**Where it enters:** `pyrometer.mc.recorded_pool_report` (`T_u_sd`, `T_u_ci95`, and the split in
+`error`), `pyrometer.timeseries.window_report` per window, and the `T_u_sd_K`, `T_u_ci95_K`,
+`T_u_sd_rec_K` and `T_u_sd_mc_K` columns of `pyrometer.batch`.
+
+**Report as:** kelvin, beside `T_u`, named as a within-recording error, with the understatement
+stated. At tier 3 it is scaled with the excess and does not include the correction's own
+uncertainty, which is quoted separately.
+
+**Valid when:** the recording is one segmented condition, with the same conditions as `T_u`. It
+reads high where the recording's own noise is below one shard's Monte Carlo noise, which happens
+on long recordings of weakly driven ions; it is then conservative.
 
 ### Internal temperature spread, `σ_T`
 *Also:* `sigma_T`, `sigma_T_spread_K`, ion-to-ion spread
@@ -153,7 +185,9 @@ on the recorded pool, `T_pipe_E` in the code, which estimates no ensemble temper
 `pyrometer.sc.license_condition`, which returns it with its contiguous-block bootstrap standard
 deviation; the `T_amb_E_K` and `T_amb_E_sd_K` columns of `pyrometer.batch`.
 
-**Report as:** kelvin, tier 1, always beside `T_u`, with its block-bootstrap standard deviation.
+**Report as:** kelvin, tier 1, always beside `T_u`, with its block-bootstrap standard deviation,
+which like `T_u`'s is a within-recording error and understates the scatter between independent
+recordings by about 1.3 times (see the within-recording error bar of `T_u`).
 
 **Valid when:** the pool has been reweighted to ambient and is one segmented condition. It is
 blind to distribution shape by construction, which is what makes it the right comparison column

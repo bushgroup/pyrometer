@@ -98,6 +98,17 @@ MC_N_STEPS = 4000
 # Per-window floor below which no estimator runs (lab record, task 18).
 MIN_EVENTS = 500
 
+# The per-window error bar (lab record, task 108): each window's T_u is the
+# pooled estimate of `WINDOW_N_SHARDS` shards, each driving its own
+# contiguous-block bootstrap resample of the window's recorded events
+# (`mc.recorded_pool_report`). It is a *within-recording* error: on 6 x 32
+# windows of stationary plateaus the observed window-to-window scatter was
+# 1.68 / 1.45 / 1.28 x the reported sd at 50 / 20 / 10 blocks (2 / 5 / 10 us
+# blocks, against a 22-56 us drive-envelope correlation time), so the count
+# is 10, where the understatement matches the steady-state one (~1.3 x).
+WINDOW_N_SHARDS = 16
+WINDOW_N_BLOCKS = 10
+
 # Time-resolved reports cap at tier 2 -- see resolve_tier().
 TIER_CAP = 2
 
@@ -241,7 +252,7 @@ def resolve_tier(case, tier="auto"):
 
 
 def _masked_record(t0, t1, window_us, gates, gate_mode, case, resolved,
-                   T_gas):
+                   T_gas, m_da, mg_da):
     """A NaN record with the full key set, so a masked trace stays plottable."""
     rec = mc.apply_tier(float("nan"), case=case, resolved=resolved,
                         T_gas=T_gas)
@@ -253,6 +264,10 @@ def _masked_record(t0, t1, window_us, gates, gate_mode, case, resolved,
         "ambient_ess_frac": float("nan"),
         "u_mean": float("nan"), "sigma_u": float("nan"),
         "sig_ratio": float("nan"), "sigma_T": float("nan"),
+        "T_u_sd": float("nan"), "T_u_ci95": float("nan"),
+        "T_u_sd_tier2": float("nan"), "T_u_ci95_tier2": float("nan"),
+        "error": None, "error_settings": None,
+        "m_da": m_da, "mg_da": mg_da,
         "T_amb_E": float("nan"),
         "bimodality_ambient": gates["bimodality_ambient"],
         "gates": {"passed": gates["passed"], "failed": list(gates["failed"]),
@@ -265,7 +280,9 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
                   window_us=WINDOW_US, tier="auto", gate_mode="mask",
                   min_events=MIN_EVENTS, bimodality_max=GATE_BIMODALITY_MAX,
                   segment=None, drive_axis=1, n_ens=MC_N_ENS,
-                  n_steps=MC_N_STEPS, mg_da=MG_DA, T_gas=T_GAS):
+                  n_steps=MC_N_STEPS, mg_da=MG_DA, T_gas=T_GAS,
+                  n_shards=WINDOW_N_SHARDS, n_blocks=WINDOW_N_BLOCKS,
+                  workers=1):
     """Windowed, tier-stamped time series of the internal energy/temperature.
 
     `v_ion`/`tof` are the recorded events of **one segmented condition**
@@ -273,8 +290,14 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
     microseconds. Each `window_us`-wide window is estimated independently at
     the standing tier-2 pathway: `physics.ambient_pool` (tier 1),
     `mc.simulate` at the reduced settings, `mc.steady_state_report` (recoil),
-    `mc.apply_tier` with the trace's single resolved tier. Both channels are
-    in every record -- energy (`u_mean`, `sigma_u`, J/ion) and temperature
+    `mc.apply_tier` with the trace's single resolved tier -- run as
+    `mc.recorded_pool_report` on the window's recorded events, so each
+    window's `T_u` carries `T_u_sd` / `T_u_ci95`, its combined recording + MC
+    error (lab record, task 108; `n_shards`, `n_blocks`, and `workers` as in
+    `pyrometer.shard` -- every window's shards go to the workers together).
+    That error bar covers the window's finite recording and the MC; like the
+    trace itself it cannot show an equilibration lag, and it carries none of
+    the tier-2 systematic. Both channels are in every record -- energy (`u_mean`, `sigma_u`, J/ion) and temperature
     (`T_u`, `sig_ratio`, `sigma_T`, K) -- so the caller picks the plotting
     axis. See the module docstring for what this estimator structurally
     cannot show (equilibration lag) and does not report (per-window shape
@@ -303,10 +326,12 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
     and its result stamps every window (the `tiered_report_set` mechanism),
     capped at tier 2.
 
-    Reproducibility: window `k` draws everything (ambient resample, MC) from
-    `rng.stream("timeseries:{label}:{k}")`, `label` defaulting to `case`, so
-    the whole trace reproduces from the label alone and adding a window
-    cannot shift another window's numbers.
+    Reproducibility: window `k` draws its gate's ambient resample from
+    `rng.stream("timeseries:{label}:{k}")` and shard `j` of its estimator from
+    `rng.stream("timeseries:{label}:{k}:mc:shard{j}")`, `label` defaulting to
+    `case`, so the whole trace reproduces from the label (and `n_shards`)
+    alone, at any `workers`, and adding a window cannot shift another
+    window's numbers.
 
     Returns `{"windows": [...], "resolved": ..., "segment": ...,
     "settings": ..., "n_windows": int, "n_masked": int,
@@ -338,6 +363,7 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
     rows = []
     n_masked = 0
     n_width_masked = 0
+    wins = []
     for k in range(n_win):
         m = (tof >= edges[k]) & (tof < edges[k + 1])
         v_w = v_ion[m]
@@ -345,17 +371,38 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
         gates, v_amb, diag = window_gates(
             v_w, rk, segment, min_events=min_events, drive_axis=drive_axis,
             T_gas=T_gas, mg_da=mg_da)
+        wins.append((k, v_w, gates, diag))
+    live = [w for w in wins if "min_events" not in w[2]["failed"]]
+    shards = mc.recorded_pool_many(
+        [w[1] for w in live], hc,
+        ["timeseries:{}:{}:mc".format(label, w[0]) for w in live],
+        n_ens=n_ens, n_steps=n_steps, n_shards=n_shards, n_blocks=n_blocks,
+        workers=workers, mg_da=mg_da, T_gas=T_gas) if live else []
+    by_k = {w[0]: u for w, u in zip(live, shards)}
+    for k, v_w, gates, diag in wins:
         if "min_events" in gates["failed"]:
             rows.append(_masked_record(edges[k], edges[k + 1], window_us,
                                        gates, gate_mode, case, resolved,
-                                       T_gas))
+                                       T_gas, m_da, mg_da))
             n_masked += 1
             continue
 
-        u, _, _, _ = mc.simulate(v_amb, mi, hc, rk, n_ens=n_ens,
-                                 n_steps=n_steps, mg_da=mg_da, T_gas=T_gas)
-        T_u, sig_ratio, sigma_T = mc.steady_state_report(u, hc, m_da, mg_da)
-        rec = mc.apply_tier(T_u, case=case, resolved=resolved, T_gas=T_gas)
+        u_shards = by_k[k]
+        u = np.concatenate(u_shards)
+        if len(u_shards) >= 2:
+            rec = mc.recorded_pool_record(
+                u_shards, hc, m_da, label="timeseries:{}:{}:mc".format(
+                    label, k), case=case, resolved=resolved,
+                n_steps=n_steps, n_blocks=n_blocks, mg_da=mg_da,
+                T_gas=T_gas)
+        else:
+            rec = mc.tiered_report(u, hc, m_da, case=case, mg_da=mg_da,
+                                   T_gas=T_gas, resolved=resolved)
+            rec.update(T_u_sd=float("nan"), T_u_ci95=float("nan"),
+                       T_u_sd_tier2=float("nan"),
+                       T_u_ci95_tier2=float("nan"), error=None,
+                       error_settings=None)
+        sig_ratio, sigma_T = rec["sig_ratio"], rec["sigma_T"]
 
         # the tier-1 pool-level channel, at the licence's own estimator:
         # ambient-weighted <v^2> of the recorded window, not the resample.
@@ -393,8 +440,10 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
                      "bimodality_max": float(bimodality_max),
                      "gate_mode": gate_mode, "drive_axis": int(drive_axis),
                      "mg_da": float(mg_da), "T_gas": float(T_gas),
-                     "label": label,
-                     "rng_labels": "timeseries:{}:<k>".format(label)},
+                     "label": label, "n_shards": int(n_shards),
+                     "n_blocks": None if not n_blocks else int(n_blocks),
+                     "rng_labels": "timeseries:{}:<k>[:mc:shard<j>]".format(
+                         label)},
     }
 
 
@@ -453,6 +502,14 @@ ORDERED_BURN_CYCLES = 2.0
 ORDERED_BURN_MIN_US = 400.0
 ORDERED_MIN_CYCLES = 2
 ORDERED_RECORD_US = 2.0
+
+# Ensemble shards of one replay (lab record, task 108). Members share only the
+# recorded sequence, so the replay splits into independent shards whose
+# per-event ensemble sums add exactly; this is for speed alone. Every shard
+# sees the same recorded velocities, so the ensemble mean's shared-drive walk
+# is common to all of them, and their spread says nothing about the between-
+# phase term -- no error bar is formed from these shards.
+ORDERED_N_SHARDS = 8
 
 _ORDERED_T_REFUSAL = (
     "the ordered-replay channel never reports a temperature, permanently "
@@ -536,10 +593,16 @@ class _PhaseAccum:
 
     def add(self, t, u):
         """Book one step; returns True iff `t` fell inside the pool window."""
+        return self.add_moments(t, float(u.sum()), float(np.dot(u, u)),
+                                u.shape[0])
+
+    def add_moments(self, t, s1, s2, n):
+        """`add` from the step's ensemble sums `s1 = sum u`, `s2 = sum u^2`
+        over `n` members -- all a fold needs, and what shards merge on."""
         if not (self.t0 <= t < self.t1):
             return False
-        m = float(u.mean())
-        var = float(np.dot(u, u) / u.shape[0] - m * m)
+        m = float(s1) / n
+        var = float(s2) / n - m * m
         b = int((t - self.t_origin) % self.period / self.period * self.n_bins)
         b = self.n_bins - 1 if b >= self.n_bins else b
         self.b_n[b] += 1.0
@@ -614,13 +677,85 @@ def _ordered_replay(v_ord, tof_ord, hc, rng, n_ens, mg, T_gas):
         yield float(tof_ord[i]), u
 
 
+def _replay_fused(v_ord, hc, rngs, sizes, mg, T_gas):
+    """`_ordered_replay` for several shards at once. -> (s1, s2), (K, n_ev).
+
+    Shard `k` owns `sizes[k]` contiguous members and draws from `rngs[k]` in
+    the order a lone replay would; `s1[k, i]`/`s2[k, i]` are its sum of `u`
+    and of `u^2` after event `i`. Elementwise arithmetic and segment sums
+    (`np.add.reduceat`) make each shard's row independent of the others it
+    is fused with.
+    """
+    K = len(sizes)
+    bounds = np.concatenate([[0], np.cumsum(sizes)]).astype(int)
+    n_all = int(bounds[-1])
+    n_ev = v_ord.shape[0]
+    u = np.full(n_all, float(hc.UfromT(T_gas)))
+    sig_g = np.sqrt(KB * T_gas / mg)
+    s1 = np.empty((K, n_ev))
+    s2 = np.empty((K, n_ev))
+    starts = bounds[:-1]
+    for i in range(n_ev):
+        vi = v_ord[i]
+        Ti = hc.TfromU(u)
+        speed = float(np.sqrt(vi[0] ** 2 + vi[1] ** 2 + vi[2] ** 2))
+        ma = physics.pseudoatom_mass_n2(Ti, speed) * DA
+        if K == 1:
+            vg = rngs[0].normal(0.0, sig_g, (n_all, 3))
+            za = rngs[0].normal(size=(n_all, 3))
+        else:
+            vg = np.concatenate([rngs[k].normal(0.0, sig_g, (sizes[k], 3))
+                                 for k in range(K)])
+            za = np.concatenate([rngs[k].normal(size=(sizes[k], 3))
+                                 for k in range(K)])
+        va = za * np.sqrt(KB * Ti / ma)[:, None]
+        r = va - (vg - vi[None, :])
+        Df = 2.0 * mg / (ma + mg)
+        du = 0.5 * ma * (-2.0 * Df * np.einsum("ij,ij->i", va, r)
+                         + Df ** 2 * np.einsum("ij,ij->i", r, r))
+        u = np.maximum(u + du, 0.0)
+        s1[:, i] = np.add.reduceat(u, starts)
+        s2[:, i] = np.add.reduceat(u * u, starts)
+    return s1, s2
+
+
+def _replay_job(job):
+    v_ord, hc, labels, sizes, mg, T_gas = job
+    return _replay_fused(v_ord, hc, [stream(lab) for lab in labels], sizes,
+                         mg, T_gas)
+
+
+def _replay_moments(v_ord, hc, label, n_ens, mg, T_gas, n_shards, workers):
+    """The ordered replay of `n_ens` members as `n_shards` shards.
+
+    -> `(S1, S2, n)`: per recorded event, the whole ensemble's sum of `u` and
+    of `u^2` (shard sums added in shard order, so the result is the same bits
+    at any `workers`), and the member count. Shard `k` draws from
+    `rng.stream(shard.shard_label(label, k))`.
+    """
+    from . import mc, shard
+    sizes = shard.sizes(n_ens, n_shards)
+    jobs = [(v_ord, hc, [shard.shard_label(label, k) for k in g],
+             [sizes[k] for k in g], mg, T_gas)
+            for g in mc._groups(n_shards, workers)]
+    outs = shard.map_shards(_replay_job, jobs, workers)
+    s1 = np.concatenate([o[0] for o in outs])
+    s2 = np.concatenate([o[1] for o in outs])
+    S1, S2 = s1[0].copy(), s2[0].copy()
+    for k in range(1, s1.shape[0]):
+        S1 += s1[k]
+        S2 += s2[k]
+    return S1, S2, int(n_ens)
+
+
 def ordered_width_report(v_ion, tof, m_da, hc, period_us, *, label=None,
                          n_ens=ORDERED_N_ENS, n_phase_bins=ORDERED_PHASE_BINS,
                          burn_cycles=ORDERED_BURN_CYCLES,
                          burn_min_us=ORDERED_BURN_MIN_US,
                          min_cycles=ORDERED_MIN_CYCLES,
                          record_every_us=ORDERED_RECORD_US, drive_axis=1,
-                         segment=None, mg_da=MG_DA, T_gas=T_GAS):
+                         segment=None, mg_da=MG_DA, T_gas=T_GAS,
+                         n_shards=ORDERED_N_SHARDS, workers=1):
     """The phase-locked internal-energy width at a stated programmed period.
 
     Replays the recorded events of **one segmented condition** in
@@ -669,10 +804,15 @@ def ordered_width_report(v_ion, tof, m_da, hc, period_us, *, label=None,
     task 35). Nothing is masked: the folded number is a valid lower bound
     everywhere.
 
-    Cost: ~5 min per 3200 us hold (~6e5 events) at `n_ens=1500` -- one numpy
-    op per recorded collision. Reproducibility: the replay draws from
-    `rng.stream("timeseries:ordered:{label}:replay")` and the segment gate
-    from `...:segment`, so the record reproduces from the label alone.
+    Cost: ~5 min per 3200 us hold (~6e5 events) at `n_ens=1500` in one
+    unsharded process -- one numpy op per recorded collision, with a fixed
+    per-event floor. The replay runs as `n_shards` ensemble shards
+    (`pyrometer.shard`; `workers` as there, serial by default), for speed
+    only: see `ORDERED_N_SHARDS` for why no error bar comes from them.
+    Reproducibility: shard `k` of the replay draws from
+    `rng.stream("timeseries:ordered:{label}:replay:shard{k}")` and the segment
+    gate from `...:segment`, so the record reproduces from the label and
+    `n_shards` alone, whatever `workers` is.
     """
     v_ion = np.asarray(v_ion)
     tof = np.asarray(tof, dtype=float)
@@ -704,16 +844,18 @@ def ordered_width_report(v_ion, tof, m_da, hc, period_us, *, label=None,
             drive_axis=drive_axis, T_gas=T_gas, mg_da=mg_da)
 
     acc = _PhaseAccum(t_first, period, n_phase_bins, t0, t1)
-    r = stream("timeseries:ordered:{}:replay".format(label))
+    S1, S2, n = _replay_moments(
+        v_ord, hc, "timeseries:ordered:{}:replay".format(label), int(n_ens),
+        mg_da * DA, T_gas, int(n_shards), workers)
     trace_t, trace_u = [], []
     last = -np.inf
     n_pooled = 0
-    for t, u in _ordered_replay(v_ord, tof_ord, hc, r, n_ens, mg_da * DA,
-                                T_gas):
-        n_pooled += acc.add(t, u)
+    for i in range(tof_ord.shape[0]):
+        t = float(tof_ord[i])
+        n_pooled += acc.add_moments(t, S1[i], S2[i], n)
         if t - last >= float(record_every_us):
             trace_t.append(t)
-            trace_u.append(float(u.mean()))
+            trace_u.append(float(S1[i]) / n)
             last = t
 
     dec = acc.decompose()
@@ -754,15 +896,17 @@ def ordered_width_report(v_ion, tof, m_da, hc, period_us, *, label=None,
                      "min_cycles": int(min_cycles),
                      "record_every_us": float(record_every_us),
                      "drive_axis": int(drive_axis),
+                     "n_shards": int(n_shards),
                      "rng_labels":
-                         "timeseries:ordered:{}:{{segment,replay}}"
+                         "timeseries:ordered:{}:{{segment,replay:shard<k>}}"
                          .format(label)},
     })
 
 
 def ordered_trace(v_ion, tof, m_da, hc, *, label=None,
                   n_ens=ORDERED_TRACE_N_ENS, record_every_us=1.0,
-                  mg_da=MG_DA, T_gas=T_GAS):
+                  mg_da=MG_DA, T_gas=T_GAS, n_shards=ORDERED_N_SHARDS,
+                  workers=1):
     """The unfolded chronological replay trace, for lag work and plotting.
 
     One ensemble through the recorded sequence (`_ordered_replay`), recorded
@@ -777,23 +921,28 @@ def ordered_trace(v_ion, tof, m_da, hc, *, label=None,
 
     Same temperature refusal as `ordered_width_report`, same grounds; the
     record is an `OrderedRecord` and the trace is published in J/ion.
-    Reproducibility: draws from
-    `rng.stream("timeseries:ordered:{label}:trace")`.
+    Sharded as `ordered_width_report` is (`n_shards`, `workers`), for speed
+    only. Reproducibility: shard `k` draws from
+    `rng.stream("timeseries:ordered:{label}:trace:shard{k}")`.
     """
     v_ion = np.asarray(v_ion)
     tof = np.asarray(tof, dtype=float)
     label = label if label is not None else "ordered"
     order = np.argsort(tof, kind="stable")
     v_ord, tof_ord = v_ion[order], tof[order]
-    r = stream("timeseries:ordered:{}:trace".format(label))
+    S1, S2, n = _replay_moments(
+        v_ord, hc, "timeseries:ordered:{}:trace".format(label), int(n_ens),
+        mg_da * DA, T_gas, int(n_shards), workers)
     trace_t, trace_u, trace_sd = [], [], []
     last = -np.inf
-    for t, u in _ordered_replay(v_ord, tof_ord, hc, r, n_ens, mg_da * DA,
-                                T_gas):
+    for i in range(tof_ord.shape[0]):
+        t = float(tof_ord[i])
         if t - last >= float(record_every_us):
+            m = float(S1[i]) / n
             trace_t.append(t)
-            trace_u.append(float(u.mean()))
-            trace_sd.append(float(u.std()))
+            trace_u.append(m)
+            trace_sd.append(float(np.sqrt(max(float(S2[i]) / n - m * m,
+                                              0.0))))
             last = t
     return OrderedRecord({
         "channel": "ordered",
@@ -805,8 +954,9 @@ def ordered_trace(v_ion, tof, m_da, hc, *, label=None,
         "settings": {"label": label, "m_da": float(m_da),
                      "mg_da": float(mg_da), "T_gas": float(T_gas),
                      "record_every_us": float(record_every_us),
+                     "n_shards": int(n_shards),
                      "rng_labels":
-                         "timeseries:ordered:{}:trace".format(label)},
+                         "timeseries:ordered:{}:trace:shard<k>".format(label)},
     })
 
 
@@ -860,9 +1010,10 @@ def transition_lag(t_ref, y_ref, t_probe, y_probe, tmid_guess, *,
 
 
 __all__ = ["WINDOW_US", "MC_N_ENS", "MC_N_STEPS", "MIN_EVENTS", "TIER_CAP",
+           "WINDOW_N_SHARDS", "WINDOW_N_BLOCKS",
            "GATE_BIMODALITY_MAX", "segment_gate", "window_gates",
            "resolve_tier", "window_report", "model_series",
            "ORDERED_N_ENS", "ORDERED_TRACE_N_ENS", "ORDERED_PHASE_BINS",
            "ORDERED_BURN_CYCLES", "ORDERED_BURN_MIN_US", "ORDERED_MIN_CYCLES",
-           "ORDERED_RECORD_US", "OrderedRecord", "ordered_width_report",
+           "ORDERED_RECORD_US", "ORDERED_N_SHARDS", "OrderedRecord", "ordered_width_report",
            "ordered_trace", "transition_lag"]

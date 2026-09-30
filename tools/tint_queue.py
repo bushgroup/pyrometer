@@ -80,13 +80,21 @@ def main(argv=None):
     ap.add_argument("--n-steps", type=int, default=batch.N_STEPS,
                     help="MC collisions per ensemble member (default {}, "
                          "the worked example's)".format(batch.N_STEPS))
+    ap.add_argument("--n-shards", type=int, default=batch.N_SHARDS,
+                    help="ensemble shards, each on its own block-bootstrap "
+                         "resample; their spread is T_u's error bar "
+                         "(default {})".format(batch.N_SHARDS))
+    ap.add_argument("--n-blocks", type=int, default=batch.N_BLOCKS,
+                    help="contiguous blocks per bootstrap resample "
+                         "(default {})".format(batch.N_BLOCKS))
     args = ap.parse_args(argv)
 
     params = dict(m_da=args.m_da, natoms=args.natoms,
                   clock_lo_us=args.clock_us[0], clock_hi_us=args.clock_us[1],
                   n_ions=args.n_ions, drive_axis=args.drive_axis,
                   gas=args.gas.lower(), n_ens=args.n_ens,
-                  n_steps=args.n_steps)
+                  n_steps=args.n_steps, n_shards=args.n_shards,
+                  n_blocks=args.n_blocks)
     try:
         batch.check_params(**params)
     except ValueError as exc:
