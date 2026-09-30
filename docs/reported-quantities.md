@@ -1,0 +1,472 @@
+# Reported quantities
+
+This document defines the numbers pyrometer reports for a simulated ion: what each one is, how to
+quote it, and under what condition it means what it says. It is the companion to the
+[glossary](glossary.md), which defines the words these entries use, and to the
+[reporting guide](reporting-guide.md), which says which of these numbers to quote for a given
+condition and which caveats travel with them. It is written for a mass spectrometrist who knows
+ion activation, drift physics and two-temperature theory and has not seen this project.
+
+## How to read an entry
+
+Each entry has the glossary's shape plus two lines, and a reader can stop after its first line.
+
+1. **One plain sentence**, the part to take away.
+2. **The precise definition**, with at most one defining equation.
+3. **Not to be confused with**, only where a reader is likely to confuse it with something else.
+4. **Where it enters**, the `pyrometer` function, constant or output column that carries it, or a
+   statement that it has no public entry point.
+5. **Report as**, i.e., the units, the correction tier the number is stated at, and what is
+   printed beside it.
+6. **Valid when**, the condition under which the number means what it says.
+
+The order runs from the primary quantity and its width, through the comparison columns, to the
+shape diagnostics, and ends with the correction tiers, the systematic band and the width licence
+that decide how every number above is qualified.
+
+**Heading form.** The glossary's form, unchanged: one `###` heading per quantity, its symbols in
+backticks after a comma, other names on an `*Also:*` line immediately below.
+
+**Where a number comes from.** Every measured value quoted here carries its provenance. A value
+that a `pyrometer` constant holds is followed directly by that constant's name in parentheses,
+optionally with a unit or a percent sign between them, e.g. 1.2 (`pyrometer.sc.BIMODALITY_LICENCE_MAX`).
+A range written as "A to B" is compared with a pair, or with the smallest and largest members of
+a sequence. A single whole number beside a collection is compared with its length, and a number
+beside text or an object is looked for in that text. `tools/check_public.py` reads each such
+marker and checks that the prose value still equals the constant at the precision printed, so a
+changed constant cannot leave a stale number behind. A value held only in the development record
+carries "lab record, task NN". That record is private, and nothing here depends on reading it.
+
+## The primary quantity and its width
+
+### Steady-state internal temperature, `T_u`
+*Also:* `T_u_amb`, `T_u_K`, primary quantity
+
+The temperature of the ion's internal energy once the collisions its trajectory records have
+driven it to a steady state, and the first number this project reports.
+
+The recorded collisions are reweighted to the [ambient pool](glossary.md#ambient-pool), which
+drives a collision-by-collision internal energy update ([exogenous driving](glossary.md#exogenous-driving))
+until the ensemble is stationary. The mean internal energy is converted to a temperature through
+the ion's caloric curve and then corrected for the recoil that replaying recorded velocities
+leaves out. The steady-state mean depends on the driving pool only through its second moment, so
+the shape of the speed distribution cancels from `T_u` by construction; what shape does to the
+internal energy shows up in its width, `σ_u/σ_B`, below.
+
+**Not to be confused with** the internal temperature of the self-consistent model, which
+`pyrometer.timeseries.model_series` names `T_int` and which is the reference a tier-3 correction
+moves `T_u` toward, or with `T_amb_E`, its mean-field limit: the two agree within 1 K below about
+60 K of driving above the gas temperature, and at CLOCK-level driving `T_u` reads 2 to 3 % of the
+excess below `T_amb_E` (lab record, task 14).
+
+**Where it enters:** `pyrometer.mc.steady_state_report` for the tier-2 value,
+`pyrometer.mc.tiered_report` for the value stamped with its tier, and the `T_u_K` column of
+`pyrometer.batch`.
+
+**Report as:** kelvin, with its correction tier, which is tier 2 (`pyrometer.physics.REPORTED["tier_default"]`)
+unless a per-condition correction exists. Beside it goes the tier-2 systematic band in kelvin, or
+at tier 3 the correction's own uncertainty, and `T_amb_E`. Its sampling uncertainty is a
+block-bootstrap interval where one was computed. The batch queue computes none, and there the Monte
+Carlo noise measured on the worked example, 0.42 K standard deviation over six seeds, is the scale
+to carry (lab record, task 98).
+
+**Valid when:** the pool is one segmented condition and each recorded row is one collision, since
+the ambient reweighting inverts exactly that recording rule. The mean does not need the width
+licence. The systematic band that qualifies it was measured on coherent and Boltzmann-type
+driving and does not transfer unchanged to temperature mixtures or to DC drift (see the
+systematic band).
+
+### Internal temperature spread, `σ_T`
+*Also:* `sigma_T`, `sigma_T_spread_K`, ion-to-ion spread
+
+How far the internal temperature differs from one ion to the next in the steady-state ensemble.
+
+`σ_T = σ_u / C(T)`, the standard deviation of the steady-state internal energy over the simulated
+ensemble divided by the ion's [heat capacity](glossary.md#heat-capacity-ct) at the steady-state
+temperature. It is a physical spread with no counterpart in a least-squares fit. Unlike `T_u`, it
+inherits the heat capacity's uncertainty directly: the within-class spread of the peptide profile
+is 13 % at 500 K (lab record, task 14).
+
+**Not to be confused with** a standard error of `T_u`. It describes the ensemble, not how well its
+mean is known.
+
+**Where it enters:** `pyrometer.mc.steady_state_report`, `pyrometer.mc.tiered_report`, and the
+`sigma_T_spread_K` column of `pyrometer.batch`.
+
+**Report as:** kelvin, labelled as a spread, beside `T_u`, with the heat-capacity profile named.
+A tier-3 correction shifts the mean only, so `σ_T` is the same at either tier.
+
+**Valid when:** the condition holds the width licence. `σ_T` is a width claim, and on an exposed
+condition the true spread is wider than the exogenous one.
+
+### Canonical width, `σ_u/σ_B`
+*Also:* `sig_ratio`, `sigma_u/sigma_Boltzmann`, `σ_u`, `σ_B`
+
+Whether the ion's internal energy is spread as a thermal ensemble at `T_u` would be spread; 1
+means it is.
+
+The standard deviation of the steady-state internal energy, `σ_u`, divided by the width of a
+[canonical distribution](glossary.md#canonical-distribution) at the same temperature,
+`σ_B = √(k_B T² c(T))`. Read the canonical band as ±0.015, which is how far repeat runs at
+different ensemble sizes and random streams scatter (lab record, task 14). The single-run
+[noise floor](glossary.md#noise-floor) of the ratio is 1.5 % (lab record, task 17).
+
+**Not to be confused with** a measured true width. The exogenous estimator that produces it reads
+0.990 to 1.011 on model pools whose true width is 1.21 to 1.85 (lab record, tasks 54 and 56), so a
+value near 1 is evidence of a canonical width only on a licensed condition. Also distinct from
+`sig_ratio_folded`, the phase-locked width that `pyrometer.timeseries.ordered_width_report` gives
+on a programmed periodic drive.
+
+**Where it enters:** `pyrometer.mc.steady_state_report` and `pyrometer.mc.tiered_report` (as
+`sig_ratio`), from `pyrometer.data.HeatCapacity.sigma_canonical`. The batch queue does not report
+it.
+
+**Report as:** dimensionless, beside `T_u`, with the canonical band stated and the licence verdict
+beside it. On an exposed condition it is an estimator reading and is either omitted or labelled as
+one.
+
+**Valid when:** the condition holds the width licence, both gates, on a deterministic drive. It is
+certified by the gates and not by where the drive frequency sits against the collision rates.
+Whether a separate frequency condition survives beside the gates is being re-derived (lab record,
+task 102), and until it is settled no placement condition is stated here.
+
+## Comparison columns
+
+### Ambient mean-energy temperature, `T_amb_E`
+*Also:* `T_amb_E_K`, `T_amb_E_sd_K`, comparability column
+
+The temperature that the ion's mean kinetic energy relative to the gas corresponds to, taken on
+the ambient pool, and the column that makes a result comparable with two-temperature theory.
+
+`T_amb_E = μ⟨s²⟩_amb / (3k_B)`, with `μ` the ion–gas reduced mass and the mean taken over the
+ambient pool. It is what two-temperature theory and Wannier's treatment mean by an effective
+temperature, and it is the internal temperature's [mean-field](glossary.md#mean-field-update) limit.
+It lives at tier 1 (`pyrometer.physics.CORRECTION_TIERS[1].level`), the reweighted pool with nothing
+modelled downstream.
+
+**Not to be confused with** the other two quantities that carry Wannier's name (see
+[effective temperature](glossary.md#effective-temperature)), or with the same second moment taken
+on the recorded pool, `T_pipe_E` in the code, which estimates no ensemble temperature: it is
+`T_amb_E` plus the recording bias.
+
+**Where it enters:** `pyrometer.physics.T_mean_energy`, `pyrometer.sc.T_amb_E_from_v2`, and
+`pyrometer.sc.license_condition`, which returns it with its contiguous-block bootstrap standard
+deviation; the `T_amb_E_K` and `T_amb_E_sd_K` columns of `pyrometer.batch`.
+
+**Report as:** kelvin, tier 1, always beside `T_u`, with its block-bootstrap standard deviation.
+
+**Valid when:** the pool has been reweighted to ambient and is one segmented condition. It is
+blind to distribution shape by construction, which is what makes it the right comparison column
+and the wrong primary.
+
+### Least-squares temperature, `T_lsq`
+*Also:* least-squares Boltzmann fit, published fit
+
+The temperature of the Maxwell–Boltzmann curve that best fits the relative-speed distribution,
+i.e., the published method, kept so a number can be set beside prior work.
+
+`pyrometer.physics.lsq_baseline` fits a [Maxwell–Boltzmann speed distribution](glossary.md#maxwellboltzmann-speed-distribution)
+to the histogram of relative speeds on a fixed grid, transcribed from the published pipeline. It
+models no internal energy. On the recorded pool it carries the one-sided recording bias, +2 K at
+5 V guard and +14 to +26 K at 25 V guard on the legacy files (lab record, task 13), rising to
++307 K (`pyrometer.physics.CORRECTION_TIERS[0].leaves`) at the hardest real condition measured. Two
+properties of the fit matter at the kelvin level. Its default grid stops at 2000 m s⁻¹, which
+drops the tail of a hot condition and moved `T_lsq` by −11.5 K at 1422 K (lab record, task 30).
+Its thermal gas partners are a random draw, which in the unseeded published code gives a
+run-to-run standard deviation of 0.35 to 0.53 K (lab record, task 07); `lsq_baseline` seeds it.
+
+**Not to be confused with** a temperature of the ion's internal energy, or with the kinetics term
+"continuity column" in the glossary, which names a survival-yield column
+([recorded definition](glossary.md#recorded-definition)).
+
+**Where it enters:** `pyrometer.physics.lsq_baseline`, `pyrometer.physics.lsq_grid`.
+
+**Report as:** waiting on the development record (lab record, task 104), which is deciding which
+pool the column is fitted on: the recorded pool, as published, with the recording bias stated
+beside it, or the ambient pool, with the recorded-pool fit shown only for comparison. Until that
+is settled, state which pool a quoted `T_lsq` was fitted on, and the grid.
+
+**Valid when:** the grid covers the tail, i.e., a fit extended to 4000 m s⁻¹ above about 1000 K
+(lab record, task 30), and the value is compared only with values fitted on the same pool.
+
+## Shape diagnostics
+
+### Shape excess, `excess_K`
+*Also:* fractional shape excess, fourth-moment excess, `Q_shape`
+
+How far the relative-speed distribution's tails depart from those of a Boltzmann distribution
+drawn on the same pool, and the shape number conditions are compared on.
+
+`excess_K = (K − K_null) / (5/3)`, where `K` is the [fourth-moment ratio](glossary.md#fourth-moment-ratio-k)
+of the recorded pool and `K_null` the same statistic on a Maxwellian ion that would have produced
+that pool, drawn through the same recording rule, so the recording bias cancels between the two.
+Negative is tail-deficient, the signature of a coherent drive; positive is tail-heavy, the
+signature of a temperature mixture. For a locally Maxwellian mixture it equals `CV_T²` exactly,
+which splits it into a part explained by wander in time, `Q_het`, and the instantaneous remainder,
+`Q_shape = excess_K − Q_het`.
+
+**Not to be confused with** [the excess](glossary.md#the-excess), a temperature above the gas
+temperature, or with the key `excess_K` in the record `pyrometer.mc.apply_tier` returns, which is
+`T_u` minus the gas temperature in kelvin.
+
+**Where it enters:** `pyrometer.metric.assess`.
+
+**Report as:** dimensionless and signed, with the metric settings it was computed at. It carries
+no measured quantity in its denominator, which is why it is the comparison statistic: along a
+physically smooth voltage axis it scatters by 1.6 %, against 5.5 % for `dT_coll` and 11.4 % for
+`Z_K` (lab record, task 23).
+
+**Valid when:** computed on the recorded pool of one segmented condition, not on a pool that has
+already been reweighted.
+
+### Shape significance, `Z_K`
+*Also:* Z-score, shape verdict, `boltzmann`, `coherent`, `mixture`
+
+The shape excess in units of its own measured noise floor, which says whether a departure from
+Boltzmann stands above its noise and which way it points.
+
+`Z_K` is the fourth-moment difference `K − K_null` divided by its noise floor, measured on the same
+pool by resampling contiguous blocks of events together with the gas draw. A correctly calibrated
+`Z_K` on a true null reads 0 ± 1; on real near-thermal hold windows it read −0.08 ± 0.73 (lab
+record, task 23). `pyrometer.metric.classify` turns it into a verdict: `boltzmann` inside ±3,
+otherwise `coherent` if negative and `mixture` if positive.
+
+**Not to be confused with** a precise number. Its denominator is itself measured, so it
+reproduces to 11 to 15 % run to run on one pool, and to 16.6 and 18.5 % across independent pools
+on two ions (lab record, task 23), and the noise floor shrinks as the pool grows, so pools of
+different size are not comparable.
+
+**Where it enters:** `pyrometer.metric.assess`, `pyrometer.metric.classify`.
+
+**Report as:** sign and order of magnitude only, with the settings it was computed at. Compare
+conditions on `excess_K`.
+
+**Valid when:** off the tail-heavy branch. On a gated temperature mixture `Z_K` falls as the
+mixture deepens, and `classify` returned `boltzmann` at an `excess_K` of +0.086 (lab record,
+task 35), so there not even its sign is safe.
+
+### Collision-ensemble difference, `dT_coll`
+*Also:* `T_coll_E`
+
+The same shape signal in kelvin: the temperature of the collision-weighted ensemble minus that of
+the ambient one.
+
+`dT_coll = T_coll_E − T_amb_E`, where `T_coll_E = μ⟨s²⟩_coll / ((3 + x)k_B)` is the mean relative
+energy of the correctly collision-weighted ensemble and `x` the hard-sphere fraction of the
+collision rate. It is exactly zero on any Maxwellian ambient distribution, at any temperature and
+ion mass, and its null is flat to ±0.1 K (lab record, task 08). Its sign follows the mechanism, as
+`excess_K`'s does, and does not depend on the cross-section model, whereas its magnitude does.
+
+**Where it enters:** `pyrometer.metric.assess`, and `pyrometer.physics.REPORTED["shape_diagnostic"]`.
+
+**Report as:** kelvin, signed. Sub-kelvin differences need one shared gas draw between the two
+temperatures (common random numbers), which `metric.assess` uses.
+
+**Valid when:** computed on the recorded pool of one segmented condition, with the collision
+cross-section model stated.
+
+### Heterogeneity statistic, `Q_het`
+*Also:* `Q_het(τ)`, heterogeneity spectrum
+
+How much the ion's local temperature wanders from one time window to the next, after sampling
+noise is removed.
+
+`Q_het(τ)` is the squared coefficient of variation of the local temperature over tumbling
+[windows](glossary.md#window) of length `τ`, with the sampling part of the between-window variance
+estimated from each window's half-difference. That estimator books every fluctuation faster than
+about half a window as noise, so it is blind to variation inside a window and errs toward
+reporting too little heterogeneity. Read across a ladder of window lengths it separates a slow
+wander (decaying over tens to hundreds of µs) from a condition change inside the file (flat) and
+from no wander at all (zero).
+
+**Not to be confused with** evidence that the drive is deterministic: a white-noise drive wanders
+on a timescale far below the dwell windows and reads a low `Q_het` there (see the width licence).
+
+**Where it enters:** `pyrometer.metric.heterogeneity`, `pyrometer.metric.heterogeneity_spectrum`,
+and `pyrometer.metric.assess` when given a window.
+
+**Report as:** dimensionless, with the window length it was taken at, or as a spectrum over
+window lengths.
+
+**Valid when:** the trajectory holds one ion. It windows on time of flight alone, so on a pool of
+several ions it would add between-ion spread to the wander in time. At least three windows must
+fit in the segment.
+
+### Temperature heterogeneity, `CV_T`
+*Also:* `CV_T²`, coefficient of variation of the local temperature
+
+The spread of the ion's local temperature over time, as a fraction of its mean.
+
+For a pool that is locally Maxwellian at a temperature that varies, `K = (5/3)(1 + CV_T²)`
+exactly, so `Q_het` measured at a window is `CV_T²` at that timescale. Canonical internal width
+breaks at `CV_T` of about 0.15 to 0.2 in both bath gases (lab record, task 17), i.e., at `Q_het`
+of 0.0225 (`pyrometer.sc.Q_HET_WIDTH_THRESHOLD`) and above.
+
+**Where it enters:** no function returns it by name. `pyrometer.metric.heterogeneity` returns its
+square at a window, and `pyrometer.benchmark.mixture_ambient` takes it as the synthetic mixture's
+parameter.
+
+**Report as:** through `Q_het`, with the window.
+
+**Valid when:** the pool is locally Maxwellian, which is the premise of the identity.
+
+### Rate-matching temperature, `T_rate`
+*Also:* `T_rate(E0)`
+
+The temperature at which a thermal ensemble would dissociate at the same mean rate as the ion's
+actual internal-energy distribution, at a stated threshold energy.
+
+`T_rate(E0)` is the temperature at which a canonical distribution reproduces the ensemble-mean
+microcanonical rate `⟨k(E)⟩` of the steady-state distribution, with the same RRKM rate model on
+both sides so that every prefactor cancels. On a canonical distribution it equals `T_u`, and on a
+wider one it sits above it by an amount that grows with the threshold. Across 13 Boltzmann and
+coherent conditions it agreed with `T_u` to within −0.72 to +0.28 K at the measured dissociation
+barrier (lab record, task 16).
+
+**Not to be confused with** `T_u`, which is a mean and says nothing about the tail a rate is
+sensitive to.
+
+**Where it enters:** no public entry point (lab record, task 16).
+
+**Report as:** kelvin, with its threshold energy, its rate model and its effective sample size.
+Rows with an effective sample size below 50 are not usable (lab record, task 16). Quote
+`T_rate − T_u` beside `σ_u/σ_B` wherever a width is quoted and a barrier is known.
+
+**Valid when:** read as a statement about the estimator's tail, since it is computed on the same
+exogenous distribution `σ_u/σ_B` is. As a statement about the ion it needs the width licence.
+
+## Tiers, band and licence
+
+### Correction tier
+*Also:* tier, `tier`, `tier_name`, one-tier rule, tier 3, per-condition correction, `f`
+
+A label on every reported temperature saying which known errors have been removed from it.
+
+Four rungs, each naming what it removes and what it leaves (`pyrometer.physics.CORRECTION_TIERS`).
+Tier 0 is the recorded pool as the file writes it, and is prohibited for any reported
+temperature. Tier 1 reweights the pool to ambient, removing the recording rule exactly; `T_amb_E`
+lives here. Tier 2 adds the exogenous Monte Carlo and its recoil correction, and leaves the
+exogenous-driving residual standing as the systematic band; it is the default for `T_u`. Tier 3
+divides that residual out at the condition itself, `T_gas + (T_u − T_gas)/(1 + f)`, with `f`
+measured against the self-consistent model at exactly that condition. The store holds 28 conditions (`pyrometer.sc.CORRECTIONS`),
+all on one 2+ bradykinin trap guard axis, where `f` runs from +3.69 to +5.08 % of the excess and
+is worth −2.9 to −34.2 K (lab record, task 70). A table or fit uses one tier for all of its
+points or none, because a slope reads the difference between points and a correction applied to
+some points but not others moves it.
+
+**Not to be confused with** an uncertainty. A tier says which errors are gone, and the band or the
+correction's own uncertainty says how large what remains is.
+
+**Where it enters:** `pyrometer.physics.CORRECTION_TIERS`, `pyrometer.physics.tier`,
+`pyrometer.mc.tiered_report`, `pyrometer.mc.apply_tier`, `pyrometer.mc.resolve_tier`,
+`pyrometer.mc.tiered_report_set`, `pyrometer.sc.correction`; the `tier` and `tier_name` columns of
+`pyrometer.batch`.
+
+**Report as:** the tier number and name beside every temperature, and one tier stated once for a
+whole table or fit. An internal temperature is tier 2 at least, by construction.
+
+**Valid when:** tier 3 needs both the width licence and a stored measurement for exactly this
+condition, and an explicit request for a tier a member of a set cannot reach is refused rather
+than quietly downgraded. Time-resolved reports stop at tier 2 (`pyrometer.timeseries.TIER_CAP`),
+because every stored correction was measured at steady state.
+
+### Systematic band
+*Also:* the band, pooled band, tier-2 systematic, `dT_sys_lo_K`, `dT_sys_hi_K`
+
+How much `T_u` is known to read high where no per-condition correction exists, stated beside it
+rather than removed.
+
+At tier 2, `T_u` overestimates the self-consistent model's steady state by +2.3 to +4.7 % (`pyrometer.sc.BAND`)
+of the excess over the gas temperature, measured on coherent and Boltzmann-type synthetic
+conditions at 485 K (`pyrometer.sc.BAND_NOTE`) of driving. In kelvin each end is
+`−(T_u − T_gas) f / (1 + f)`, what a correction at that `f` would take off, so both ends are
+negative. The band is not universal: it reads −3.1 % (`pyrometer.sc.BAND_NOTE`) on a temperature
+mixture and rises to +12 to +14 % (`pyrometer.sc.BAND_NOTE`) on the DC drift arm near its ceiling.
+Measured per condition, the residual starts to cross the band's ceiling above about 740 K of
+driving (lab record, task 70), which is where tier 3 stops being a refinement and becomes the
+right number.
+
+**Not to be confused with** an error bar or a confidence interval, or with the signed systematic
+of the survival-yield entries in the glossary.
+
+**Where it enters:** `pyrometer.sc.BAND`, `pyrometer.sc.BAND_NOTE`, `pyrometer.mc.apply_tier`
+(as `systematic_K`), and the `dT_sys_lo_K` and `dT_sys_hi_K` columns of `pyrometer.batch`.
+
+**Report as:** two negative kelvin values beside a tier-2 `T_u`, labelled as a systematic, never
+applied to it. Empty at tier 3, where a measured correction replaces it.
+
+**Valid when:** the drive is coherent or near Boltzmann and below about 740 K of driving. It does
+not hold for temperature mixtures or DC drift.
+
+### Width licence
+*Also:* licence, licensed, certified, exposed, indeterminate, licence gates
+
+The test a condition must pass before an internal-energy width near 1 counts as a width.
+
+`pyrometer.sc.license_condition` runs two gates on the recorded pool of one segmented condition,
+the heterogeneity gate and the bimodality gate below, and also refuses a pool whose shape verdict
+is `mixture`. A condition passing everything is certified, and its width stands as a width. A
+condition failing a gate is exposed, and its width stands only as an estimator reading until a
+self-consistent measurement returns a true width or an indeterminate verdict. Across the 61 real
+conditions of the project's benchmark registry the gates exposed 23, and on the 34-condition 2+
+bradykinin guard axis 28 are licensed (lab record, tasks 54 and 70). Both gates presuppose a
+deterministic drive and neither tests for one: a white-noise drive passes both at a true width of
+1.50 to 1.54 in nitrogen (lab record, task 60). The licence is a condition on the second moment,
+so the mean-valued temperatures do not move with it.
+
+**Not to be confused with** a [gated guard](glossary.md#gated-guard) or the acquisition gate of the
+kinetics entries.
+
+**Where it enters:** `pyrometer.sc.license_condition`, `pyrometer.timeseries.segment_gate`, and the
+`licensed` and `failing_gates` columns of `pyrometer.batch`.
+
+**Report as:** licensed or not, with the failing gates named, beside any width or spread and
+beside any tier-3 temperature.
+
+**Valid when:** evaluated once per segmented condition, on one ion's trajectory, from a drive
+known to be a programmed deterministic waveform. A segment too short for three of the longest
+dwell windows, about 150 µs (lab record, task 98), leaves the heterogeneity gate undetermined
+rather than failed.
+
+### Heterogeneity gate
+*Also:* `Q_het` gate
+
+The licence's first gate: the local temperature must not wander on the timescales the ion's
+internal energy can follow.
+
+At the longest [dwell window](glossary.md#window), `Q_het` must sit at or below 0.00225 (`pyrometer.sc.Q_HET_LICENCE_MAX`),
+an order of magnitude below the 0.0225 (`pyrometer.sc.Q_HET_WIDTH_THRESHOLD`) edge where canonical
+width breaks, and it must decay across the dwell windows, which start at 8 µs (`pyrometer.sc.DWELL_MIN_US`)
+on a ladder of 0.9 to 50 µs (`pyrometer.sc.DWELL_TAUS_US`).
+
+**Not to be confused with** the whole licence. It cannot see internal energy following variation
+inside the drive period, or a modulation of the drive envelope faster than the internal relaxation
+time, and a condition can pass it at a true width well above 1.
+
+**Where it enters:** `pyrometer.sc.license_condition` (its `Q_het_below_licence` and
+`Q_het_decays_over_dwell_windows` reasons), `pyrometer.metric.heterogeneity_spectrum`.
+
+**Report as:** the value at the longest dwell window beside its ceiling, and whether it decays.
+
+**Valid when:** as for `Q_het`: one ion, and a segment long enough for the dwell windows.
+
+### Bimodality gate
+*Also:* ambient bimodality, `bimodality_ambient`
+
+The licence's second gate: the velocity component along the drive axis, on the ambient pool, must
+not be bimodal.
+
+The side-to-centre density ratio of the [driven component](glossary.md#drive) on the ambient pool
+must sit at or below 1.2 (`pyrometer.sc.BIMODALITY_LICENCE_MAX`). A thermal component reads 1, and
+licensed real pools read 1.00 to 1.04, whereas a deterministic oscillation that holds the ion near
+a fixed speed piles density at the turning points and reads well above the ceiling (lab record,
+task 53). It catches the channels the heterogeneity gate cannot see. The ratio is read off a
+weighted resample, so repeat evaluations on one pool agree to 0.02 (lab record, task 53).
+
+**Where it enters:** `pyrometer.sc.bimodality`, `pyrometer.sc.license_condition` (its
+`no_bimodal_driven_component` reason).
+
+**Report as:** the ratio beside its ceiling, with the drive axis named.
+
+**Valid when:** the drive axis is known from the geometry, which a trajectory file does not
+record.

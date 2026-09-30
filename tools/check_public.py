@@ -1169,6 +1169,141 @@ for _name in _unresolved:
     print("     {} ({}) does not resolve".format(_name, _doc_names[_name]))
 
 # ---------------------------------------------------------------------------
+# docs/: every value a public doc quotes from a constant still equals it. The
+# marker form is stated in docs/reported-quantities.md's header: a number (or
+# "A to B"), optionally a unit or %, then the constant's name in parentheses,
+# e.g. 1.2 (`pyrometer.sc.BIMODALITY_LICENCE_MAX`). Subscripts and attributes
+# after the name are allowed (`...CORRECTION_TIERS[0].leaves`). Compared at the
+# precision printed; a range against a pair or a sequence's min and max; a
+# whole number against a non-text collection's length; anything else by
+# looking for the printed number in the constant's text.
+# ---------------------------------------------------------------------------
+_NUM = r"[+\-−]?\d+(?:\.\d+)?"
+_MARKER = re.compile(
+    r"(?<![\d.])(?P<a>" + _NUM + r")(?:\s+to\s+(?P<b>" + _NUM + r"))?"
+    r"(?P<pct>\s*%)?(?:[ \t]+[^\s(`%]{1,12})?\s+"
+    r"\(`(?P<ref>pyrometer(?:\.\w+)+(?:\[(?:\d+|\"[^\"]*\")\]|\.\w+)*)`\)")
+
+
+def _eval_ref(ref):
+    head = re.match(r"pyrometer(?:\.\w+)+", ref).group(0)
+    parts = head.split(".")
+    for cut in range(len(parts), 0, -1):
+        try:
+            obj = _importlib.import_module(".".join(parts[:cut]))
+            break
+        except ImportError:
+            continue
+    for attr in parts[cut:]:
+        obj = getattr(obj, attr)
+    for key, attr in re.findall(r"\[(\d+|\"[^\"]*\")\]|\.(\w+)",
+                                ref[len(head):]):
+        obj = getattr(obj, attr) if attr else (
+            obj[int(key)] if key[0].isdigit() else obj[key.strip('"')])
+    return obj
+
+
+def _texts(v, depth=0):
+    if isinstance(v, str):
+        return [v]
+    if depth > 2:
+        return []
+    items = (v.values() if isinstance(v, dict) else
+             v if isinstance(v, (list, tuple, set)) else
+             vars(v).values() if hasattr(v, "__dict__") else ())
+    return [t for x in items for t in _texts(x, depth + 1)]
+
+
+def _is_num(x):
+    return isinstance(x, (int, float, np.integer, np.floating)) \
+        and not isinstance(x, bool)
+
+
+def _marker_ok(a, b, pct, v):
+    scale = 100.0 if pct else 1.0
+
+    def close(s, want):
+        s = s.replace("−", "-")
+        dec = len(s.split(".")[1]) if "." in s else 0
+        return abs(float(s) / scale - float(want)) <= \
+            0.5 * 10.0 ** -dec / scale * 1.0001 + 1e-15
+    if _is_num(v):
+        return b is None and close(a, v)
+    if isinstance(v, (list, tuple)) and v and all(_is_num(x) for x in v):
+        return b is not None and close(a, min(v)) and close(b, max(v))
+    if isinstance(v, (dict, list, tuple, set)) and not all(
+            isinstance(x, str) for x in (v.values() if isinstance(v, dict)
+                                         else v)):
+        return b is None and not pct and a.isdigit() and int(a) == len(v)
+    have = {float(t) for t in re.findall(r"\d+(?:\.\d+)?",
+                                         " ".join(_texts(v)))}
+    return all(abs(float(s.replace("−", "-"))) in have
+               for s in ([a] if b is None else [a, b]))
+
+
+print()
+print("--- docs/: quoted values match their constants " + "-" * 26)
+_n_markers = 0
+for _doc in sorted(_glob.glob(os.path.join(pyrometer.ROOT, "docs", "*.md"))):
+    with open(_doc, encoding="utf-8") as _fh:
+        _txt = _fh.read()
+    for _m in _MARKER.finditer(_txt):
+        _n_markers += 1
+        _a, _b, _pct, _ref = (_m.group("a"), _m.group("b"),
+                              bool(_m.group("pct")), _m.group("ref"))
+        try:
+            _ok = _marker_ok(_a, _b, _pct, _eval_ref(_ref))
+        except (AttributeError, KeyError, IndexError, ValueError,
+                TypeError) as _exc:
+            _ok = False
+            print("     {} does not evaluate: {}".format(_ref, _exc))
+        check_true("{}: {}{}{} matches {}".format(
+            os.path.basename(_doc), _a, " to " + _b if _b else "",
+            " %" if _pct else "", _ref[len("pyrometer."):])
+            .replace("−", "-"), _ok)
+check_true("{} value markers found in docs/*.md".format(_n_markers),
+           _n_markers > 0)
+
+# ---------------------------------------------------------------------------
+# docs/: every relative link between the public docs resolves, anchors
+# included, with headings slugged the way GitHub renders them.
+# ---------------------------------------------------------------------------
+
+
+def _slugs(md_text):
+    out = set()
+    for h in re.findall(r"(?m)^#{1,6}\s+(.+?)\s*$", md_text):
+        out.add(re.sub(r"[^\w\- ]", "", h.lower()).replace(" ", "-"))
+    return out
+
+
+print()
+print("--- docs/: links between the docs resolve " + "-" * 32)
+_bad_links, _n_links = [], 0
+_docs_dir = os.path.join(pyrometer.ROOT, "docs")
+for _doc in sorted(_glob.glob(os.path.join(_docs_dir, "*.md"))):
+    with open(_doc, encoding="utf-8") as _fh:
+        _txt = _fh.read()
+    for _target in re.findall(r"\]\(([^)\s]+)\)", _txt):
+        if re.match(r"[a-z]+:", _target):
+            continue
+        _n_links += 1
+        _file, _, _anchor = _target.partition("#")
+        _path = os.path.normpath(os.path.join(_docs_dir, _file)) if _file \
+            else _doc
+        if not os.path.isfile(_path):
+            _bad_links.append((os.path.basename(_doc), _target))
+            continue
+        if _anchor:
+            with open(_path, encoding="utf-8") as _fh:
+                if _anchor not in _slugs(_fh.read()):
+                    _bad_links.append((os.path.basename(_doc), _target))
+check_true("{} relative links in docs/*.md resolve, anchors included".format(
+    _n_links), not _bad_links)
+for _d, _t in _bad_links:
+    print("     {}: {} does not resolve".format(_d, _t))
+
+# ---------------------------------------------------------------------------
 # The worked example, executed. Needs the dev group (nbclient/ipykernel, which
 # are deliberately not runtime dependencies) *and* external/, since sections
 # 7-8 of the notebook run the MC. Mirrors the _HAVE_EXTERNAL gate above, so a
@@ -1224,6 +1359,34 @@ else:
                    bool(_nums) and all(np.isfinite(float(x)) for x in _nums))
         check_true("the notebook does not report the licence it lacks",
                    "licensed as a width claim: False" in _text)
+
+        # docs/reporting-guide.md's worked example quotes the notebook's
+        # reported line verbatim; the numbers must still be the notebook's.
+        # Same words, and every number within 2 % or its printed half-unit.
+        _NB_LINE = ("T_u  ", "T_amb_E  ", "width  ", "shape  ")
+        _got = [ln for ln in _text.splitlines() if ln.startswith(_NB_LINE)]
+        with open(os.path.join(pyrometer.ROOT, "docs", "reporting-guide.md"),
+                  encoding="utf-8") as _fh:
+            _blk = re.search(r"## A worked example.*?```text\n(.*?)```",
+                             _fh.read(), re.S)
+        _quoted = _blk.group(1).splitlines() if _blk else []
+
+        def _same_line(q, g, _n=r"[+-]?\d+(?:\.\d+)?"):
+            if re.sub(_n, "#", q).split() != re.sub(_n, "#", g).split():
+                return False
+            for x, y in zip(re.findall(_n, q), re.findall(_n, g)):
+                dec = len(x.split(".")[1]) if "." in x else 0
+                if abs(float(x) - float(y)) > max(
+                        0.02 * abs(float(y)), 0.5 * 10.0 ** -dec) + 1e-12:
+                    return False
+            return True
+        check_true("the reporting guide's worked example is the notebook's "
+                   "reported line ({} lines)".format(len(_quoted)),
+                   len(_quoted) == 4 and len(_got) == 4
+                   and all(_same_line(q, g) for q, g in zip(_quoted, _got)))
+        if not (len(_quoted) == 4 and len(_got) == 4):
+            print("     guide {} lines, notebook {} lines".format(
+                len(_quoted), len(_got)))
 
 print()
 if SKIPPED:

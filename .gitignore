@@ -7,6 +7,8 @@ __pycache__/
 # paper's text dropped here as .md cannot be tracked by accident.
 docs/*
 !docs/glossary.md
+!docs/reported-quantities.md
+!docs/reporting-guide.md
 .claude/
 CLAUDE.local.md
 # The worked example's own output: the .parquet the notebook builds from the

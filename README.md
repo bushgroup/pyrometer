@@ -11,7 +11,11 @@ not. The name is from pyrometry, i.e., inferring the temperature of something yo
 a thermometer into.
 
 The words this project uses, several of which mean something narrower here than in everyday ion
-mobility usage, are defined in [`docs/glossary.md`](docs/glossary.md).
+mobility usage, are defined in [`docs/glossary.md`](docs/glossary.md). The numbers it reports,
+with how to quote each one and when it means what it says, are defined in
+[`docs/reported-quantities.md`](docs/reported-quantities.md), and
+[`docs/reporting-guide.md`](docs/reporting-guide.md) says what to quote for a condition, which
+caveats travel with it, and walks the example notebook through to a reported line.
 
 ## What it reports
 

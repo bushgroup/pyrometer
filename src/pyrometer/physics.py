@@ -318,8 +318,12 @@ REPORTED = {
 # +0.12 kJ/mol (the shift lands in the entropy instead, +3.4 J/mol/K, about
 # 1 sigma); a uniform pooled correction by -0.38; but *mixing* the two --
 # per-condition values at five points and the pooled band at the sixth --
-# moves it by -2.9 kJ/mol, comparable to that fit's own statistical error,
-# because a slope reads the differential between points (lab record, task 50).
+# moves it by -2.9 kJ/mol, because a slope reads the differential between
+# points (lab record, task 50). That fit's column has since been replaced;
+# re-run on the column of record the mixed scheme still moves the enthalpy
+# most, by -0.64 kJ/mol against the consistent scheme's +0.44, but that is
+# 0.36 of the new fit's statistical error rather than comparable to it, so
+# the rule rests on the structure, not on the size (lab record, task 97).
 # ---------------------------------------------------------------------------
 
 class CorrectionTier:
@@ -395,18 +399,19 @@ CORRECTION_TIERS = (
         transform="tier 2 divided through by the condition's own measured "
                   "exogenous residual: T_gas + (T_u - T_gas)/(1 + f)",
         removes=("the exogenous-driving residual itself, at this condition "
-                 "rather than pooled -- worth -7 to -24 K on the conditions "
-                 "measured so far",),
+                 "rather than pooled -- worth -2.9 to -34.2 K on the 28 "
+                 "conditions measured",),
         leaves=("the self-consistent model class's own scope: the "
                 "pseudo-atom transfer function stays common-mode, and the "
                 "reference truth is that model's steady state, not nature's",),
-        validity="requires a licence (deterministic drive: Q_het decaying at "
-                 "dwell windows, AND no unexplained bimodal driven "
-                 "component -- neither gate alone) and a measurement in "
+        validity="requires a licence (Q_het low and decaying at dwell "
+                 "windows, AND no unexplained bimodal driven component -- "
+                 "neither gate alone; both presuppose a deterministic drive, "
+                 "which neither tests) and a measurement in "
                  "pyrometer.sc.CORRECTIONS for this exact condition.",
         note="Preferred over the tier-2 band wherever available, and required "
-             "above ~800 K of driving, where the pooled band no longer "
-             "brackets the measured residual."),
+             "above ~740 K of driving, where the measured residuals start to "
+             "cross the pooled band's ceiling."),
 )
 
 TIERS_BY_LEVEL = {t.level: t for t in CORRECTION_TIERS}

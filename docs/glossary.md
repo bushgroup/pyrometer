@@ -8,9 +8,10 @@ with a "Not to be confused with" line.
 
 The reported quantities (`T_u`, `T_amb_E`, `T_lsq`, `σ_T`, the canonical width `σ_u/σ_B`, `Z_K`,
 `excess_K`, `dT_coll`, `Q_het`, `CV_T`, `T_rate`, the correction tiers, the systematic band and
-the width licence with its gates) are defined in a companion document, the reported-quantities
-guide, which is not yet written. Where an entry here needs one of them, it names it and leaves the
-definition to that guide.
+the width licence with its gates) are defined in a companion document,
+[reported-quantities.md](reported-quantities.md), and [reporting-guide.md](reporting-guide.md) says
+which of them to quote for a given condition and which caveats travel with them. Where an entry
+here needs one of the quantities, it names it and links to its definition there.
 
 ## How to read an entry
 
@@ -141,7 +142,8 @@ The collision model evolves each ion's internal energy `u` one collision at a ti
 temperature is read from it through the ion's caloric curve `U(T)`, the integral of its heat
 capacity. Only vibration is carried; rotation is assumed to follow it, which the internal
 relaxation time entry below justifies. The project's reported internal temperature and its spread
-are defined in the reported-quantities guide.
+are [`T_u`](reported-quantities.md#steady-state-internal-temperature-t_u) and
+[`σ_T`](reported-quantities.md#internal-temperature-spread-σ_t).
 
 **Where it enters:** `pyrometer.mc.simulate`, `pyrometer.mc.steady_state_report`,
 `pyrometer.data.HeatCapacity`.
@@ -174,8 +176,8 @@ The spread of internal energies that an ensemble at one temperature would have.
 `P(E) ∝ ρ(E) exp(−E/k_BT)`, with `ρ(E)` the density of vibrational states. Its width in energy is
 `σ_B = √(k_B T² c(T))`. In this project "canonical" is a statement about the ion's internal
 energy distribution: an ion whose internal energy has that width is described by a single
-temperature, whatever the speed distribution driving it looks like. The ratio that tests this, the
-canonical width, is defined in the reported-quantities guide.
+temperature, whatever the speed distribution driving it looks like. The ratio that tests this is
+the [canonical width](reported-quantities.md#canonical-width-σ_uσ_b).
 
 **Not to be confused with** a Boltzmann speed distribution. The central observation of this project
 is that the two part company: the driving speed distribution is often visibly non-Boltzmann while
@@ -193,8 +195,8 @@ A number that says whether a speed distribution has heavier or lighter tails tha
 `K = ⟨s⁴⟩/⟨s²⟩²`, which is exactly 5/3 for any Maxwell–Boltzmann distribution. Above 5/3 the
 distribution is tail-heavy, i.e., it has more fast and slow encounters than thermal at the same
 mean energy; below 5/3 it is tail-deficient. The project's shape statistics built on it compare
-`K` against a Boltzmann null drawn on the same pool and are defined in the reported-quantities
-guide.
+`K` against a Boltzmann null drawn on the same pool, [`excess_K`](reported-quantities.md#shape-excess-excess_k) and
+[`Z_K`](reported-quantities.md#shape-significance-z_k).
 
 **Where it enters:** `pyrometer.physics.shape_K`, `pyrometer.physics.K_MB`.
 
@@ -367,8 +369,8 @@ The part of a temperature above the bath-gas temperature.
 temperature, because the excess is what the driving produces and the only part an estimator can
 get wrong: a correction `f` of the excess maps a reading to `T_gas + (T − T_gas)/(1 + f)`.
 
-**Not to be confused with** `excess_K`, a shape statistic defined in the reported-quantities
-guide, or with excess energy above a dissociation threshold.
+**Not to be confused with** [`excess_K`](reported-quantities.md#shape-excess-excess_k), a shape statistic, or with
+excess energy above a dissociation threshold.
 
 **Where it enters:** `pyrometer.sc.Correction.apply`, `pyrometer.sc.BAND`.
 
@@ -446,8 +448,8 @@ Conditions whose speed distribution is tail-deficient because a deterministic dr
 near a fixed speed along one axis.
 
 Every real condition measured in this project sits on it. That alone does not make the internal
-energy canonical: whether it is canonical is certified condition by condition by the width licence
-of the reported-quantities guide, not by placement, and some real conditions fail it.
+energy canonical: whether it is canonical is certified condition by condition by the
+[width licence](reported-quantities.md#width-licence), not by placement, and some real conditions fail it.
 
 **Where it enters:** `pyrometer.benchmark.coherent_ambient`, `pyrometer.sc.license_condition`.
 
@@ -517,8 +519,8 @@ response.
 The reported pathway: the ambient pool drives the collision update, and the result is corrected
 for the recoil the replay leaves out. Because the velocities are resampled independently, an
 exogenous estimate sees only the width present at one instant and misses width that builds up
-through one ion's history. Its residual against the self-consistent model is what the correction
-tiers of the reported-quantities guide price.
+through one ion's history. Its residual against the self-consistent model is what the
+[correction tiers](reported-quantities.md#correction-tier) price.
 
 **Where it enters:** `pyrometer.mc.simulate`, `pyrometer.physics.recoil_correct`.
 
@@ -546,8 +548,9 @@ Replacing each collision by its average, which gives a mean temperature only, as
 sampling the collisions, which gives a distribution.
 
 The mean-field steady state is `T_gas + m_g⟨v²⟩/(3k_B)` before the recoil correction, independent
-of the pseudo-atom mass and of the distribution's shape; the translational comparison column of
-the reported-quantities guide is the internal temperature's mean-field limit.
+of the pseudo-atom mass and of the distribution's shape; the translational comparison column,
+[`T_amb_E`](reported-quantities.md#ambient-mean-energy-temperature-t_amb_e), is the internal temperature's mean-field
+limit.
 
 **Not to be confused with** stochastic heating: a stochastic update is a sampling method, and
 stochastic heating is a physical regime.
@@ -605,8 +608,8 @@ how close to canonical a width has to be to count as canonical.
 **Not to be confused with** `pyrometer.metric.noise_floor`, the measured denominator of a shape
 statistic, or with a detector's detection floor, which appears in the kinetics entries below.
 
-**Where it enters:** no code constant; the band is quoted with the canonical width in the
-reported-quantities guide.
+**Where it enters:** no code constant; the band is quoted with the
+[canonical width](reported-quantities.md#canonical-width-σ_uσ_b).
 
 ## Conventions: simulated conditions and time
 

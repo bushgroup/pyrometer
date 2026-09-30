@@ -916,8 +916,11 @@ def measured_cases():
 # Two gates, and they are not redundant (lab record, task 50):
 #
 #   * `Q_het` at dwell windows -- heterogeneity the internal energy can follow
-#     must be absent, i.e. the drive must be deterministic rather than
-#     stochastic. Canonical internal width breaks around CV_T ~ 0.15-0.2, i.e.
+#     must be absent. This does not show that the drive is deterministic: a
+#     white-noise drive wanders at the momentum-relaxation time, far below the
+#     dwell windows, and passes this gate (lab record, task 60), so both gates
+#     presuppose a deterministic drive rather than test for one. Canonical
+#     internal width breaks around CV_T ~ 0.15-0.2, i.e.
 #     Q_het ~ 0.0225-0.04; the licence demands an order of magnitude below the
 #     lower edge at the longest window measured, and a decaying spectrum.
 #   * bimodality of the driven component on the *ambient* pool -- because
