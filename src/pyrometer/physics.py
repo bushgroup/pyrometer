@@ -418,8 +418,10 @@ CORRECTION_TIERS = (
         validity="requires a licence (Q_het low and decaying at dwell "
                  "windows, AND no unexplained bimodal driven component -- "
                  "neither gate alone; both presuppose a deterministic drive, "
-                 "which neither tests) and a measurement in "
-                 "pyrometer.sc.CORRECTIONS for this exact condition.",
+                 "which neither tests) and a measurement for this exact "
+                 "condition: an entry of pyrometer.sc.CORRECTIONS, or a "
+                 "sidecar loaded with pyrometer.sc.load_correction, whose "
+                 "recorded licence is the licence of record.",
         note="Preferred over the tier-2 band wherever available, and required "
              "above ~740 K of driving, where the measured residuals start to "
              "cross the pooled band's ceiling."),

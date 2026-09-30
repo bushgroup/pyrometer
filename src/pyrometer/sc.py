@@ -594,6 +594,45 @@ class Correction:
             self.case, self.f, self.sig_total,
             "licensed" if self.licensed else "UNLICENSED")
 
+    # The constructor's fields, in the order a sidecar file writes them.
+    FIELDS = ("case", "f", "sig_stat", "sig_match", "licensed", "licence",
+              "source", "T_u_measured", "T_u_ci95_measured",
+              "omega_over_nu_drag", "dataset", "note")
+
+    def to_dict(self):
+        """The entry as plain JSON-able data, plus any extra sidecar keys."""
+        d = {k: getattr(self, k) for k in self.FIELDS}
+        d.update(getattr(self, "extra", {}))
+        return d
+
+    @classmethod
+    def from_dict(cls, d):
+        """Rebuild an entry from `to_dict` output or a sidecar file's contents.
+
+        Keys the constructor does not take (a sidecar's record of where its
+        licence was measured, say) are kept verbatim in `.extra`, so a round
+        trip loses nothing.
+        """
+        kw = {k: d[k] for k in cls.FIELDS if k in d}
+        corr = cls(**kw)
+        corr.extra = {k: v for k, v in d.items() if k not in cls.FIELDS}
+        return corr
+
+
+def load_correction(path):
+    """A `Correction` from a JSON sidecar file (`Correction.to_dict` shape).
+
+    A sidecar is how a condition outside the store carries its own tier-3
+    correction: the file travels beside the trajectory it was measured for,
+    and the returned object can be passed wherever `pyrometer.mc` takes a
+    `case` (`resolve_tier`, `apply_tier`, `tiered_report`,
+    `tiered_report_set`). Its recorded licence is the licence of record,
+    exactly as a store key's is -- nothing is re-gated on load.
+    """
+    import json
+    with open(path, encoding="utf-8") as fh:
+        return Correction.from_dict(json.load(fh))
+
 
 # Stamped from the archived per-condition measurement (lab record, task 50):
 # six 2+ bradykinin CLOCK conditions of the generated guard sweep, headline
@@ -1475,6 +1514,7 @@ def zero_field_control(m_da, hc, rng, n_ens=N_ENS_PROD, n_coll=12000,
 __all__ = ["NoDrive", "CoherentDrive", "DriftDrive", "NoiseDrive", "run",
            "HEADLINE", "NU_REF_DEFAULT", "SIG_G", "T_amb_E_from_v2",
            "Correction", "CORRECTIONS", "BAND", "BAND_NOTE", "correction",
+           "load_correction",
            "measured_cases", "bimodality", "license_condition",
            "nu_ref_from_rate", "condition_clock",
            "model_rates", "tune_amplitude", "qhet_tracks",

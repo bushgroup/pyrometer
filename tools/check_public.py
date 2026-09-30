@@ -178,6 +178,40 @@ check_true("a tier-2 report states the systematic it leaves standing",
            _t2["tier"] == 2 and _t2["systematic_frac_excess"] == sc.BAND
            and _t2["systematic_K"][0] < 0.0)
 
+# A sidecar Correction (sc.load_correction) goes wherever a store key does,
+# and the key path is unchanged by it: the same entry passed as an object
+# reports exactly what its key reports, under the same case name.
+_obj = sc.CORRECTIONS[_measured]
+_tk, _to = mc.apply_tier(600.0, case=_measured), mc.apply_tier(600.0, case=_obj)
+check_true("a Correction object reports exactly what its store key reports",
+           _tk["T_u"] == _to["T_u"] and _tk["tier"] == _to["tier"] == 3
+           and _to["case"] == _measured
+           and _tk["correction_sd_K"] == _to["correction_sd_K"])
+_rt_tmp = tempfile.mkdtemp(prefix="pyrometer-sidecar-")
+try:
+    _rt_path = os.path.join(_rt_tmp, "x.correction.json")
+    with open(_rt_path, "w", encoding="utf-8") as _fh:
+        json.dump(dict(_obj.to_dict(), case="outside-the-store",
+                       where_measured={"flight_us": 1.0}), _fh)
+    _rt = sc.load_correction(_rt_path)
+finally:
+    shutil.rmtree(_rt_tmp, ignore_errors=True)
+check_true("a sidecar round-trips, extra keys kept, none dropped",
+           _rt.f == _obj.f and _rt.sig_total == _obj.sig_total
+           and _rt.licence == _obj.licence
+           and _rt.extra == {"where_measured": {"flight_us": 1.0}}
+           and sc.correction("outside-the-store") is None)
+_r1 = mc.resolve_tier([_rt])
+_rows, _res = mc.tiered_report_set([{"case": _rt, "T_u": 600.0},
+                                    {"case": None, "T_u": 600.0}])
+check_true("a sidecar alone reaches tier 3; beside an unmeasured member the "
+           "set falls back together",
+           _r1["level"] == 3 and "outside-the-store" in _r1["per_case"]
+           and _res["level"] == 2 and {r["tier"] for r in _rows} == {2})
+_unl = sc.Correction.from_dict(dict(_obj.to_dict(), case="u", licensed=False))
+check_true("an unlicensed sidecar cannot reach tier 3",
+           mc.resolve_tier([_unl])["level"] == 2)
+
 print()
 print("--- time-resolved reporting: tier cap, gates, clock " + "-" * 22)
 # Structural rules of the windowed pathway (pyrometer.timeseries), data-free.
@@ -723,62 +757,109 @@ shutil.rmtree(_tmp, ignore_errors=True)
 
 
 print()
-print("--- the worked example: records, and the anti-rot guard " + "-" * 17)
+print("--- the worked examples: records, and the anti-rot guard " + "-" * 16)
 # examples/ is tracked, so these run in every clone with no data fetched.
 # What is checked here is that the shipped *records* are intact -- the
-# notebook execution below is a separate, optional check.
+# notebook execution below is a separate, optional check. Two examples ship:
+# the 2+ file the walkthrough runs on, which carries its own tier-3
+# correction, and the 1+ file the companion notebook keeps as the unlicensed
+# contrast.
 _EX = os.path.join(pyrometer.EXAMPLE_DIR, "data")
-_STEM = "bradykinin-1plus-35Vguard"
-_gz = os.path.join(_EX, _STEM + ".txt.gz")
-_nb_path = os.path.join(pyrometer.EXAMPLE_DIR, "trajectory-walkthrough.ipynb")
+_STEMS = ("bradykinin-2plus-35Vguard", "bradykinin-1plus-35Vguard")
+_STEM = _STEMS[0]
+_NB_PATHS = {
+    "walkthrough": os.path.join(pyrometer.EXAMPLE_DIR,
+                                "trajectory-walkthrough.ipynb"),
+    "companion": os.path.join(pyrometer.EXAMPLE_DIR,
+                              "reporting-companion.ipynb"),
+}
+_nb_path = _NB_PATHS["walkthrough"]
 
-check_true("EXAMPLE_DIR resolves and holds the export and both sidecars",
-           os.path.isfile(_gz)
-           and os.path.isfile(os.path.join(_EX, _STEM + ".condition.json"))
-           and os.path.isfile(os.path.join(_EX, _STEM + ".workbench.json")))
+for _stem in _STEMS:
+    _gz = os.path.join(_EX, _stem + ".txt.gz")
+    check_true("{}: the export and both sidecars are present".format(_stem),
+               os.path.isfile(_gz)
+               and os.path.isfile(os.path.join(_EX, _stem + ".condition.json"))
+               and os.path.isfile(os.path.join(_EX, _stem + ".workbench.json")))
 
-# The 5 MiB refusal in .githooks/pre-commit is the one mistake in this repo
-# with no clean undo, since the history must not be rewritten. Check the
-# margin here too, so a re-generated example fails in the checker rather than
-# at the commit.
-_gz_mib = os.path.getsize(_gz) / 1048576.0
-check_true("the export is under the 5 MiB pre-commit ceiling "
-           "({:.2f} MiB)".format(_gz_mib), _gz_mib < 5.0)
+    # The 5 MiB refusal in .githooks/pre-commit is the one mistake in this
+    # repo with no clean undo, since the history must not be rewritten. Check
+    # the margin here too, so a re-generated example fails in the checker
+    # rather than at the commit.
+    _gz_mib = os.path.getsize(_gz) / 1048576.0
+    check_true("{}: the export is under the 5 MiB pre-commit ceiling "
+               "({:.2f} MiB)".format(_stem, _gz_mib), _gz_mib < 5.0)
 
-with open(os.path.join(_EX, _STEM + ".condition.json")) as _fh:
-    _cond = json.load(_fh)
-with open(os.path.join(_EX, _STEM + ".workbench.json")) as _fh:
-    _wb = json.load(_fh)
-check_true("the condition sidecar parses and carries the ion and the "
-           "instrument",
-           all(k in _cond for k in ("ion", "charge", "m_da", "natoms",
-                                    "guard_V", "pressure_torr", "gas",
-                                    "row_is", "is_sequence")))
-check_true("the workbench sidecar parses and names the axes, the row and "
-           "the segments",
-           all(k in _wb for k in ("axes", "row_is", "decimation", "segments"))
-           and set(_wb["axes"]) == {"vx", "vy", "vz"})
-# The sidecars describe *this* export, so the header they imply must be the
-# header it has -- a 14-column generated-sweep export.
-_hl, _ = traj.read_simion_text(_gz)
-check_true("the export is the 14-column layout the sidecars describe",
-           len([h.strip(' "') for h in _hl.split(",")]) == 14
-           and "Ion N" in _hl)
+    with open(os.path.join(_EX, _stem + ".condition.json")) as _fh:
+        _cond = json.load(_fh)
+    with open(os.path.join(_EX, _stem + ".workbench.json")) as _fh:
+        _wb = json.load(_fh)
+    check_true("{}: the condition sidecar carries the ion and the "
+               "instrument".format(_stem),
+               all(k in _cond for k in ("ion", "charge", "m_da", "natoms",
+                                        "guard_V", "pressure_torr", "gas",
+                                        "row_is", "is_sequence")))
+    check_true("{}: the workbench sidecar names the axes, the row and the "
+               "segments".format(_stem),
+               all(k in _wb for k in ("axes", "row_is", "decimation",
+                                      "segments"))
+               and set(_wb["axes"]) == {"vx", "vy", "vz"})
+    # The sidecars describe *this* export, so the header they imply must be
+    # the header it has -- a 14-column generated-sweep export.
+    _hl, _ = traj.read_simion_text(_gz)
+    check_true("{}: the export is the 14-column layout the sidecars "
+               "describe".format(_stem),
+               len([h.strip(' "') for h in _hl.split(",")]) == 14
+               and "Ion N" in _hl)
 
-# The anti-rot guard. The notebook ships with outputs stripped, and this is a
+# The 2+ example's tier-3 sidecar: it loads, it is licensed and stamped, it
+# reduces the excess by more than its own uncertainty, it names where its
+# licence was taken, and it sits with the store's entry for the same
+# condition -- the agreement it was required to show before it shipped.
+_side = sc.load_correction(os.path.join(_EX, _STEM + ".correction.json"))
+_st35 = sc.CORRECTIONS["BK-sweep-35V"]
+check_true("the 2+ sidecar is a licensed, stamped, storable correction",
+           _side.licensed and _side.licence and _side.source
+           and 0.0 < _side.sig_total < _side.f
+           and T_GAS < _side.apply(600.0) < 600.0)
+check_true("the 2+ sidecar records where its licence was taken and why the "
+           "shipped file's own pool is not it",
+           {"licence_pool", "shipped_file"} <= set(_side.extra)
+           and _side.extra["licence_pool"]["flight_us"]
+           > _side.extra["shipped_file"]["flight_us"]
+           and _side.extra["shipped_file"]["licensed_on_own_pool"] is False)
+check_true("the 2+ sidecar agrees with the store's BK-sweep-35V within both "
+           "total uncertainties (z = {:+.2f})".format(
+               (_side.f - _st35.f) / np.hypot(_side.sig_total,
+                                              _st35.sig_total)),
+           abs(_side.f - _st35.f) <= 2.0 * np.hypot(_side.sig_total,
+                                                    _st35.sig_total))
+check_true("the sidecar is not a store entry: the store is unchanged by it",
+           sc.correction(_side.case) is None)
+
+# The anti-rot guard. The notebooks ship with outputs stripped, and this is a
 # pure JSON check -- no nbformat, no git filter, no nbstripout. A notebook
 # committed with execution artefacts in it fails here.
-with open(_nb_path, encoding="utf-8") as _fh:
-    _nb = json.load(_fh)
-_code = [c for c in _nb["cells"] if c["cell_type"] == "code"]
-_dirty = [i for i, c in enumerate(_code)
-          if c.get("outputs") or c.get("execution_count") is not None]
-check_true("the notebook is committed with outputs stripped "
-           "({} code cells, {} markdown)".format(
-               len(_code), len(_nb["cells"]) - len(_code)),
-           not _dirty and len(_code) > 0)
-if _dirty:
-    print("     cells carrying execution artefacts: {}".format(_dirty))
+for _nb_name, _p in _NB_PATHS.items():
+    with open(_p, encoding="utf-8") as _fh:
+        _nb = json.load(_fh)
+    _code = [c for c in _nb["cells"] if c["cell_type"] == "code"]
+    _dirty = [i for i, c in enumerate(_code)
+              if c.get("outputs") or c.get("execution_count") is not None]
+    check_true("the {} notebook is committed with outputs stripped "
+               "({} code cells, {} markdown)".format(
+                   _nb_name, len(_code), len(_nb["cells"]) - len(_code)),
+               not _dirty and len(_code) > 0)
+    if _dirty:
+        print("     cells carrying execution artefacts: {}".format(_dirty))
+
+# The companion's tier-0 cell prints the recording bias as a difference and
+# must never bind the prohibited quantity itself (lab record, task 105).
+with open(_NB_PATHS["companion"], encoding="utf-8") as _fh:
+    _cmp_code = "".join("".join(c["source"]) for c in json.load(_fh)["cells"]
+                        if c["cell_type"] == "code")
+check_true("the companion never names the prohibited tier-0 temperature in "
+           "code", "T_pipe_E" not in _cmp_code)
 
 
 # ---------------------------------------------------------------------------
@@ -1304,10 +1385,11 @@ for _d, _t in _bad_links:
     print("     {}: {} does not resolve".format(_d, _t))
 
 # ---------------------------------------------------------------------------
-# The worked example, executed. Needs the dev group (nbclient/ipykernel, which
-# are deliberately not runtime dependencies) *and* external/, since sections
-# 7-8 of the notebook run the MC. Mirrors the _HAVE_EXTERNAL gate above, so a
-# bare clone still passes.
+# The worked examples, executed. Needs the dev group (nbclient/ipykernel,
+# which are deliberately not runtime dependencies) *and* external/, since the
+# notebooks run the MC. Mirrors the _HAVE_EXTERNAL gate above, so a bare
+# clone still passes. Both notebooks run: the walkthrough on the 2+ file at
+# tier 3, and the reporting companion on the 2+ and 1+ files together.
 # ---------------------------------------------------------------------------
 try:
     import nbclient
@@ -1316,49 +1398,67 @@ try:
 except ImportError:
     _HAVE_NB = False
 
+
+def _run_notebook(path):
+    """Execute one notebook in memory; return (error or None, stream text)."""
+    doc = nbformat.read(path, as_version=4)
+    client = nbclient.NotebookClient(
+        doc, timeout=1800, kernel_name="python3",
+        resources={"metadata": {"path": pyrometer.ROOT}})
+    try:
+        client.execute()
+        err = None
+    except Exception as exc:                                    # noqa: BLE001
+        err = "{}: {}".format(type(exc).__name__, exc)
+    text = "".join(o.get("text", "") for c in doc.cells
+                   if c.cell_type == "code" for o in c.get("outputs", [])
+                   if o.output_type == "stream")
+    return err, text
+
+
+def _missing(text, want):
+    miss = [w for w in want if w not in text]
+    if miss:
+        print("     missing from the output: {}".format(miss))
+    return miss
+
+
 if not (_HAVE_NB and _HAVE_EXTERNAL):
     SKIPPED.append(
-        "notebook not executed -- needs {}. Run `uv sync --group dev`{}."
+        "notebooks not executed -- need {}. Run `uv sync --group dev`{}."
         .format(" and ".join(
             ([] if _HAVE_NB else ["the dev group (nbclient/ipykernel)"])
             + ([] if _HAVE_EXTERNAL else ["external/GetIonSPA"])),
             "" if _HAVE_EXTERNAL else " and `uv run tools/bootstrap.py`"))
 else:
     print()
-    print("--- the worked example, executed end to end " + "-" * 29)
-    _nb_doc = nbformat.read(_nb_path, as_version=4)
-    _client = nbclient.NotebookClient(
-        _nb_doc, timeout=1800, kernel_name="python3",
-        resources={"metadata": {"path": pyrometer.ROOT}})
-    try:
-        _client.execute()
-        _nb_err = None
-    except Exception as _exc:                                  # noqa: BLE001
-        _nb_err = "{}: {}".format(type(_exc).__name__, _exc)
-    check_true("every cell runs", _nb_err is None)
+    print("--- the walkthrough, executed end to end " + "-" * 32)
+    _nb_err, _text = _run_notebook(_NB_PATHS["walkthrough"])
+    check_true("every walkthrough cell runs", _nb_err is None)
     if _nb_err:
         print("     " + _nb_err.replace("\n", "\n     ")[:1500])
     else:
         # Not just "it ran": the temperature cells must produce finite
         # numbers. A notebook that silently took the HAVE_EXTERNAL skip
         # branch would otherwise pass this check having computed nothing.
-        _text = "".join(
-            o.get("text", "") for c in _nb_doc.cells
-            if c.cell_type == "code" for o in c.get("outputs", [])
-            if o.output_type == "stream")
-        _want = ("T_lsq", "T_amb_E", "T_u", "Z_K", "verdict: coherent",
-                 "of pure recording artefact")
-        _miss = [w for w in _want if w not in _text]
         check_true("the estimator ladder actually ran and reported",
-                   not _miss)
-        if _miss:
-            print("     missing from the output: {}".format(_miss))
+                   not _missing(_text, (
+                       "T_lsq", "T_amb_E", "T_u", "Z_K", "verdict: coherent",
+                       "of pure recording artefact")))
         _nums = re.findall(r"T_u\s+(\d+\.\d+) K", _text)
         check_true("every temperature cell produced a finite number "
                    "({} T_u readings)".format(len(_nums)),
                    bool(_nums) and all(np.isfinite(float(x)) for x in _nums))
-        check_true("the notebook does not report the licence it lacks",
-                   "licensed as a width claim: False" in _text)
+        # The 2+ file reaches tier 3 on its sidecar, whose licence is the one
+        # of record; the live licence on the short pool is shown beside it.
+        check_true("the walkthrough reports at tier 3 on the licence of record",
+                   not _missing(_text, (
+                       "PRIMARY, tier 3 (per-condition self-consistent)",
+                       "reported at tier 3 (per-condition self-consistent)",
+                       "licence of record, from the sidecar: True",
+                       "live licence, on this file's own")))
+        check_true("its tier-2 companion value is printed beside the tier-3 "
+                   "one", "the same, at tier 2 -- its companion value" in _text)
 
         # docs/reporting-guide.md's worked example quotes the notebook's
         # reported line verbatim; the numbers must still be the notebook's.
@@ -1387,6 +1487,38 @@ else:
         if not (len(_quoted) == 4 and len(_got) == 4):
             print("     guide {} lines, notebook {} lines".format(
                 len(_quoted), len(_got)))
+
+    print()
+    print("--- the reporting companion, executed end to end " + "-" * 24)
+    _nb_err, _text = _run_notebook(_NB_PATHS["companion"])
+    check_true("every companion cell runs", _nb_err is None)
+    if _nb_err:
+        print("     " + _nb_err.replace("\n", "\n     ")[:1500])
+    else:
+        check_true("both files reported, each at its own tier",
+                   not _missing(_text, (
+                       "1. T_u", "tier 3 (per-condition self-consistent)",
+                       "tier 2 (recoil-corrected exogenous)")))
+        check_true("the 1+ contrast is refused its width and the 2+ file is "
+                   "not", not _missing(_text, (
+                       "width    not licensed (ambient bimodality",
+                       "width    licensed: sigma_u/sigma_B")))
+        check_true("the one-tier demonstration: the mixed table resolves to "
+                   "tier 2, tier 3 is refused, the 2+ file alone reaches it",
+                   not _missing(_text, (
+                       "TABLE resolves to tier 2", "tier=3 refused:",
+                       "the 2+ file alone resolves to tier 3")))
+        check_true("tier 0 is printed as a difference, labelled prohibited",
+                   "PROHIBITED as a temperature" in _text)
+        check_true("the time-resolved trace states its tier-2 cap",
+                   "time-resolved cap" in _text)
+        check_true("the live self-consistent reproduction is off by default",
+                   "RUN_SC is False: skipped." in _text)
+        # the tier-3 arithmetic done in the open matches the package's own
+        _m = re.search(r"T_u tier 3\s+(\d+\.\d+) K.*?\n.*?\n"
+                       r"package's own\s+(\d+\.\d+) K", _text)
+        check_true("the open tier-3 arithmetic equals mc.apply_tier's",
+                   bool(_m) and _m.group(1) == _m.group(2))
 
 print()
 if SKIPPED:

@@ -352,24 +352,26 @@ exogenous-driving residual standing as the systematic band; it is the default fo
 divides that residual out at the condition itself, `T_gas + (T_u − T_gas)/(1 + f)`, with `f`
 measured against the self-consistent model at exactly that condition. The store holds 28 conditions (`pyrometer.sc.CORRECTIONS`),
 all on one 2+ bradykinin trap guard axis, where `f` runs from +3.69 to +5.08 % of the excess and
-is worth −2.9 to −34.2 K (lab record, task 70). A table or fit uses one tier for all of its
-points or none, because a slope reads the difference between points and a correction applied to
-some points but not others moves it.
+is worth −2.9 to −34.2 K (lab record, task 70). A condition outside the store can carry its
+own measurement in a sidecar file read by `pyrometer.sc.load_correction`, passed as the `case`
+wherever a store key is accepted; its recorded licence is the licence of record. A table or fit
+uses one tier for all of its points or none, because a slope reads the difference between points
+and a correction applied to some points but not others moves it.
 
 **Not to be confused with** an uncertainty. A tier says which errors are gone, and the band or the
 correction's own uncertainty says how large what remains is.
 
 **Where it enters:** `pyrometer.physics.CORRECTION_TIERS`, `pyrometer.physics.tier`,
 `pyrometer.mc.tiered_report`, `pyrometer.mc.apply_tier`, `pyrometer.mc.resolve_tier`,
-`pyrometer.mc.tiered_report_set`, `pyrometer.sc.correction`; the `tier` and `tier_name` columns of
-`pyrometer.batch`.
+`pyrometer.mc.tiered_report_set`, `pyrometer.sc.correction`, `pyrometer.sc.load_correction`; the
+`tier` and `tier_name` columns of `pyrometer.batch`.
 
 **Report as:** the tier number and name beside every temperature, and one tier stated once for a
 whole table or fit. An internal temperature is tier 2 at least, by construction.
 
-**Valid when:** tier 3 needs both the width licence and a stored measurement for exactly this
-condition, and an explicit request for a tier a member of a set cannot reach is refused rather
-than quietly downgraded. Time-resolved reports stop at tier 2 (`pyrometer.timeseries.TIER_CAP`),
+**Valid when:** tier 3 needs both the width licence and a measurement for exactly this condition,
+in the store or in the condition's own sidecar, and an explicit request for a tier a member of a
+set cannot reach is refused rather than quietly downgraded. Time-resolved reports stop at tier 2 (`pyrometer.timeseries.TIER_CAP`),
 because every stored correction was measured at steady state.
 
 ### Systematic band

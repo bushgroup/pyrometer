@@ -3,7 +3,8 @@
 These documents say what pyrometer's words and numbers mean, and how to report them. They are
 written for a mass spectrometrist who knows ion activation, drift physics and two-temperature
 theory and has not seen this project. How to install and run the package is in the
-[top-level README](../README.md); the worked example is the notebook in `examples/`.
+[top-level README](../README.md); the worked examples are the two notebooks in `examples/`, one of
+which, `reporting-companion.ipynb`, follows the reporting guide section by section.
 
 ## The documents
 
@@ -11,7 +12,7 @@ theory and has not seen this project. How to install and run the package is in t
 | --- | --- |
 | [glossary.md](glossary.md) | What a word means here, where several mean something narrower than in everyday ion mobility usage, and which `pyrometer` function or constant carries each idea. |
 | [reported-quantities.md](reported-quantities.md) | What each number pyrometer reports is, its units and correction tier, what is printed beside it, and the condition under which it means what it says. |
-| [reporting-guide.md](reporting-guide.md) | What to quote for one simulated condition, in what order, which caveats travel with the numbers, and a worked example carried from the example notebook to a reported line. |
+| [reporting-guide.md](reporting-guide.md) | What to quote for one simulated condition, in what order, which caveats travel with the numbers, and a worked example carried from the example notebook to a reported line. Its companion notebook, `examples/reporting-companion.ipynb`, works each section on real trajectories. |
 
 The three are layered. The glossary defines the words, the reported quantities are defined in
 those words, and the reporting guide defines nothing of its own: it only uses the other two.

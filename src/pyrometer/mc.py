@@ -116,21 +116,37 @@ def steady_state_report(u, hc, m_da, mg_da=MG_DA):
 #
 # Time-resolved reports (`pyrometer.timeseries`) reuse this pathway unchanged
 # but cap at tier 2 -- see `timeseries.resolve_tier` for the reason.
+#
+# A `case` is a store key (`sc.CORRECTIONS`), `None` (no measured
+# correction), or an `sc.Correction` object -- the last for a condition
+# outside the store that carries its own sidecar (`sc.load_correction`). An
+# object's recorded licence is the licence of record, exactly as a key's is.
 # ---------------------------------------------------------------------------
+
+def _case_correction(case):
+    """(label, Correction or None) for a store key, `None`, or a Correction."""
+    from . import sc
+    if case is None:
+        return None, None
+    if isinstance(case, sc.Correction):
+        return case.case, case
+    return case, sc.correction(case)
+
 
 def resolve_tier(cases, tier="auto"):
     """The one correction tier a whole table or fit may be reported at.
 
-    `cases` is the case names the set contains (`None` entries are conditions
-    with no store key, which can never reach tier 3). Returns a dict carrying
-    the resolved level, what each case could have reached on its own, and --
-    when `tier="auto"` had to fall back -- why.
+    `cases` is the cases the set contains: store keys, `sc.Correction`
+    objects, or `None` for conditions with no measured correction, which can
+    never reach tier 3. Returns a dict carrying the resolved level, what each
+    case could have reached on its own (keyed by case name), and -- when
+    `tier="auto"` had to fall back -- why.
     """
-    from . import physics, sc
+    from . import physics
     cases = list(cases)
     per_case = {}
     for c in cases:
-        corr = None if c is None else sc.correction(c)
+        c, corr = _case_correction(c)
         if corr is None:
             per_case[c] = {"available": 2, "reason": "no measured correction"}
         elif not corr.licensed:
@@ -181,14 +197,15 @@ def apply_tier(T_u, case=None, tier="auto", T_u_ci95=None, T_gas=T_GAS,
     that tier does *not* remove, and either the correction applied (tier 3) or
     the systematic left standing (tier 2). Pass `resolved` (from
     `resolve_tier`) when reporting one member of a set, so every member is
-    stamped with the set's shared tier.
+    stamped with the set's shared tier. `case` is a store key, `None`, or an
+    `sc.Correction` (a sidecar); the record's `case` is always the name.
     """
     from . import physics, sc
     if resolved is None:
         resolved = resolve_tier([case], tier)
     level = resolved["level"]
     t = physics.tier(level)
-    corr = None if case is None else sc.correction(case)
+    case, corr = _case_correction(case)
     excess = float(T_u) - T_gas
 
     rec = {"case": case, "tier": level, "tier_name": t.name,

@@ -93,16 +93,21 @@ uv run jupyter lab examples/trajectory-walkthrough.ipynb
 Sections 1–6 need nothing fetched; sections 7–8 use `external/` and skip with
 a message when it is absent. The notebook ships with outputs stripped, and
 `check_public.py` both refuses one committed with execution artefacts in it
-and executes it end to end whenever the dev group and `external/` are present,
-so it cannot rot silently.
+and executes it, and the companion below, end to end whenever the dev group
+and `external/` are present, so neither can rot silently.
 
-On its one condition the two answer quantities read about 547 K (`T_amb_E`)
-and 539 K (`T_u`, the primary, at correction tier 2), and the published
-least-squares fit `T_lsq`, on the recorded pool as published, reads about
-600 K. The same cell shows the step that is not optional: the same fit on the
-ambient pool reads about 552 K, so **+48 K of that 600 K is pure recording
-artefact**. `examples/README.md` says what the file is and, at more length,
-what it is not.
+The ion is 2+ bradykinin held at one activated trap condition. On it the two
+answer quantities read about 679 K (`T_amb_E`) and 651 K (`T_u`, the primary,
+at correction tier 3 on the file's own measured correction; 666 K at tier 2),
+and the published least-squares fit `T_lsq`, on the recorded pool as
+published, reads about 779 K. The same cell shows the step that is not
+optional: the same fit on the ambient pool reads about 694 K, so **+84 K of
+that 779 K is pure recording artefact**. `examples/README.md` says what the
+file is and, at more length, what it is not.
+
+`examples/reporting-companion.ipynb` follows `docs/reporting-guide.md`
+section by section on the same file, beside a 1+ bradykinin file that the
+width licence refuses, so the two correction tiers can be seen side by side.
 
 ## Running a series of files
 

@@ -5,7 +5,8 @@ to travel with the numbers. Every quantity it names is defined in
 [reported-quantities.md](reported-quantities.md), and every word it uses in a sense narrower than
 everyday ion mobility usage is defined in the [glossary](glossary.md); this guide defines nothing
 of its own. It ends with a worked example that carries one real trajectory from the package's
-example notebook through to a reported line.
+example notebook through to a reported line. The notebook `examples/reporting-companion.ipynb`
+follows this guide section by section on real trajectories.
 
 Values held in a `pyrometer` constant are written with the constant's name beside them, in the
 form the reference's header states, and `tools/check_public.py` checks them. Values held only in
@@ -31,9 +32,10 @@ read off the trajectory file.
 For one segmented condition, quote these, in this order.
 
 1. **`T_u` with its correction tier.** At tier 2, the default, put the systematic band beside it
-   as two negative kelvin values. At tier 3, put the correction's own uncertainty beside it and
-   name the stored measurement it came from. If a block-bootstrap interval was computed, it goes
-   here too.
+   as two negative kelvin values. At tier 3, put the correction's own uncertainty beside it,
+   name the measurement it came from (a store entry, or the condition's own sidecar), and give the
+   tier-2 value beside it so the number can still be set beside a tier-2 table. If a
+   block-bootstrap interval was computed, it goes here too.
 2. **`T_amb_E`**, at tier 1, with its contiguous-block bootstrap standard deviation. It is always
    printed beside `T_u`, because it is the number two-temperature theory and every Wannier-type
    estimate is comparable with.
@@ -78,7 +80,9 @@ overestimates the steady-state internal temperature by +2.3 to +4.7 % (`pyromete
 excess over the gas temperature on coherent and Boltzmann-type driving. That band is quoted beside
 a tier-2 number as a systematic and is never applied to it. Where a condition is licensed and its
 own residual has been measured, tier 3 removes it instead; 28 conditions (`pyrometer.sc.CORRECTIONS`)
-carry such a measurement, all on one 2+ bradykinin guard axis. Above about 740 K of driving the
+carry such a measurement, all on one 2+ bradykinin guard axis. A condition outside the store can
+carry its own measurement in a sidecar file (`pyrometer.sc.load_correction`), whose recorded
+licence is the licence of record in the same way; the worked example below does. Above about 740 K of driving the
 measured residuals start to exceed the band's ceiling (lab record, task 70), so there a tier-3
 number is the right one to quote and a tier-2 number understates its own systematic. The band does
 not hold on DC drift, where the residual rises to +12 to +14 % (`pyrometer.sc.BAND_NOTE`) near the
@@ -95,7 +99,10 @@ both at a true width of 1.50 to 1.54 in nitrogen (lab record, task 60). For the 
 package's corrections cover, stochastic heating is excluded because the drive is a programmed
 radiofrequency waveform whose coherent component is measured, not because the gates passed. Note
 that the licence is a condition on the second moment only, so `T_u`, `T_amb_E` and the tier-3
-corrections do not move when a width is withdrawn.
+corrections do not move when a width is withdrawn. The bimodality gate is also a histogram
+statistic, so on a short pool its own counting noise pushes it up: 436 µs windows of a condition
+whose full plateau reads 1.00 cross the ceiling three times in seven (lab record, task 105). Take
+the licence on a pool of plateau length, and do not read a verdict off a short one.
 
 **The temperature-mixture branch is real, but only under a gated guard.** A guard switched between
 two voltages with a period long against the ion's internal relaxation time produces a genuine
@@ -119,50 +126,70 @@ exists to be compared with published values that carry it too.
 ## A worked example
 
 To show every step above on one real trajectory, the example notebook,
-`examples/trajectory-walkthrough.ipynb`, flies a single condition: 1+ bradykinin at 35 V guard,
-10 V peak-to-peak wave, 2.5 Torr N₂, one ion, 501 µs, one row per collision. The notebook's
-section 7 computes the temperatures and section 8 the diagnostics, the licence and the tier. Its
-last cell in section 8 prints the condition's reported line:
+`examples/trajectory-walkthrough.ipynb`, flies a single condition: 2+ bradykinin at 35 V guard with
+a 10 V traveling-wave bias, 15 V peak-to-peak wave, 3.0 Torr N₂, one ion, 436 µs, one row per
+collision. It is the 35 V hold of a guard sweep, flown on its own from start to finish. The
+notebook's section 7 computes the temperatures and section 8 the diagnostics, the licence and the
+tier. Its last cell in section 8 prints the condition's reported line:
 
 ```text
-T_u      539.3 K  tier 2 (recoil-corrected exogenous)  systematic -5.4 to -10.8 K
-T_amb_E  546.4 K  tier 1  block-bootstrap sd 5.2 K
-width    not licensed: no_bimodal_driven_component (ambient bimodality 1.87, ceiling 1.2)
-shape    excess_K -0.0216  Z_K -5 (coherent)  dT_coll -2.38 K
+T_u      650.8 K  tier 3 (per-condition self-consistent)  correction -15.3 K, sd 1.0 K  [tier 2: 666.2 K, systematic -8.3 to -16.5 K]
+T_amb_E  678.6 K  tier 1  block-bootstrap sd 6.3 K
+width    licensed on the 4360 us licence flight: sigma_u/sigma_B 0.999 (band +/-0.015), sigma_T 41.5 K (a spread)
+shape    excess_K -0.0379  Z_K -11 (coherent)  dT_coll -4.88 K
 ```
 
-Read it line by line against the order above.
+The companion notebook, `examples/reporting-companion.ipynb`, follows this guide's sections in
+order on the same file, with the 1+ bradykinin example beside it as a condition the licence
+refuses. It is the long form of each step below; its section names are given where they apply.
 
-1. **`T_u` is 539.3 K at tier 2, with a systematic of −5.4 to −10.8 K.** The file is not in the
-   package's registry, so it has no stored correction and cannot reach tier 3 by construction.
-   The systematic is the band applied to this condition's excess of 241 K over the gas
-   temperature: if the band holds here, the self-consistent temperature sits between 528.5 and
-   533.9 K. It is stated, not subtracted.
-2. **`T_amb_E` is 546.4 ± 5.2 K**, above `T_u`, which is the ordering expected at this driving
-   level: the internal temperature sits a few percent of the excess below its mean-field limit.
-   This is the value the licence computes from the reweighted second moment, the one the batch
-   queue reports; section 7's estimate from a gas draw reads 547.0 K, inside that standard
-   deviation.
-3. **The width is not licensed.** Three of the licence's checks pass and the bimodality gate
-   fails, at 1.87 against a ceiling of 1.2: the ion's velocity along the confinement axis spends
-   its time at the turning points of a coherent oscillation. The notebook's exogenous
-   `σ_u/σ_B` reads 0.988, and it is not quoted, because on an exposed condition that number is an
-   estimator reading rather than a width. `σ_T` is left out for the same reason.
-4. **`T_lsq` is 600.2 K on the recorded pool**, the number to set beside a published
-   least-squares value, with its bias against `T_amb_E` of +53.1 K stated beside it. Most of that
-   is the recording rule alone: the same fit on the ambient pool reads 552.4 K, 47.8 K lower, and
+Read the line against the order above.
+
+1. **`T_u` is 650.8 K at tier 3, with the correction's own standard deviation of 1.0 K.** The file
+   carries its own measured correction in a sidecar, `examples/data/<stem>.correction.json`, which
+   `pyrometer.sc.load_correction` reads and `pyrometer.mc.tiered_report` takes as its `case`. The
+   correction is `f` = 0.0434, the fraction of the excess over the gas temperature by which the
+   tier-2 value reads high against the self-consistent model; dividing it out of the 368.2 K excess
+   moves `T_u` by −15.3 K. It was measured on a 4 360 µs flight at this file's identical condition,
+   with the same protocol as the store's entry for the same condition, `BK-sweep-35V`, which was
+   measured on the sweep's own plateau, and the two agree within their statistical uncertainty
+   (lab record, task 105). The tier-2 value, 666.2 K, is printed beside it with the band it would
+   carry, so the line can be set beside a tier-2 table without recomputing anything. The companion's
+   tier-3 subsection, under "One tier per table or fit", walks the sidecar field by field and does
+   the arithmetic in the open.
+2. **`T_amb_E` is 678.6 ± 6.3 K**, above `T_u`, the ordering expected at this driving level: the
+   internal temperature sits a few percent of the excess below its mean-field limit. This is the
+   value the licence computes from the reweighted second moment, the one the batch queue reports;
+   section 7's estimate from a gas draw reads 679.2 K, inside that standard deviation. The
+   companion's "`T_u` against `T_amb_E`" subsection gives the difference four ways, including the
+   three quantities that are all called "the Wannier temperature".
+3. **The width is licensed, on the licence of record.** `σ_u/σ_B` = 0.999 is quoted as a width,
+   inside its canonical band, and `σ_T` = 41.5 K as the ion-to-ion spread. The licence is the one
+   recorded in the sidecar, taken on the 4 360 µs flight, not a re-run on this file. On its own
+   436 µs pool this file's bimodality gate reads 1.23, just over its ceiling of 1.2, because that
+   gate is a histogram statistic that scatters on a short pool. The same condition's full sweep
+   plateau reads 1.00, and 436 µs windows cut from it fail the ceiling three times in seven (lab
+   record, task 105). The companion shows both licence records, and shows the 1+ example refused
+   at every pool size.
+4. **`T_lsq` is 778.5 K on the recorded pool**, the number to set beside a published
+   least-squares value, with its bias against `T_amb_E` of +99.3 K stated beside it. Most of that
+   is the recording rule alone: the same fit on the ambient pool reads 694.2 K, 84.4 K lower, and
    is shown in section 7 for comparison only. At this pool size the fit's random gas partners move
-   either value by about 2 K.
-5. **The shape is coherent.** `excess_K` is −0.0216, i.e., tail-deficient, the signature of the
+   the recorded-pool value by about 2 K.
+5. **The shape is coherent.** `excess_K` is −0.0379, i.e., tail-deficient, the signature of the
    confinement drive; `Z_K` is quoted only to its sign and order of magnitude; `dT_coll` agrees in
    sign.
 
-As a single sentence in a methods or results section, that becomes: "`T_u` = 539.3 K (correction
-tier 2; systematic −5.4 to −10.8 K), `T_amb_E` = 546.4 ± 5.2 K; the internal-energy width is not
-licensed at this condition (ambient bimodality 1.87 > 1.2) and is not reported; the relative-speed
-distribution is tail-deficient (`excess_K` = −0.022)."
+As a single sentence in a methods or results section, that becomes: "`T_u` = 650.8 K (correction
+tier 3; correction −15.3 ± 1.0 K; tier 2: 666.2 K), `T_amb_E` = 678.6 ± 6.3 K; the internal-energy
+distribution is canonical in width (`σ_u/σ_B` = 0.999, band ±0.015; `σ_T` = 41.5 K); the
+relative-speed distribution is tail-deficient (`excess_K` = −0.038)."
 
-Note that these values come from one seeded realisation of a stochastic collision simulation on
-an 82 000-event pool, so a different seed moves `T_u` by about 0.42 K standard deviation (lab
-record, task 98) and the least-squares fit by a few kelvin, and the example is not a calibration
+If this line joined a table with a condition that cannot reach tier 3, every row of that table
+would be reported at tier 2, this one included. The companion's "All points or none" subsection
+does exactly that with the 1+ example.
+
+Note that these values come from one realisation of a stochastic collision simulation on a
+105 000-event pool. Windows of the same length cut from a longer flight at this condition scatter
+by about 6 K in `T_amb_E` and `T_u` (lab record, task 105), and the example is not a calibration
 point for bradykinin.
