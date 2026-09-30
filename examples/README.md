@@ -37,7 +37,7 @@ taught.
 
 **Primarily, to onboard you onto your own data.** If you have a SIMION
 recording export and want a temperature out of it, this is the path, and
-section 9 lists the four substitutions that make it yours. `load_trajectory`
+section 9 lists the five substitutions that make it yours. `load_trajectory`
 resolves keys against data trees you do not have; `data.open_trajectory(path)`
 reads a file you do have, and the notebook uses it throughout for that reason.
 
