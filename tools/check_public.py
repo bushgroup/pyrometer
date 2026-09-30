@@ -1040,6 +1040,95 @@ else:
                and bool(np.all(trc["u_mean"] > 0.0)))
 
 # ---------------------------------------------------------------------------
+# The batch queue (pyrometer.batch, tools/tint_queue.py). The refusals are
+# data-free; the run needs external/ for the heat capacity and the MC. The
+# queue is driven through its CLI in a subprocess, not in-process: a spawned
+# worker re-imports the main module, and this script has no __main__ guard.
+# ---------------------------------------------------------------------------
+from pyrometer import batch
+
+print()
+print("--- batch queue: refusals " + "-" * 47)
+_bq_base = dict(m_da=1060.56, natoms=150, clock_lo_us=0.0, clock_hi_us=501.0,
+                n_ions=1, drive_axis=1, gas="n2", n_ens=10, n_steps=10)
+check_true("a non-N2 gas is refused",
+           _refuses(lambda: batch.check_params(**dict(_bq_base, gas="he"))))
+check_true("an empty CLOCK window is refused",
+           _refuses(lambda: batch.check_params(
+               **dict(_bq_base, clock_lo_us=501.0))))
+check_true("the column list carries every shared parameter",
+           all(p in batch.COLUMNS for p in batch.PARAMS))
+
+if not _HAVE_EXTERNAL:
+    SKIPPED.append("batch queue run skipped -- needs external/GetIonSPA. "
+                   "Run `uv run tools/bootstrap.py` first.")
+else:
+    import subprocess
+    print()
+    print("--- batch queue: two workers on the example export " + "-" * 22)
+    _bq_tmp = tempfile.mkdtemp(prefix="pyrometer-batch-")
+    try:
+        _bq_src = os.path.join(pyrometer.EXAMPLE_DIR, "data",
+                               "bradykinin-1plus-35Vguard.txt.gz")
+        _bq_good = os.path.join(_bq_tmp, "good.txt.gz")
+        _bq_bad = os.path.join(_bq_tmp, "later.txt.gz")
+        shutil.copy(_bq_src, _bq_good)
+        with gzip.open(_bq_bad, "wt") as fh:     # a header and no data rows
+            fh.write('"Ion N","TOF","X","Y","Z","Vx","Vy","Vz"\n')
+        _bq_csv = os.path.join(_bq_tmp, "summary.csv")
+        _bq_cmd = [sys.executable,
+                   os.path.join(pyrometer.ROOT, "tools", "tint_queue.py"),
+                   _bq_good, _bq_bad, "--out", _bq_csv, "--workers", "2",
+                   "--m-da", "1060.56", "--natoms", "150",
+                   "--clock-us", "0", "501", "--n-ens", "400",
+                   "--n-steps", "1500"]
+
+        def _bq_run():
+            return subprocess.run(_bq_cmd, capture_output=True, text=True,
+                                  encoding="utf-8", timeout=900)
+
+        _bq1 = _bq_run()
+        _bq_rows = {r["file"]: r for r in batch.read_csv(_bq_csv)}
+        _g = _bq_rows.get("good.txt.gz", {})
+        check_true("one row per file, the bad one an error row (exit 1)",
+                   _bq1.returncode == 1 and len(_bq_rows) == 2
+                   and _g.get("status") == "ok"
+                   and _bq_rows.get("later.txt.gz", {}).get("status")
+                   == "error")
+        if _bq1.returncode not in (0, 1):
+            print("     " + (_bq1.stderr or _bq1.stdout)[-1500:])
+        check_true("the row resolves to tier 2 (no store key) with its "
+                   "systematic band",
+                   _g.get("tier") == "2" and _g.get("dT_sys_lo_K", "") != ""
+                   and float(_g["dT_sys_lo_K"]) < float(_g["dT_sys_hi_K"])
+                   < 0.0)
+        check_true("T_u, T_amb_E and the spread are finite; the licence "
+                   "names what failed",
+                   all(np.isfinite(float(_g.get(k, "nan"))) for k in
+                       ("T_u_K", "T_amb_E_K", "sigma_T_spread_K"))
+                   and _g.get("licensed") in ("yes", "no")
+                   and (_g.get("licensed") == "yes")
+                   == (_g.get("failing_gates") == ""))
+        # Fix the bad file, rerun: the finished row is skipped, the error
+        # retried, and the superseded error row compacted away.
+        shutil.copy(_bq_src, _bq_bad)
+        _bq2 = _bq_run()
+        _bq_all = batch.read_csv(_bq_csv)
+        check_true("a rerun skips the finished file and retries the error",
+                   _bq2.returncode == 0
+                   and "skip  good.txt.gz" in _bq2.stdout
+                   and "[1/1] ok    later.txt.gz" in _bq2.stdout)
+        check_true("the superseded error row is dropped, finished rows kept",
+                   [(r["file"], r["status"]) for r in _bq_all]
+                   == [("good.txt.gz", "ok"), ("later.txt.gz", "ok")]
+                   and _bq_all[0]["T_u_K"] == _g.get("T_u_K"))
+        check_true("the seed follows the file name, not the worker: the "
+                   "two copies differ",
+                   _bq_all[0]["T_u_K"] != _bq_all[1]["T_u_K"])
+    finally:
+        shutil.rmtree(_bq_tmp, ignore_errors=True)
+
+# ---------------------------------------------------------------------------
 # The worked example, executed. Needs the dev group (nbclient/ipykernel, which
 # are deliberately not runtime dependencies) *and* external/, since sections
 # 7-8 of the notebook run the MC. Mirrors the _HAVE_EXTERNAL gate above, so a

@@ -94,6 +94,78 @@ since `T_lsq` computed on the recorded pool rather than the ambient one reads
 about 596 K, of which **+44 K is pure recording artefact**. `examples/README.md`
 says what the file is and, at more length, what it is not.
 
+## Running a series of files
+
+`tools/tint_queue.py` runs a directory of trajectory files through the worked example's recipe
+and writes one CSV with one row per file: `T_u` with its correction tier and systematic band,
+`T_amb_E`, and the licence verdict. It needs this repository and `external/`, nothing else.
+
+```
+git clone https://github.com/bushgroup/pyrometer
+cd pyrometer
+uv run tools/bootstrap.py
+uv run tools/tint_queue.py path/to/exports --glob "*.txt.gz" --out series.csv \
+    --m-da 1060.56 --natoms 150 --clock-us 6300 9500
+```
+
+`git pull` picks up updates. Inputs are SIMION recording exports (`.txt` or `.txt.gz`) or
+converted `.parquet` files, and nothing is written beside them.
+
+**One set of flags covers every file in an invocation.** `--m-da` (ion mass, Da), `--natoms`
+(for the heat capacity) and `--clock-us LO HI` (the CLOCK window, half-open, in microseconds of
+flight) are required, while `--n-ions` (ions per file, default 1) and `--drive-axis` (the velocity
+component the confinement drive acts along, default 1, the lateral in-board axis) have
+defaults. A series that varies any of them is run as separate invocations, which may write to the
+same CSV because every row records the parameters it was computed under. The window has no
+default because it is not universal: it is set by the flight programme, and two of this project's
+own sweep families use windows that differ from the legacy one.
+
+**The queue runs in parallel and resumes.** Files run one per worker process (`--workers`,
+default one fewer than the machine's cores), and each row is written as its file finishes.
+Running the same command again skips every file already finished with the same parameters and
+retries every file that failed, so an interrupted queue (Ctrl-C, a closed terminal, a reboot) is
+finished by running it again. A file that fails becomes an error row, with the reason in the
+`error` column, and the queue carries on. On the example file one row takes about 40 s at the
+default Monte Carlo sizes.
+
+### What the columns mean
+
+`pyrometer.batch` documents every column; these are the ones to read first.
+
+- `T_u_K`: the steady-state internal temperature, the reported quantity.
+- `tier` and `dT_sys_lo_K`, `dT_sys_hi_K`: every row here is reported at **tier 2**, because a
+  file outside this package's registry has no measured correction of its own. Tier 2 reads high
+  by a measured 2.3 to 4.7 % of the excess over the 298 K bath, and the two columns give that
+  band in Kelvin at this row's temperature (both negative, so `T_u_K + dT_sys_*` spans it). It
+  is a systematic, stated and not removed. All rows share the tier, so a table or fit across them
+  is consistent, but it must not mix these rows with numbers corrected to tier 3.
+- `sigma_T_spread_K`: the ion-to-ion spread of the internal temperature. It is not an error bar
+  on `T_u`. On the example file six copies under six seeds gave `T_u` values with a standard
+  deviation of 0.42 K, which is the Monte Carlo noise one row carries, while `sigma_T_spread_K`
+  read 36 K.
+- `T_amb_E_K` and `T_amb_E_sd_K`: the ambient mean-relative-energy temperature and its bootstrap
+  standard deviation over contiguous blocks of the trajectory. That standard deviation (5.5 K on
+  the example) is a measure of how much a trajectory of this length limits any temperature taken
+  from it. The queue computes no corresponding interval for `T_u`.
+- `licensed` and `failing_gates`: whether the condition passed the licence that gates width
+  claims, and which gates it failed.
+
+### What a row cannot tell you
+
+**An unlicensed row still carries a valid `T_u`.** The licence decides whether the internal-energy
+distribution may be described by its width, so on a row with `licensed` = `no` the spread and any
+statement that the distribution is canonical do not stand, and `T_u` does. On a CLOCK window
+shorter than about 150 µs the licence cannot take its two `Q_het` gates at all, and
+`failing_gates` marks them `(undetermined)` rather than failed.
+
+**One CLOCK window must hold one condition.** A window that pools several conditions, such as an
+activation sequence taken whole, produces a `T_u` that belongs to none of them. A failed licence
+is the signal that something in the window is not one steady, deterministic drive. A passed
+licence is not proof that the window was segmented correctly.
+
+**N2 only.** Any other `--gas` is refused, because the licence and the shape metrics have no
+other branch.
+
 ## Layout
 
 ```
@@ -101,9 +173,9 @@ src/pyrometer/   constants, dataset registry, the trajectory storage format and 
                  ingestion, heat capacity, physics primitives, internal-energy MC, the
                  self-consistent MC with its correction store and licensing workflow, the
                  non-Boltzmann metric, the benchmark-case registry, windowed time-resolved
-                 reporting, and figure/results conventions
-tools/           bootstrap.py (fetches external/), simion_to_parquet.py (the converter CLI)
-                 and check_public.py (the self-check)
+                 reporting, the resumable batch queue, and figure/results conventions
+tools/           bootstrap.py (fetches external/), simion_to_parquet.py (the converter CLI),
+                 tint_queue.py (the batch CLI) and check_public.py (the self-check)
 examples/        the worked example: one purpose-built SIMION export with its condition and
                  workbench records, and the notebook that walks export -> Parquet ->
                  temperature. pyrometer.EXAMPLE_DIR resolves it
