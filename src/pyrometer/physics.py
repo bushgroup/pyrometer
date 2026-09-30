@@ -273,8 +273,11 @@ REPORTED = {
                           "theory mean. Always print alongside the primary.",
     "continuity": "T_lsq",
     "continuity_note": "the current least-squares method, i.e. the published "
-                       "CLOCK/Allen convention. Print in a continuity column "
-                       "with its measured pipe bias, never as the answer.",
+                       "CLOCK/Allen convention, fitted on the *recorded* pool "
+                       "as published (the one reported quantity that is; "
+                       "lab record, task 104). Print in a continuity column "
+                       "with its measured pipe bias T_lsq - T_amb_E beside "
+                       "it, never as the answer.",
     "shape_diagnostic": "dT_coll",
     "shape_diagnostic_note": "T_coll_E - T_amb_E: the ambient-vs-collision-"
                              "ensemble difference, which is pure shape and is "
@@ -287,7 +290,8 @@ REPORTED = {
     "tier_default": 2,
     "tier_best": 3,
     "tier_note": "every reported quantity states its correction tier. Tier 1 "
-                 "(ambient) is the mandatory floor; tier 2 is the standing "
+                 "(ambient) is the mandatory floor, bar the continuity column "
+                 "(tier 0 by construction, bias stated); tier 2 is the standing "
                  "default for T_u_amb; tier 3 applies where the condition is "
                  "licensed and its correction measured. See CORRECTION_TIERS "
                  "and pyrometer.mc.tiered_report.",
@@ -360,11 +364,17 @@ CORRECTION_TIERS = (
         leaves=("the one-sided collision-rate weighting of the ion velocity, "
                 "which is shape-correlated and reaches +307 K at the hardest "
                 "real condition measured",),
-        validity="never, for any reported temperature",
+        validity="never, for any reported temperature, with one scoped "
+                 "exception: the continuity column T_lsq, which is a "
+                 "recorded-pool fit by construction (so it can be set "
+                 "beside published values) and is printed with this bias "
+                 "stated beside it (REPORTED['continuity_note']).",
         prohibited=True,
         note="This is what `never`/`T_pipe_E` above names. Kept in the ladder "
              "so the prohibition is a rung with a reason rather than a bare "
-             "rule."),
+             "rule. The continuity column never passes through "
+             "mc.tiered_report, so the refusal there is unaffected by its "
+             "exception."),
     CorrectionTier(
         1, "ambient",
         transform="ambient_weights() / ambient_pool(): invert the HS1 "
@@ -373,7 +383,8 @@ CORRECTION_TIERS = (
                  "assumption about the ion's velocity distribution",),
         leaves=("everything downstream of the pool -- estimator bias, "
                 "modelling residuals",),
-        validity="always; the mandatory floor for every reported quantity. "
+        validity="always; the mandatory floor for every reported quantity "
+                 "bar the continuity column (see tier 0). "
                  "Costs variance only mildly (1/nu up-weights the densely "
                  "sampled slow ions).",
         note="T_amb_E and every pool-level quantity live at this tier."),

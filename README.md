@@ -27,7 +27,9 @@ The reported set is declared in code as `pyrometer.physics.REPORTED`:
   at strong driving; `pyrometer.physics.ambient_weights` removes it exactly.
 - **`T_amb_E`**, the ambient mean-relative-energy temperature, for comparability with
   two-temperature and Wannier theory.
-- **`T_lsq`**, the least-squares Boltzmann fit, kept for continuity with prior work.
+- **`T_lsq`**, the least-squares Boltzmann fit, kept for continuity with prior work. It is
+  fitted on the recorded pool, as published values are, and printed with that pool's bias
+  (`T_lsq − T_amb_E`) beside it; it is never the answer.
 - **`Z_K`** and **`dT_coll`**, signed diagnostics of non-Boltzmann shape, with `Q_het` and
   `Q_shape` partitioning its mechanism (`pyrometer.metric`).
 - **`T_u(t)` and `u(t)`**, the same internal temperature and energy as functions of time:
@@ -94,12 +96,13 @@ a message when it is absent. The notebook ships with outputs stripped, and
 and executes it end to end whenever the dev group and `external/` are present,
 so it cannot rot silently.
 
-On its one condition the three estimators read about 552 K (`T_lsq`, the
-published least-squares fit), 547 K (`T_amb_E`) and 539 K (`T_u`, the primary,
-at correction tier 2) — and the same cell shows the step that is not optional,
-since `T_lsq` computed on the recorded pool rather than the ambient one reads
-about 596 K, of which **+44 K is pure recording artefact**. `examples/README.md`
-says what the file is and, at more length, what it is not.
+On its one condition the two answer quantities read about 547 K (`T_amb_E`)
+and 539 K (`T_u`, the primary, at correction tier 2), and the published
+least-squares fit `T_lsq`, on the recorded pool as published, reads about
+600 K. The same cell shows the step that is not optional: the same fit on the
+ambient pool reads about 552 K, so **+48 K of that 600 K is pure recording
+artefact**. `examples/README.md` says what the file is and, at more length,
+what it is not.
 
 ## Running a series of files
 

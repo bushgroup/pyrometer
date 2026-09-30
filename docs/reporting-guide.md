@@ -40,10 +40,10 @@ For one segmented condition, quote these, in this order.
 3. **The width licence verdict**, and the failing gates if any. On a licensed condition, quote
    `σ_u/σ_B` with the canonical band of ±0.015 (lab record, task 14) and `σ_T` labelled as a
    spread. On an exposed condition quote neither as a width.
-4. **`T_lsq`**, only where a comparison with published least-squares values is wanted, with the
-   pool it was fitted on and the fit grid stated. Which pool the column should use is being
-   decided (lab record, task 104), and the reference's `T_lsq` entry says what that decision is
-   waiting on.
+4. **`T_lsq`**, only where a comparison with published least-squares values is wanted: fitted on
+   the recorded pool, as published values are, with its recording bias `T_lsq − T_amb_E` beside
+   it and the fit grid stated (lab record, task 104). It is the one reported quantity taken from
+   the recorded pool, and never the answer.
 5. **The shape diagnostics**: `excess_K` for any comparison between conditions, `Z_K` as a sign
    and an order of magnitude only, and `dT_coll` in kelvin.
 6. **`T_rate`**, where a dissociation threshold is known and a width is being quoted, with its
@@ -112,7 +112,9 @@ happens, so fast ions are over-represented on the ion side only. Every reported 
 the pool reweighted to ambient (`pyrometer.physics.ambient_pool`), which removes that weighting
 exactly for any velocity distribution. Left in, it reaches +307 K (`pyrometer.physics.CORRECTION_TIERS[0].leaves`)
 at the hardest real condition measured, an order of magnitude past every other error term, and it
-is correlated with shape, so no single offset corrects a number that carries it.
+is correlated with shape, so no single offset corrects a number that carries it. The one place it
+appears is beside the continuity column `T_lsq`, as that column's stated bias, because the column
+exists to be compared with published values that carry it too.
 
 ## A worked example
 
@@ -146,10 +148,11 @@ Read it line by line against the order above.
    its time at the turning points of a coherent oscillation. The notebook's exogenous
    `σ_u/σ_B` reads 0.988, and it is not quoted, because on an exposed condition that number is an
    estimator reading rather than a width. `σ_T` is left out for the same reason.
-4. **`T_lsq` is shown both ways** while the pool question is open (lab record, task 104): 552.4 K
-   on the ambient pool and 596.4 K on the recorded pool, whose 44.1 K difference is the recording
-   bias alone. A comparison with a published least-squares value is a comparison with the
-   recorded-pool number, and it has to say so.
+4. **`T_lsq` is 600.2 K on the recorded pool**, the number to set beside a published
+   least-squares value, with its bias against `T_amb_E` of +53.1 K stated beside it. Most of that
+   is the recording rule alone: the same fit on the ambient pool reads 552.4 K, 47.8 K lower, and
+   is shown in section 7 for comparison only. At this pool size the fit's random gas partners move
+   either value by about 2 K.
 5. **The shape is coherent.** `excess_K` is −0.0216, i.e., tail-deficient, the signature of the
    confinement drive; `Z_K` is quoted only to its sign and order of magnitude; `dT_coll` agrees in
    sign.

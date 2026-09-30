@@ -45,16 +45,17 @@ reads a file you do have, and the notebook uses it throughout for that reason.
 
 | | |
 |---|---|
-| `T_lsq`, the published least-squares Boltzmann fit | ≈ 552 K |
+| `T_lsq`, the published least-squares Boltzmann fit, on the recorded pool | ≈ 600 K |
 | `T_amb_E`, the mean relative kinetic energy | ≈ 547 K |
 | `T_u`, the steady-state internal temperature | ≈ 539 K, tier 2 |
 
 Three answers to "how hot is this ion", differing by more than their own
-sampling noise, because they are three different questions. The same cell
-shows the step that is not optional: computed on the recorded pool instead of
-the ambient one, that first number reads ≈ 596 K, and **+44 K of that is pure
-recording artefact** — a row exists because a collision happened, and a fast
-ion collides more often.
+sampling noise, because they are three different questions. The first is
+fitted on the recorded pool because that is what published values are, so it
+is the number to set beside one, never the answer. The same cell shows the
+step that is not optional: on the ambient pool the same fit reads ≈ 552 K, so
+**+48 K of the first number is pure recording artefact**. A row exists because
+a collision happened, and a fast ion collides more often.
 
 An example where all three agreed would teach nothing.
 

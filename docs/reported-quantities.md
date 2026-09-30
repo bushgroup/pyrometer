@@ -181,10 +181,12 @@ run-to-run standard deviation of 0.35 to 0.53 K (lab record, task 07); `lsq_base
 
 **Where it enters:** `pyrometer.physics.lsq_baseline`, `pyrometer.physics.lsq_grid`.
 
-**Report as:** waiting on the development record (lab record, task 104), which is deciding which
-pool the column is fitted on: the recorded pool, as published, with the recording bias stated
-beside it, or the ambient pool, with the recorded-pool fit shown only for comparison. Until that
-is settled, state which pool a quoted `T_lsq` was fitted on, and the grid.
+**Report as:** a continuity column, fitted on the recorded pool as published values are, with
+its recording bias `T_lsq − T_amb_E` stated beside it and the fit grid named (lab record,
+task 104). It is never the answer and never goes beside a shape claim. It is the only reported
+quantity taken from the recorded pool: published values are recorded-pool fits, and the column
+exists to be set beside them. The same fit on the ambient pool matches no published number and
+adds little to `T_amb_E`; where one is shown, label it as a comparison.
 
 **Valid when:** the grid covers the tail, i.e., a fit extended to 4000 m s⁻¹ above about 1000 K
 (lab record, task 30), and the value is compared only with values fitted on the same pool.
