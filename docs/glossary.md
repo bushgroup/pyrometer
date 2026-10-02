@@ -832,7 +832,40 @@ calibrant lie wholly below it.
 **Not to be confused with** a gated guard, the gates of the width licence, or the floor rule.
 
 **Where it enters:** `pyrometer.uimf.UimfFile.global_params`, which carries the time offset, and
-`pyrometer.uimf.MzCalibrator`, which maps it to m/z.
+`pyrometer.uimf.MzCalibrator`, which maps it to m/z; for a clockwork run, `pyrometer.runs.Provenance`
+carries it. Neither reader shifts the m/z axis by it.
+
+### Clockwork run
+*Also:* run, raw file, summed companion, repetition
+
+One acquisition as the newer acquisition software writes it: a raw file with one frame per
+repetition, and a summed companion holding the same repetitions added into one frame.
+
+Each repetition is one fill, activation and readout of the trap. The summed companion has the shape
+the older acquisition files have, and it is what the spectrum is read from. The raw file is kept
+for quality control, and it may be absent. Both files carry the acquisition method's full text and
+its SHA-256. A run is read only once it is finished, and only from files written by that software:
+the older files are read with `pyrometer.uimf` instead.
+
+**Not to be confused with** a frame of the older files, which is one whole acquisition.
+
+**Where it enters:** `pyrometer.runs.open_run`, which returns a `pyrometer.runs.Run` with a
+`pyrometer.runs.Provenance` record, and refuses an unfinished or unprovenanced run with
+`pyrometer.runs.RunError` (lab record, task 112).
+
+### Stored point
+*Also:* per-point offset
+
+A time-of-flight bin that a file stores for one scan, as opposed to the bins it leaves out as
+empty.
+
+Some analyses add a fixed count to every stored point, so a total over a window depends on how many
+points the window holds. The two readers count them differently. `pyrometer.uimf` counts a zero
+the stream writes explicitly as a point. `pyrometer.runs` does not, because its decoder does not
+return one. So the offset is always passed by name and recorded, never assumed.
+
+**Where it enters:** the `per_point_offset` argument of `pyrometer.uimf.bin_points` and
+`pyrometer.runs.Run.binned_spectrum`.
 
 ### Upstream low-m/z deficit
 *Also:* census, turnover

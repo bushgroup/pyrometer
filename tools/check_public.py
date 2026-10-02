@@ -757,6 +757,190 @@ shutil.rmtree(_tmp, ignore_errors=True)
 
 
 print()
+print("--- clockwork runs: pyrometer.runs over mainspring " + "-" * 22)
+# The optional reader. Without the `clockwork` extra this checks only that the
+# module imports and that opening a run says what to install. With it, a
+# synthetic raw + summed pair is written by mainspring's own UimfWriter --
+# WAL mode, completion markers, a client method block -- and read back.
+from pyrometer import runs
+
+try:
+    import mainspring.uimf as _mu
+except ImportError:
+    _mu = None
+check_true("pyrometer.runs imports with or without mainspring", True)
+
+if _mu is None:
+    check_true("without mainspring, open_run names the extra to install",
+               _refuses(lambda: runs.open_run("x.summed.uimf"), runs.RunError))
+    SKIPPED.append("clockwork run round trip skipped -- needs the clockwork "
+                   "extra (uv sync --extra clockwork)")
+else:
+    import hashlib
+    from mainspring.uimf.writer import ParamDef
+    _tmp = tempfile.mkdtemp(prefix="pyrometer-runs-")
+    _g = rng.stream("check-public-runs")
+    _RB, _RW = 8192, 0.5
+    _RSLOPE, _RICEPT, _RTOF = 0.738088, 0.056167, 62000.0
+    _RSCANS, _NREP = 16, 3
+    _METHOD = 'schema_version = 2\n[metadata]\nname = "synthetic"\n'
+
+    # One repetition = a few occupied scans of sparse points. Repetition 1
+    # carries one literal zero point, which mainspring writes into the stream
+    # and does not return as a point -- the stored-point convention below.
+    _reps = {}
+    for _k in range(1, _NREP + 1):
+        _sc = {}
+        for _s in (2, 7, 11):
+            _b = np.sort(_g.choice(np.arange(5000, _RB), 12, replace=False))
+            _sc[_s] = (_b, _g.integers(1, 3000, _b.size).astype(np.int32))
+        _reps[_k] = _sc
+    _zb = _reps[1][7][0][0]
+    _reps[1][7][1][0] = 0
+
+    def _dense(scans):
+        acc = np.zeros(_RB, dtype=np.int64)
+        for _b, _v in scans.values():
+            np.add.at(acc, _b, _v.astype(np.int64))
+        return acc
+
+    _truth = sum(_dense(_r) for _r in _reps.values())
+
+    def _write_run(stem, *, method_hash=None, mark_rep=None, stamp=True):
+        """A synthetic clockwork raw + summed pair; returns the raw path."""
+        h = method_hash or hashlib.sha256(_METHOD.encode("utf-8")).hexdigest()
+        extra = {ParamDef(2001, "ClockworkMethodHash", "System.String"): h,
+                 ParamDef(2002, "ClockworkMethodText", "System.String"): _METHOD,
+                 ParamDef(2003, "ClockworkVersion", "System.String"): "0.0.0",
+                 ParamDef(2005, "ClockworkChannelOffset", "System.Double"): -0.25,
+                 ParamDef(2006, "ClockworkFullScale", "System.Double"): 0.5,
+                 ParamDef(2007, "ClockworkInverted", "System.Int32"): 1}
+        gs = _mu.GlobalSpec(bins=_RB, bin_width_ns=_RW, instrument_name="SYNTHETIC",
+                            time_offset_ns=2000, detector_bits=14, extra=extra)
+        raw = os.path.join(_tmp, stem + ".uimf")
+        summed = os.path.join(_tmp, stem + _mu.SUMMED_SUFFIX)
+        common = dict(scans=_RSCANS, calibration_slope=_RSLOPE,
+                      calibration_intercept=_RICEPT, average_tof_length_ns=_RTOF,
+                      method_frame=1, repetitions=_NREP)
+        with _mu.UimfWriter(raw, gs) as w:
+            for _k, _sc in _reps.items():
+                fr = w.add_frame(_mu.FrameSpec(repetition=_k, **common))
+                w.write_scans(fr, [(s, b.astype(np.int64), v)
+                                   for s, (b, v) in sorted(_sc.items())])
+                if _k != mark_rep:
+                    w.finalise_frame(fr)
+        with _mu.UimfWriter(summed, gs) as w:
+            fr = w.add_frame(_mu.FrameSpec(accumulations=_NREP, **common))
+            per_scan = {}
+            for _sc in _reps.values():
+                for s, (b, v) in _sc.items():
+                    a = per_scan.setdefault(s, np.zeros(_RB, np.int64))
+                    np.add.at(a, b, v.astype(np.int64))
+            w.write_scans(fr, [(s, np.flatnonzero(a), a[a != 0].astype(np.int32))
+                               for s, a in sorted(per_scan.items())])
+            w.finalise_frame(fr)
+        if not stamp:
+            for p in (raw, summed):
+                con = sqlite3.connect(p)
+                con.execute("DELETE FROM Global_Params WHERE ParamName = ?",
+                            (_mu.WRITER_STAMP,))
+                con.commit()
+                con.close()
+        return raw
+
+    _raw = _write_run("good")
+    _listing = sorted(os.listdir(_tmp))
+    with runs.open_run(_raw) as _run:
+        _p = _run.provenance
+        _work = _run._workdir
+        check_true("summed spectrum round-trips at every native TOF bin",
+                   np.array_equal(_run.summed_bins(), _truth))
+        check_true("the repetitions sum to the summed file, bin for bin",
+                   np.array_equal(_run.sum_repetitions(), _truth))
+        _rep_ok = list(_run.repetition_frames()) == [1, 2, 3]
+        for _k in _reps:
+            _sfk = _run.repetition(_k)
+            _d = np.zeros(_RB, dtype=np.int64)
+            np.add.at(_d, _sfk.bin_index, _sfk.intensity.astype(np.int64))
+            _rep_ok &= np.array_equal(_d, _dense(_reps[_k]))
+        check_true("each repetition reads back as written, in repetition order",
+                   _rep_ok)
+        check_true("the literal zero is not a stored point",
+                   _zb not in set(_run.repetition(1).bin_index.tolist()))
+        # The m/z axis is pyrometer.uimf's MzCalibrator above the intercept
+        # clamp (UIMF-Library's two constructions of the same parabola).
+        _cal = uimf.MzCalibrator(_RSLOPE / 1e4, _RICEPT * 1e4, _RW)
+        _above = np.arange(1000, _RB)
+        check_true("m/z axis equals pyrometer.uimf's calibrator above the clamp",
+                   np.allclose(_run.mz_axis()[_above], _cal.bin_to_mz(_above),
+                               rtol=1e-13, atol=0))
+        # The synthetic points sit at bins 5000-8191, m/z 3.25-8.89 here; the
+        # grid starts inside them so its lowest-edge rule is exercised too.
+        _lo_mz, _hi_mz, _w = 4.0, 9.0, 0.01
+        _c, _acc = _run.binned_spectrum(_lo_mz, _hi_mz, _w, per_point_offset=0)
+        _mzb = _run.mz_axis()
+        _in = (_mzb >= _c[0] + _w / 2) & (_mzb < _c[-1] + _w / 2)  # bin_points
+        check_true("the binned-spectrum window holds signal (not a vacuous check)",
+                   _truth[_in].sum() > 0 and _truth[~_in].sum() > 0)
+        check("binned spectrum conserves intensity over its range",
+              float(_acc.sum()), float(_truth[_in].sum()), 0.0)
+        _sf = _run.summed_frame()
+        _npts = int(_in[_sf.bin_index].sum())
+        _c1, _acc1 = _run.binned_spectrum(_lo_mz, _hi_mz, _w, per_point_offset=1)
+        check("per-point offset adds one count per stored (non-zero) point",
+              float(_acc1.sum()), float(_truth[_in].sum() + _npts), 0.0)
+        check_true("binned_spectrum has no default per_point_offset",
+                   _refuses(lambda: _run.binned_spectrum(4.0, 9.0, 0.01),
+                            TypeError))
+        check_true("provenance carries the method, its hash, and the digitizer",
+                   _p.method == {"schema_version": 2,
+                                 "metadata": {"name": "synthetic"}}
+                   and _p.method_hash == hashlib.sha256(
+                       _METHOD.encode("utf-8")).hexdigest()
+                   and _p.detector_bits == 14 and _p.full_scale_v == 0.5
+                   and _p.channel_offset_v == -0.25 and _p.inverted is True
+                   and _p.writer.startswith("mainspring"))
+        check_true("provenance carries the axes, the run shape and the copies' "
+                   "hashes",
+                   _p.bins == _RB and _p.bin_width_ns == _RW
+                   and _p.time_offset_ns == 2000
+                   and _p.calibration_slope == _RSLOPE
+                   and _p.calibration_intercept == _RICEPT
+                   and _p.pusher_period_ns == _RTOF and _p.scans == _RSCANS
+                   and _p.accumulations == _NREP and _p.repetitions == _NREP
+                   and _p.raw_frames == _NREP
+                   and len(_p.summed_sha256) == len(_p.raw_sha256) == 64
+                   and "method" not in _p.as_dict())
+    check_true("the source folder is untouched: no -wal/-shm beside the files",
+               sorted(os.listdir(_tmp)) == _listing)
+    check_true("close removes the private copies", not os.path.exists(_work))
+    with runs.open_run(_raw[:-len(".uimf")] + _mu.SUMMED_SUFFIX) as _run2:
+        check_true("a run opens from its summed path too, raw found beside it",
+                   _run2.provenance.raw_path == os.path.abspath(_raw))
+
+    # The refusals: each is a RunError, and none leaves a copy behind.
+    _before = set(os.listdir(tempfile.gettempdir()))
+    with open(_raw + "-wal", "wb") as _fh:
+        _fh.write(b"\0" * 32)
+    check_true("a run with a hot write-ahead log is refused",
+               _refuses(lambda: runs.open_run(_raw), runs.RunError))
+    os.remove(_raw + "-wal")
+    check_true("a frame without its completion marker is refused",
+               _refuses(lambda: runs.open_run(_write_run("open", mark_rep=2)),
+                        runs.RunError))
+    check_true("a method text that does not hash to its stored hash is refused",
+               _refuses(lambda: runs.open_run(_write_run("bad", method_hash="0" * 64)),
+                        runs.RunError))
+    check_true("a file mainspring did not write is refused",
+               _refuses(lambda: runs.open_run(_write_run("foreign", stamp=False)),
+                        runs.RunError))
+    check_true("a refused open leaves no private copy behind",
+               not {d for d in set(os.listdir(tempfile.gettempdir())) - _before
+                    if d.startswith("pyrometer-run-")})
+    shutil.rmtree(_tmp, ignore_errors=True)
+
+
+print()
 print("--- the worked examples: records, and the anti-rot guard " + "-" * 16)
 # examples/ is tracked, so these run in every clone with no data fetched.
 # What is checked here is that the shipped *records* are intact -- the

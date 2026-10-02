@@ -1,0 +1,449 @@
+"""Reader for clockwork-acquired UIMF runs, decoded through mainspring.
+
+A clockwork acquisition writes each run as a pair: `<stem>.uimf`, one frame per
+repetition, and `<stem>.summed.uimf`, the same repetitions summed into one
+frame -- FALKOR's shape. Both are WAL-mode SQLite files written by mainspring,
+and the method that acquired them travels inside them with its SHA-256. This
+module opens such a pair and hands back the summed spectrum on the native TOF
+axis or a stated m/z grid, the repetitions for QC, and a provenance record.
+The decode is mainspring's; nothing here re-implements it.
+
+**Optional.** mainspring is the `clockwork` extra
+(`uv sync --extra clockwork`), imported only when a run is opened, so
+`import pyrometer.runs` works without it and `open_run` says what to install.
+
+**FALKOR-era files are refused, and stay with `pyrometer.uimf`.** mainspring's
+run-length-zero decode reads the literal 0 an old encoder wrote after a zero
+run clamped at 32768 as one bin of advance, which is `uimf.ZERO_COUNTED`'s
+reading, not the upstream-correct `uimf.ZERO_STRUCTURAL` -- measured bin for
+bin on a FALKOR file (lab record, task 112). mainspring's own writer never
+clamps, so on the files it wrote the two readings coincide. A file is accepted
+only if it carries `MainspringWriter`.
+
+**Every file is read from a private copy.** mainspring opens `mode=ro` without
+`immutable`, and on a WAL-mode file that alone creates `-wal` and `-shm`
+beside it (measured: lab record, task 112). So `open_run` copies each file to a
+temporary directory, opens the copy, and `Run.close` deletes it; the data
+folder is never written. A file with a non-empty `-wal` beside it holds commits
+its `.uimf` has not received, and copying the `.uimf` alone would lose them,
+so it is refused rather than copied.
+
+## What is refused
+
+A run is accepted only when it is finished and says how it was acquired: a
+mainspring writer stamp, no hot write-ahead log, every frame carrying its
+completion marker, no method frame short of its repetitions, a summed file
+that is one frame covering its whole method frame, a usable calibration that
+is the same in every frame of both files, and a `ClockworkMethodText` whose
+SHA-256 equals the stored `ClockworkMethodHash` and is the same text in both
+files. A run whose writer recorded an outcome other than completed is
+refused; one whose writer predates the outcome (`unknown`) is not. A summed
+total below the raw sum is *not* refused -- that is a QC finding about the
+acquisition, not a property of the format.
+
+## The two conventions a caller must state
+
+- **Stored point.** A point is a bin mainspring returns, which is a non-zero
+  intensity: a literal 0 in the stream advances the bin and is not a point.
+  `pyrometer.uimf` keeps such zeros as points, so the same `per_point_offset`
+  inflates the two readers differently wherever literal zeros occur. That is
+  why `Run.binned_spectrum` takes the offset with no default.
+- **The m/z axis** is mainspring's `Calibration`: UIMF-Library's
+  `(slope*(t - intercept))^2` with `t = bin*BinWidth/1000` us, clamped at the
+  intercept so that the first ~100 bins read m/z 0 rather than a mirror image.
+  It is `pyrometer.uimf.MzCalibrator` above the clamp. `TimeOffset` is a
+  recording gate in ns, carried in the provenance and applied by neither
+  reader.
+"""
+
+import hashlib
+import os
+import shutil
+import tempfile
+import tomllib
+from dataclasses import asdict, dataclass
+
+import numpy as np
+
+from .uimf import bin_points
+
+# The run outcomes that do not mean "this run was cut short". `unknown` is
+# what every file from a writer older than the outcome field reports.
+_ACCEPTED_OUTCOMES = ("completed", "unknown")
+
+_EXTRA_HINT = ("pyrometer.runs needs mainspring: install the `clockwork` extra "
+               "(`uv sync --extra clockwork`, or pip install 'pyrometer[clockwork]')")
+
+
+class RunError(Exception):
+    """A run is missing, unfinished, unprovenanced, or not a clockwork run."""
+
+
+def _mu():
+    """`mainspring.uimf`, imported on first use."""
+    try:
+        import mainspring.uimf as mu
+    except ImportError as exc:
+        raise RunError(_EXTRA_HINT) from exc
+    return mu
+
+
+def _sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _float(extra, name):
+    v = extra.get(name)
+    return None if v in (None, "") else float(v)
+
+
+def _int(extra, name):
+    v = extra.get(name)
+    return None if v in (None, "") else int(float(v))
+
+
+@dataclass(frozen=True)
+class Provenance:
+    """What a run's two files say about how it was acquired and written.
+
+    Read by name from `Global_Params` and the frame parameters, never by
+    ParamID: clockwork's IDs are assigned per file. `method` is
+    `method_text` parsed as TOML; `method_hash` is the stored hash, which
+    `open_run` has already checked against the text. `time_offset_ns` is
+    recorded, not applied (module docstring). `bin_width_text` is the string as
+    stored, beside the float, because the writer stores it with float noise.
+    """
+
+    summed_path: str
+    summed_sha256: str
+    raw_path: "str | None"
+    raw_sha256: "str | None"
+    mainspring_version: str
+    mainspring_commit: "str | None"
+    writer: str
+    clockwork_version: "str | None"
+    console_version: "str | None"
+    acquisition_method: "str | None"
+    method_text: str
+    method_hash: str
+    method: dict
+    conditions_text: "str | None"
+    box_state: "str | None"
+    instrument: str
+    date_started: str
+    run_outcome: str
+    detector_bits: "int | None"
+    full_scale_v: "float | None"
+    channel_offset_v: "float | None"
+    inverted: "bool | None"
+    tof_intensity_type: str
+    bins: int
+    bin_width_ns: float
+    bin_width_text: str
+    time_offset_ns: float
+    calibration_slope: float
+    calibration_intercept: float
+    pusher_period_ns: float
+    scans: int
+    accumulations: int
+    repetitions: int
+    raw_frames: "int | None"
+
+    def as_dict(self):
+        """JSON-ready, for a results file. The method text is kept; its parse
+        is dropped as derivable from it."""
+        d = asdict(self)
+        d.pop("method")
+        return d
+
+
+class Run:
+    """One clockwork run, opened from private copies. Use `open_run`.
+
+    Usable as a context manager; `close` removes the copies. The summed
+    file is required, the raw file optional (it is often not kept, or not
+    copied); the repetition accessors raise `RunError` without it.
+    """
+
+    def __init__(self, summed, raw, workdir, provenance):
+        self._summed = summed
+        self._raw = raw
+        self._workdir = workdir
+        self.provenance = provenance
+        self._summed_frame = None
+
+    def close(self):
+        if self._workdir is not None:
+            shutil.rmtree(self._workdir, ignore_errors=True)
+            self._workdir = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+        return False
+
+    def __repr__(self):
+        return f"Run({self.provenance.summed_path!r})"
+
+    def _require_open(self):
+        if self._workdir is None:
+            raise RunError(f"{self!r} is closed")
+
+    def _calibration(self):
+        mu = _mu()
+        p = self.provenance
+        return mu.Calibration(p.calibration_slope, p.calibration_intercept,
+                              p.bin_width_ns)
+
+    # -- the summed spectrum ---------------------------------------------
+
+    def summed_frame(self):
+        """The summed file's one frame as a mainspring `SparseFrame`.
+
+        Scans by TOF bins, sparse -- the source for anything not offered
+        below, such as an arrival-time profile (`scan_axis_ms`).
+        """
+        self._require_open()
+        if self._summed_frame is None:
+            self._summed_frame = self._summed.read_frame(
+                self._summed.frame_numbers()[0])
+        return self._summed_frame
+
+    def summed_bins(self):
+        """Summed spectrum on the native TOF axis: int64, length `bins`.
+
+        Summed over every scan of the summed file. Index `i` is TOF bin `i`;
+        `mz_axis()` is its m/z.
+        """
+        sf = self.summed_frame()
+        acc = np.zeros(sf.bins, dtype=np.int64)
+        np.add.at(acc, sf.bin_index, sf.intensity.astype(np.int64))
+        return acc
+
+    def mz_axis(self):
+        """m/z at every integer TOF bin, mainspring's calibration (module
+        docstring on the clamp below the intercept)."""
+        return self._calibration().mz(np.arange(self.provenance.bins,
+                                                dtype=np.float64))
+
+    def scan_axis_ms(self):
+        """Arrival time of every scan of the summed frame, ms:
+        `scan * AverageTOFLength`."""
+        p = self.provenance
+        return np.arange(p.scans) * p.pusher_period_ns * 1e-6
+
+    def binned_spectrum(self, mz_low, mz_high, bin_width, *, per_point_offset):
+        """Summed spectrum accumulated onto a uniform m/z grid.
+
+        The grid rule is `pyrometer.uimf.bin_points`'s exactly. Every stored
+        point of every scan is binned, and `per_point_offset` is added once
+        per such point -- required, because what a stored point *is* differs
+        between this reader and `pyrometer.uimf` (module docstring).
+        """
+        sf = self.summed_frame()
+        mz = self._calibration().mz(sf.bin_index.astype(np.float64))
+        return bin_points(mz, sf.intensity.astype(np.int64), mz_low, mz_high,
+                          bin_width, per_point_offset)
+
+    # -- repetitions, from the raw file ----------------------------------
+
+    def _require_raw(self):
+        self._require_open()
+        if self._raw is None:
+            raise RunError(f"{self.provenance.summed_path}: no raw file beside "
+                           "it, so no repetitions")
+
+    def repetition_frames(self):
+        """`repetition -> raw frame number`, ascending in repetition."""
+        self._require_raw()
+        g = self._raw.frame_grouping()
+        return dict(sorted((g.repetition[f], f) for f in g.repetition))
+
+    def repetition(self, k):
+        """Repetition `k` (1-based) as a mainspring `SparseFrame`."""
+        frames = self.repetition_frames()
+        if k not in frames:
+            raise RunError(f"{self.provenance.raw_path}: no repetition {k}")
+        return self._raw.read_frame(frames[k])
+
+    def iter_repetitions(self):
+        """Yield `(repetition, SparseFrame)` in repetition order."""
+        for k, frame in self.repetition_frames().items():
+            yield k, self._raw.read_frame(frame)
+
+    def repetition_tic(self):
+        """`repetition -> total ion current`, from the stored `TIC` column in
+        one query -- the cheap QC view; no blob is decoded."""
+        totals = self._raw.frame_totals()
+        return {k: totals.get(f, 0.0) for k, f in self.repetition_frames().items()}
+
+    def sum_repetitions(self):
+        """The raw repetitions summed on the native TOF axis: int64, length
+        `bins` -- to compare against `summed_bins()`."""
+        acc = np.zeros(self.provenance.bins, dtype=np.int64)
+        for _, sf in self.iter_repetitions():
+            np.add.at(acc, sf.bin_index, sf.intensity.astype(np.int64))
+        return acc
+
+
+# -- opening ----------------------------------------------------------------
+
+def _pair(path):
+    """`(summed, raw-or-None)` paths for a raw or a summed path."""
+    mu = _mu()
+    path = os.path.abspath(os.fspath(path))
+    suffix = mu.SUMMED_SUFFIX
+    if path.lower().endswith(suffix):
+        summed = path
+        raw = path[:-len(suffix)] + ".uimf"
+        raw = raw if os.path.isfile(raw) else None
+    elif path.lower().endswith(".uimf"):
+        raw = path if os.path.isfile(path) else None
+        summed = path[:-len(".uimf")] + suffix
+    else:
+        raise RunError(f"{path}: not a .uimf path")
+    if not os.path.isfile(summed):
+        raise RunError(f"{summed}: no summed file -- a run is read from its "
+                       "summed file, the raw file optional (a FALKOR-era file "
+                       "has none: read it with pyrometer.uimf)")
+    return summed, raw
+
+
+def _copy(mu, src, workdir, tag):
+    """Copy `src` into `workdir` and open the copy; refuse a hot WAL."""
+    log = mu.hot_write_ahead_log(src)
+    if log is not None:
+        raise RunError(f"{src}: {os.path.basename(log)} beside it still holds "
+                       "commits -- the run did not close, or is in progress; "
+                       "refused rather than copied without them")
+    dst = os.path.join(workdir, tag + "-" + os.path.basename(src))
+    shutil.copyfile(src, dst)
+    return mu.UimfFile(dst), _sha256(dst)
+
+
+def _check_file(mu, f, src):
+    """The per-file refusals; returns `(global params, method text)`."""
+    g = f.global_params()
+    if not g.written_by:
+        raise RunError(f"{src}: no MainspringWriter stamp -- not a file "
+                       "mainspring wrote; a FALKOR-era file is read with "
+                       "pyrometer.uimf")
+    if g.run_outcome not in _ACCEPTED_OUTCOMES:
+        raise RunError(f"{src}: the writer recorded run outcome "
+                       f"{g.run_outcome!r}")
+    live = f.refresh()
+    if not live.frames:
+        raise RunError(f"{src}: no frames")
+    if live.provisional:
+        raise RunError(f"{src}: frame(s) {sorted(live.provisional)} carry no "
+                       "completion marker")
+    text = g.extra.get("ClockworkMethodText")
+    stored = g.extra.get("ClockworkMethodHash")
+    if not text or not stored:
+        raise RunError(f"{src}: no ClockworkMethodText/ClockworkMethodHash")
+    if hashlib.sha256(text.encode("utf-8")).hexdigest() != stored:
+        raise RunError(f"{src}: ClockworkMethodText does not hash to the stored "
+                       "ClockworkMethodHash")
+    return g, text
+
+
+def _frame_axes(fp, g):
+    return (fp.calibration_slope, fp.calibration_intercept, g.bin_width_ns,
+            fp.average_tof_length_ns, fp.scans)
+
+
+def open_run(path):
+    """Open a clockwork run from its raw or its summed path. See the module
+    docstring for what is refused; every refusal is a `RunError` naming the
+    file and the reason."""
+    mu = _mu()
+    summed_src, raw_src = _pair(path)
+    workdir = tempfile.mkdtemp(prefix="pyrometer-run-")
+    try:
+        summed, summed_sha = _copy(mu, summed_src, workdir, "summed")
+        g, text = _check_file(mu, summed, summed_src)
+        frames = summed.frame_numbers()
+        grouping = summed.frame_grouping()
+        if len(frames) != 1 or not grouping.grouped or not grouping.covers_whole(
+                grouping.method_frame[frames[0]]):
+            raise RunError(f"{summed_src}: not one frame covering its whole "
+                           "method frame -- not a summed companion")
+        fp = summed.frame_params(frames[0])
+        cal = fp.calibration(g.bin_width_ns)
+        if not (cal.done and cal.usable):
+            raise RunError(f"{summed_src}: calibration not done or not usable")
+        axes = _frame_axes(fp, g)
+        repetitions = fp.repetitions
+
+        raw = raw_sha = n_raw = None
+        if raw_src is not None:
+            raw, raw_sha = _copy(mu, raw_src, workdir, "raw")
+            g_raw, text_raw = _check_file(mu, raw, raw_src)
+            if text_raw != text:
+                raise RunError(f"{raw_src}: embeds a different method from "
+                               f"{os.path.basename(summed_src)}")
+            if g_raw.bins != g.bins or g_raw.bin_width_ns != g.bin_width_ns:
+                raise RunError(f"{raw_src}: TOF axis differs from its summed file")
+            rg = raw.frame_grouping()
+            short = [m for m in rg.method_frame_numbers if rg.is_short(m)]
+            if not rg.grouped or short:
+                raise RunError(f"{raw_src}: method frame(s) {short} short of "
+                               "their repetitions" if short else
+                               f"{raw_src}: carries no repetition grouping")
+            raw_frames = raw.frame_numbers()
+            bad = [n for n in raw_frames
+                   if _frame_axes(raw.frame_params(n), g_raw) != axes]
+            if bad:
+                raise RunError(f"{raw_src}: frame(s) {bad[:5]} differ from the "
+                               "summed frame in calibration, pusher period or "
+                               "scans")
+            n_raw = len(raw_frames)
+
+        from mainspring.report import mainspring_commit
+        ex = g.extra
+        inverted = _int(ex, "ClockworkInverted")
+        prov = Provenance(
+            summed_path=summed_src, summed_sha256=summed_sha,
+            raw_path=raw_src, raw_sha256=raw_sha,
+            mainspring_version=_mainspring_version(),
+            mainspring_commit=mainspring_commit(),
+            writer=g.written_by,
+            clockwork_version=ex.get("ClockworkVersion"),
+            console_version=ex.get("ClockworkConsoleVersion"),
+            acquisition_method=ex.get("AcquisitionMethod"),
+            method_text=text, method_hash=ex["ClockworkMethodHash"],
+            method=tomllib.loads(text),
+            conditions_text=ex.get("ClockworkConditions"),
+            box_state=ex.get("ClockworkBoxState"),
+            instrument=g.instrument_name, date_started=g.date_started,
+            run_outcome=g.run_outcome, detector_bits=g.detector_bits,
+            full_scale_v=_float(ex, "ClockworkFullScale"),
+            channel_offset_v=_float(ex, "ClockworkChannelOffset"),
+            inverted=None if inverted is None else bool(inverted),
+            tof_intensity_type=g.tof_intensity_type,
+            bins=g.bins, bin_width_ns=g.bin_width_ns,
+            bin_width_text=ex.get("BinWidth", ""),
+            time_offset_ns=g.time_offset_ns,
+            calibration_slope=fp.calibration_slope,
+            calibration_intercept=fp.calibration_intercept,
+            pusher_period_ns=fp.average_tof_length_ns,
+            scans=fp.scans, accumulations=fp.accumulations,
+            repetitions=repetitions, raw_frames=n_raw,
+        )
+    except BaseException:
+        shutil.rmtree(workdir, ignore_errors=True)
+        raise
+    return Run(summed, raw, workdir, prov)
+
+
+def _mainspring_version():
+    """The installed mainspring's version, or a `RunError` naming the extra."""
+    _mu()
+    import mainspring
+    return mainspring.__version__
