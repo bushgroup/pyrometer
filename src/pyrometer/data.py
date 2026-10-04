@@ -298,6 +298,15 @@ BK_SWEEP_GUARDS = (5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70)
 # results.json is their interface).
 BK_DENSE_GUARDS = tuple(g for g in range(30, 56) if g not in BK_SWEEP_GUARDS)
 
+# Conditions added to the set after its 34-condition guard axis was gated and
+# measured for the tier-3 store (lab record, task 70), kept apart so that
+# `BK_SWEEP_GUARDS + BK_DENSE_GUARDS` keeps meaning that axis. 27 V is the one
+# guard potential of the first clockwork CLOCK campaign that neither ladder
+# covers (lab record, task 116); same generator, adjustables and window.
+# Registered datasets, not benchmark cases, and outside the store: a tier-3
+# correction for one of these travels as a sidecar (`sc.load_correction`).
+BK_EXTRA_GUARDS = (27,)
+
 _UBQ_SWEEP_STEM = ("clock_6.3mm_spacing_12.6UBQ6_15Vamptw_0.0Vamptwoff_"
                    "3.0Torr_{}Vgact_120Vrfampact_943kHzrfact_180degact")
 
@@ -406,8 +415,14 @@ DATASETS.update({
                         " Task 31 dense-arm condition (1 V steps over "
                         "30-55 V for the survival-yield thermokinetics "
                         "figure); same generator and window as the 5 V-step "
-                        "sweep, registered dataset but not a benchmark case."))
-        for g in sorted(BK_SWEEP_GUARDS + BK_DENSE_GUARDS)
+                        "sweep, registered dataset but not a benchmark case.")
+                     + ("" if g not in BK_EXTRA_GUARDS else
+                        " Added after the 34-condition axis of record "
+                        "(BK_EXTRA_GUARDS): the clockwork CLOCK campaign's "
+                        "guard potential that neither ladder covers; same "
+                        "generator and window, registered dataset but not a "
+                        "benchmark case and not in the tier-3 store."))
+        for g in sorted(BK_SWEEP_GUARDS + BK_DENSE_GUARDS + BK_EXTRA_GUARDS)
     ]
 })
 
