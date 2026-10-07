@@ -36,7 +36,8 @@ completion marker, no method frame short of its repetitions, a summed file
 that is one frame covering its whole method frame, a usable calibration that
 is the same in every frame of both files, and a `ClockworkMethodText` whose
 SHA-256 equals the stored `ClockworkMethodHash` and is the same text in both
-files. A run whose writer recorded an outcome other than completed is
+files. The hash is taken over the text as stored or, as clockwork 1.2 defines
+it (its method-file-format doc), with the `file_stem` line left out. A run whose writer recorded an outcome other than completed is
 refused; one whose writer predates the outcome (`unknown`) is not. A summed
 total below the raw sum is *not* refused -- that is a QC finding about the
 acquisition, not a property of the format.
@@ -327,6 +328,17 @@ def _copy(mu, src, workdir, tag):
     return mu.UimfFile(dst), _sha256(dst)
 
 
+def _sha256_text(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _without_file_stem(text):
+    """The method text with its `file_stem` line left out: clockwork 1.2's
+    hashed form, so one method acquired under two stems stamps one hash."""
+    return "".join(line for line in text.splitlines(keepends=True)
+                   if not line.lstrip().startswith("file_stem"))
+
+
 def _check_file(mu, f, src):
     """The per-file refusals; returns `(global params, method text)`."""
     g = f.global_params()
@@ -347,7 +359,7 @@ def _check_file(mu, f, src):
     stored = g.extra.get("ClockworkMethodHash")
     if not text or not stored:
         raise RunError(f"{src}: no ClockworkMethodText/ClockworkMethodHash")
-    if hashlib.sha256(text.encode("utf-8")).hexdigest() != stored:
+    if stored not in (_sha256_text(text), _sha256_text(_without_file_stem(text))):
         raise RunError(f"{src}: ClockworkMethodText does not hash to the stored "
                        "ClockworkMethodHash")
     return g, text
