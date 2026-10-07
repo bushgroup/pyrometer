@@ -116,10 +116,14 @@ TIER_CAP = 2
 # The same ambient-pool drive-axis gate the tier-3 licence uses
 # (sc.license_condition); shared, not duplicated, so the two cannot drift.
 GATE_BIMODALITY_MAX = sc.BIMODALITY_LICENCE_MAX
+# ...and its duration floor: a segment shorter than the plateaus the
+# threshold was set on leaves the verdict undetermined (lab record, task 107).
+GATE_MIN_SPAN_US = sc.BIMODALITY_MIN_SPAN_US
 
 
 def segment_gate(v_ion, rng, *, bimodality_max=GATE_BIMODALITY_MAX,
-                 drive_axis=1, T_gas=T_GAS, mg_da=MG_DA):
+                 drive_axis=1, T_gas=T_GAS, mg_da=MG_DA, span_us=None,
+                 min_span_us=GATE_MIN_SPAN_US):
     """The width-trust verdict for a whole segmented condition.
 
     `sc.bimodality` of the ambient-resampled `drive_axis` component of the
@@ -127,6 +131,17 @@ def segment_gate(v_ion, rng, *, bimodality_max=GATE_BIMODALITY_MAX,
     `sc.license_condition`'s bimodality leg, computed at the scale it was
     calibrated at; `window_report` evaluates it once and stamps every window
     of the segment with the result.
+
+    `span_us`, if given, is the segment's duration, and a segment shorter
+    than `min_span_us` is returned **undetermined** (`passed` False,
+    `undetermined` True): the statistic follows the ion's positional
+    history, which decorrelates over 45-500 us, so a short segment sees a
+    near-fixed micromotion amplitude and reads bimodal whatever its event
+    count, while a long one averages over amplitudes (lab record, task 107;
+    `sc.BIMODALITY_MIN_SPAN_US`). `window_report` passes its trace span.
+    Without `span_us` the floor is not applied -- for a pool whose time base
+    is synthetic, or a verdict the caller has already placed at segment
+    scale.
 
     **Why it is not evaluated per window** (lab record, task 57, which
     replaced a per-window threshold calibrated on synthetic i.i.d. pools).
@@ -161,11 +176,16 @@ def segment_gate(v_ion, rng, *, bimodality_max=GATE_BIMODALITY_MAX,
     v_ion = np.asarray(v_ion)
     v_amb, _ = physics.ambient_pool(v_ion, rng, T_gas=T_gas, mg=mg_da * DA)
     bim = float(sc.bimodality(v_amb[:, drive_axis]))
+    undetermined = bool(span_us is not None
+                        and float(span_us) < float(min_span_us) - 1e-6)
     return {"n_events": int(v_ion.shape[0]),
             "bimodality_ambient": bim,
             "bimodality_max": float(bimodality_max),
             "drive_axis": int(drive_axis),
-            "passed": bool(bim <= float(bimodality_max))}
+            "span_us": None if span_us is None else float(span_us),
+            "min_span_us": float(min_span_us),
+            "undetermined": undetermined,
+            "passed": bool(bim <= float(bimodality_max)) and not undetermined}
 
 
 def window_gates(v_w, rng, segment, *, min_events=MIN_EVENTS, drive_axis=1,
@@ -189,6 +209,10 @@ def window_gates(v_w, rng, segment, *, min_events=MIN_EVENTS, drive_axis=1,
       be trusted (lab record, tasks 54, 56); the temperature/energy means
       stay reportable at tier 2 -- see the module docstring. Every window of
       one segment carries the same verdict.
+    * `"segment_span"` -- the segment was too short for its verdict to be
+      read at all (`segment["undetermined"]`, lab record, task 107). The
+      width channel is withheld exactly as for `"bimodality"`, but the
+      condition is not thereby exposed: it is unread.
 
     `gates["bimodality_ambient"]` is this window's own value of the
     statistic. It is reported as a **diagnostic only**: at window scale it is
@@ -207,14 +231,19 @@ def window_gates(v_w, rng, segment, *, min_events=MIN_EVENTS, drive_axis=1,
                  "min_events": int(min_events),
                  "bimodality_max": float(segment["bimodality_max"]),
                  "segment_bimodality":
-                     float(segment["bimodality_ambient"])}}
+                     float(segment["bimodality_ambient"]),
+                 "segment_span_us": segment.get("span_us"),
+                 "min_span_us": float(segment.get("min_span_us",
+                                                  GATE_MIN_SPAN_US))}}
     if n < int(min_events):
         gates["failed"].append("min_events")
         gates["passed"] = False
         return gates, None, None
     v_amb, diag = physics.ambient_pool(v_w, rng, T_gas=T_gas, mg=mg_da * DA)
     gates["bimodality_ambient"] = float(sc.bimodality(v_amb[:, drive_axis]))
-    if not segment["passed"]:
+    if segment.get("undetermined", False):
+        gates["failed"].append("segment_span")
+    elif not segment["passed"]:
         gates["failed"].append("bimodality")
     gates["passed"] = not gates["failed"]
     return gates, v_amb, diag
@@ -324,7 +353,12 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
     `sc.license_condition` run on the same pool. That makes the segmentation
     prerequisite load-bearing in one more place: hand this function a pooled
     activation sequence rather than one condition and the gate averages over
-    it (`pyrometer.metric.detect_pooling` first).
+    it (`pyrometer.metric.detect_pooling` first). The trace's own span is
+    handed to `segment_gate`, so a trace shorter than `GATE_MIN_SPAN_US`
+    gets an **undetermined** segment verdict and its width channel is
+    withheld on every window under the gate name `"segment_span"` (lab
+    record, task 107) -- a precomputed `segment=` carries its own verdict
+    and is not re-judged.
 
     One tier for the whole trace: `resolve_tier(case, tier)` is called once
     and its result stamps every window (the `tiered_report_set` mechanism),
@@ -354,13 +388,13 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
     mu = mi * mg / (mi + mg)
 
     resolved = resolve_tier(case, tier)
+    t0, t1 = float(tof.min()), float(tof.max())
     if segment is None:
         segment = segment_gate(
             v_ion, stream("timeseries:{}:segment".format(label)),
             bimodality_max=bimodality_max, drive_axis=drive_axis,
-            T_gas=T_gas, mg_da=mg_da)
+            T_gas=T_gas, mg_da=mg_da, span_us=t1 - t0)
 
-    t0, t1 = float(tof.min()), float(tof.max())
     n_win = max(1, int((t1 - t0) / float(window_us)))
     edges = np.linspace(t0, t1 + 1e-6, n_win + 1)
 
@@ -431,7 +465,8 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
                       "failed": list(gates["failed"]),
                       "mode": gate_mode, "thresholds": gates["thresholds"]},
         })
-        if "bimodality" in gates["failed"] and gate_mode == "mask":
+        if gate_mode == "mask" and ("bimodality" in gates["failed"]
+                                    or "segment_span" in gates["failed"]):
             rec["sigma_u"] = float("nan")
             rec["sig_ratio"] = float("nan")
             rec["sigma_T"] = float("nan")
@@ -848,7 +883,8 @@ def ordered_width_report(v_ion, tof, m_da, hc, period_us, *, label=None,
     if segment is None:
         segment = segment_gate(
             v_ion, stream("timeseries:ordered:{}:segment".format(label)),
-            drive_axis=drive_axis, T_gas=T_gas, mg_da=mg_da)
+            drive_axis=drive_axis, T_gas=T_gas, mg_da=mg_da,
+            span_us=t_last - t_first)
 
     acc = _PhaseAccum(t_first, period, n_phase_bins, t0, t1)
     S1, S2, n = _replay_moments(
@@ -1018,7 +1054,8 @@ def transition_lag(t_ref, y_ref, t_probe, y_probe, tmid_guess, *,
 
 __all__ = ["WINDOW_US", "MC_N_ENS", "MC_N_STEPS", "MIN_EVENTS", "TIER_CAP",
            "WINDOW_N_SHARDS", "WINDOW_N_BLOCKS",
-           "GATE_BIMODALITY_MAX", "segment_gate", "window_gates",
+           "GATE_BIMODALITY_MAX", "GATE_MIN_SPAN_US", "segment_gate",
+           "window_gates",
            "resolve_tier", "window_report", "model_series",
            "ORDERED_N_ENS", "ORDERED_TRACE_N_ENS", "ORDERED_PHASE_BINS",
            "ORDERED_BURN_CYCLES", "ORDERED_BURN_MIN_US", "ORDERED_MIN_CYCLES",

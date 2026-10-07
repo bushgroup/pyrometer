@@ -482,7 +482,12 @@ beside any tier-3 temperature.
 **Valid when:** evaluated once per segmented condition, on one ion's trajectory, from a drive
 known to be a programmed deterministic waveform. A segment too short for three of the longest
 dwell windows, about 150 µs (lab record, task 98), leaves the heterogeneity gate undetermined
-rather than failed.
+rather than failed, and a segment shorter than 3200 µs (`pyrometer.sc.BIMODALITY_MIN_SPAN_US`)
+leaves the bimodality gate undetermined, so the licence refuses it on its
+`pool_spans_calibration_duration` reason (lab record, task 107). A single realization near the
+onset of the bimodal regime is a single draw: on the 2+ bradykinin guard axis the verdicts between
+43 and 55 V scatter across the ceiling at every pool length flown, up to 30 ms (lab record, task
+107).
 
 ### Heterogeneity gate
 *Also:* `Q_het` gate
@@ -514,15 +519,26 @@ not be bimodal.
 
 The side-to-centre density ratio of the [driven component](glossary.md#drive) on the ambient pool
 must sit at or below 1.2 (`pyrometer.sc.BIMODALITY_LICENCE_MAX`). A thermal component reads 1, and
-licensed real pools read 1.00 to 1.04, whereas a deterministic oscillation that holds the ion near
-a fixed speed piles density at the turning points and reads well above the ceiling (lab record,
-task 53). It catches the channels the heterogeneity gate cannot see. The ratio is read off a
-weighted resample, so repeat evaluations on one pool agree to 0.02 (lab record, task 53).
+licensed real pools read 1.00 to 1.19 (lab record, task 70), whereas a deterministic oscillation
+that holds the ion near a fixed speed piles density at the turning points and reads well above the
+ceiling (lab record, task 53). It catches the channels the heterogeneity gate cannot see. The ratio
+is read off a weighted resample, so repeat evaluations on one pool agree to 0.02 (lab record,
+task 53).
+
+The ratio is a property of the pool's duration, not of its event count. The micromotion amplitude
+follows where the ion sits, and the ion's position along the drive axis decorrelates over 45 to
+500 µs, so a short pool sees a near-fixed amplitude and reads bimodal however many events it holds,
+while a whole plateau thinned to a tenth of its events keeps its value (lab record, task 107). The
+gate is therefore read only on a pool of at least 3200 µs (`pyrometer.sc.BIMODALITY_MIN_SPAN_US`),
+the plateau length its ceiling was set on; a shorter pool leaves it undetermined.
 
 **Where it enters:** `pyrometer.sc.bimodality`, `pyrometer.sc.license_condition` (its
-`no_bimodal_driven_component` reason).
+`no_bimodal_driven_component` and `pool_spans_calibration_duration` reasons),
+`pyrometer.timeseries.segment_gate`.
 
-**Report as:** the ratio beside its ceiling, with the drive axis named.
+**Report as:** the ratio beside its ceiling, with the drive axis named, and the pool's duration.
 
 **Valid when:** the drive axis is known from the geometry, which a trajectory file does not
-record.
+record, and the pool spans the floor. Near the onset of the bimodal regime the ratio on one
+realization scatters across the ceiling at every pool length flown, so a verdict there is one
+realization's, not the condition's (lab record, task 107).

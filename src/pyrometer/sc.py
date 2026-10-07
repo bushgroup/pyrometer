@@ -1156,12 +1156,27 @@ def measured_cases():
 #     variation as noise), and the model structure that produces that
 #     periodic following also produces a strongly bimodal driven component.
 #     Neither gate alone certifies the condition.
+#
+# The bimodality leg is read only on a pool at least as long as the plateaus
+# its ceiling was set on (`BIMODALITY_MIN_SPAN_US`; lab record, tasks 57 and
+# 107). The statistic follows the ion's positional history, not its event
+# count: the drive-axis position decorrelates over 45-500 us, a window that
+# holds few such times sees a near-fixed micromotion amplitude and reads
+# bimodal however many events it contains, and whole plateaus thinned to a
+# tenth of their events keep their value. A shorter pool therefore leaves the
+# leg undetermined -- the same outcome `Q_het` has on a window too short for
+# its dwell ladder -- rather than passed or failed. The floor is a necessary
+# condition, not a sufficient one: near the onset of the bimodal regime the
+# verdict on a single realization scatters across the ceiling at every pool
+# length measured, up to 30 ms (lab record, task 107).
 # ---------------------------------------------------------------------------
 
 Q_HET_WIDTH_THRESHOLD = 0.0225   # where canonical internal width breaks
 Q_HET_LICENCE_MAX = Q_HET_WIDTH_THRESHOLD / 10.0
-BIMODALITY_LICENCE_MAX = 1.2     # measured 1.00-1.04 on licensed conditions;
+BIMODALITY_LICENCE_MAX = 1.2     # licensed conditions read 1.00-1.19;
                                  # periodic following produces 2.4-2.5
+BIMODALITY_MIN_SPAN_US = 3200.0  # the plateau length the ceiling was set on;
+                                 # a shorter pool leaves the leg undetermined
 DWELL_TAUS_US = (0.9, 2.0, 8.0, 20.0, 50.0)
 DWELL_MIN_US = 8.0               # windows the internal energy can follow
 
@@ -1170,7 +1185,11 @@ def bimodality(v_comp, n_bins=61):
     """Side/centre density ratio of one velocity component.
 
     1.0 is a single-peaked (thermal) component; a coherent oscillation with
-    a near-fixed |v| piles density at +/-|v| and reads well above it.
+    a near-fixed |v| piles density at +/-|v| and reads well above it. The
+    ratio saturates at 1.0 (it moves only once a central dip appears) and on
+    a real trajectory it is a function of the pool's duration in positional
+    correlation times, not of its event count -- read it on a pool of at
+    least `BIMODALITY_MIN_SPAN_US` (lab record, task 107).
     """
     lim = np.percentile(np.abs(v_comp), 99.9)
     h, _ = np.histogram(v_comp, bins=n_bins, range=(-lim, lim), density=True)
@@ -1194,6 +1213,12 @@ def license_condition(v_ion, tof, m_da, rng, T_u_est=None, drive_axis=1,
     duration, for that rate; it defaults to the span the events themselves
     cover, which is the same thing to within one inter-event gap, but pass
     the segment's nominal window when reproducing an archived placement.
+
+    The same span decides the `pool_spans_calibration_duration` reason: a
+    pool shorter than `BIMODALITY_MIN_SPAN_US` cannot be licensed, because
+    its bimodality leg is undetermined (the comment block above says why),
+    and the returned `bimodality_undetermined` flag says so. The measured
+    ratio is still reported for such a pool, as a diagnostic.
 
     Returns a dict with the licence verdict, its reasons, the drive-matching
     target (`T_amb_E` with its contiguous-block bootstrap sd) and the
@@ -1250,28 +1275,34 @@ def license_condition(v_ion, tof, m_da, rng, T_u_est=None, drive_axis=1,
     q_longest = float(dwell[-1]["Q_het"]) if dwell else float("nan")
     q_decays = bool(len(dwell) >= 2 and q_longest <= dwell[0]["Q_het"])
 
+    span_eval_us = span_s * 1e6
+    spans_floor = bool(span_eval_us >= BIMODALITY_MIN_SPAN_US - 1e-6)
     reasons = {
         "mechanism_not_mixture": verdict != "mixture",
         "Q_het_below_licence": bool(q_longest <= Q_HET_LICENCE_MAX),
         "Q_het_decays_over_dwell_windows": q_decays,
         "no_bimodal_driven_component":
             bool(bim_amb <= BIMODALITY_LICENCE_MAX),
+        "pool_spans_calibration_duration": spans_floor,
     }
     return {
         "licensed": all(reasons.values()), "reasons": reasons,
         "verdict": verdict, "n_events": int(v_ion.shape[0]),
+        "span_us": float(span_eval_us),
         "Q_het_spectrum": spectrum, "Q_het_dwell_max": q_dwell_max,
         "Q_het_longest_window": q_longest,
         "T_amb_E": float(T_amb_E), "sd_T_amb_E": sd_T_amb_E,
         "v2_amb": v2_amb, "ess_frac": diag["ess_frac"],
         "bimodality_recorded": bim_rec, "bimodality_ambient": bim_amb,
+        "bimodality_undetermined": not spans_floor,
         "drive_axis": int(drive_axis),
         "nu_coll_s": float(nu_coll), "gamma_drag": gamma,
         "nu_drag_s": float(nu_drag), "omega_rad_s": omega_rad_s,
         "omega_over_nu_drag": ratio,
         "Z_K": rec["Z_K"], "excess_K": rec["excess_K"],
         "gates": {"max_Q_het": Q_HET_LICENCE_MAX,
-                  "max_bimodality": BIMODALITY_LICENCE_MAX},
+                  "max_bimodality": BIMODALITY_LICENCE_MAX,
+                  "min_span_us": BIMODALITY_MIN_SPAN_US},
     }
 
 
@@ -1798,4 +1829,4 @@ __all__ = ["NoDrive", "CoherentDrive", "DriftDrive", "NoiseDrive", "run",
            "sc_vs_exogenous", "measure_correction", "zero_field_control",
            "make_drive", "run_sharded", "merge_runs",
            "Q_HET_WIDTH_THRESHOLD", "Q_HET_LICENCE_MAX",
-           "BIMODALITY_LICENCE_MAX"]
+           "BIMODALITY_LICENCE_MAX", "BIMODALITY_MIN_SPAN_US"]

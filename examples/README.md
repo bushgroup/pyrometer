@@ -104,10 +104,12 @@ one realization of a stochastic collision simulation. Specifically:
   task 105), and the least-squares baseline draws its gas partners fresh on
   every call. Re-running moves the numbers above by a kelvin or two; the
   *differences* between them on one pool are much steadier.
-- **Not a place to read a licence off a short pool.** The 2+ file's own
-  436 µs pool narrowly fails the licence's bimodality gate, a histogram
-  statistic that scatters on short pools. Its licence of record was taken on
-  ten times the length. The walkthrough shows both.
+- **Not a place to read a licence off a short pool.** The licence refuses
+  the 2+ file's own 436 µs pool as shorter than the bimodality gate's
+  3200 µs floor: that statistic follows where the ion sits, and a pool this
+  short samples the ion's position only a few times over, so it reads high
+  whatever its event count. Its licence of record was taken on ten times the
+  length. The walkthrough shows both.
 - **Not safe to extend without re-checking.** The 2+ ion was flown at this
   condition for ten times the file's length without reaching the board. Held
   continuously at its own condition, the 1+ ion reaches the board at around

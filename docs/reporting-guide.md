@@ -103,10 +103,14 @@ both at a true width of 1.50 to 1.54 in nitrogen (lab record, task 60). For the 
 package's corrections cover, stochastic heating is excluded because the drive is a programmed
 radiofrequency waveform whose coherent component is measured, not because the gates passed. Note
 that the licence is a condition on the second moment only, so `T_u`, `T_amb_E` and the tier-3
-corrections do not move when a width is withdrawn. The bimodality gate is also a histogram
-statistic, so on a short pool its own counting noise pushes it up: 436 µs windows of a condition
-whose full plateau reads 1.00 cross the ceiling three times in seven (lab record, task 105). Take
-the licence on a pool of plateau length, and do not read a verdict off a short one.
+corrections do not move when a width is withdrawn. The bimodality gate also needs time, not events:
+the statistic follows where the ion sits, and a pool of a few hundred microseconds sees a near-fixed
+micromotion amplitude, so 436 µs windows of a condition whose full plateau reads 1.00 cross the
+ceiling three times in seven while the same plateau thinned to a tenth of its events does not (lab
+record, tasks 105 and 107). The licence therefore refuses any pool shorter than 3200 µs
+(`pyrometer.sc.BIMODALITY_MIN_SPAN_US`) as undetermined. Even at that length a verdict near the
+onset of the bimodal regime belongs to the one realization it was read on, and two flights at the
+same voltages can disagree (lab record, task 107).
 
 **The temperature-mixture branch is real, but only under a gated guard.** A guard switched between
 two voltages with a period long against the ion's internal relaxation time produces a genuine
@@ -170,11 +174,12 @@ Read the line against the order above.
 3. **The width is licensed, on the licence of record.** `σ_u/σ_B` = 0.999 is quoted as a width,
    inside its canonical band, and `σ_T` = 41.5 K as the ion-to-ion spread. The licence is the one
    recorded in the sidecar, taken on the 4 360 µs flight, not a re-run on this file. On its own
-   436 µs pool this file's bimodality gate reads 1.23, just over its ceiling of 1.2, because that
-   gate is a histogram statistic that scatters on a short pool. The same condition's full sweep
-   plateau reads 1.00, and 436 µs windows cut from it fail the ceiling three times in seven (lab
-   record, task 105). The companion shows both licence records, and shows the 1+ example refused
-   at every pool size.
+   436 µs pool this file's bimodality gate reads 1.23, just over its ceiling of 1.2, and the
+   licence refuses the pool outright as shorter than its 3200 µs floor: the statistic follows the
+   ion's position, which a pool this short samples only a few times over. The same condition's
+   full sweep plateau reads 1.00, and 436 µs windows cut from it fail the ceiling three times in
+   seven (lab record, tasks 105 and 107). The companion shows both licence records, and shows the
+   1+ example refused at every pool size.
 4. **`T_lsq` is 778.5 K on the recorded pool**, the number to set beside a published
    least-squares value, with its bias against `T_amb_E` of +99.3 K stated beside it. Most of that
    is the recording rule alone: the same fit on the ambient pool reads 694.2 K, 84.4 K lower, and

@@ -80,8 +80,11 @@ Columns of the CSV, in order (`COLUMNS`):
   T_amb_E_sd_K      its contiguous-block bootstrap sd, K
   licensed          `yes` if every licence gate passed, else `no`
   failing_gates     the gates that failed, `;`-separated, else empty; a
-                      `Q_het` gate the window was too short to take is
-                      marked `(undetermined)`
+                      gate the window was too short to take is marked
+                      `(undetermined)` -- the `Q_het` gates below ~150 us,
+                      the bimodality gate below 3200 us
+                      (`sc.BIMODALITY_MIN_SPAN_US`), whose companion reason
+                      `pool_spans_calibration_duration` then fails
   shape_verdict     `metric.classify` on the recorded pool (boltzmann /
                       coherent / mixture)
   n_events          events inside the CLOCK window
@@ -136,9 +139,11 @@ HC_PROFILE = "peptide"
 #: Fewer events than this in the CLOCK window is an error row, not a number.
 #: A guard against a mistyped window, not a precision criterion: the example
 #: file carries ~160 events per microsecond. The licence has its own, stricter
-#: floor in time rather than events -- its `Q_het` gates need three whole
+#: floors in time rather than events -- its `Q_het` gates need three whole
 #: windows of the longest dwell time (50 us), so on a CLOCK window shorter than
-#: ~150 us they are undetermined, and the row says so (`failing_gates`).
+#: ~150 us they are undetermined, and its bimodality gate needs the plateau
+#: length its ceiling was set on (`sc.BIMODALITY_MIN_SPAN_US`, 3200 us), so a
+#: shorter window cannot be licensed at all; the row says so (`failing_gates`).
 MIN_EVENTS = 5000
 
 GASES = ("n2",)
@@ -291,15 +296,20 @@ def estimate_file(path, *, m_da, natoms, clock_lo_us, clock_hi_us, n_ions=1,
 
 
 def _failing(lic):
-    """The licence gates that did not pass, `;`-separated. A `Q_het` gate the
-    window was too short to evaluate is named `...(undetermined)`, because
-    it did not fail -- it could not be taken."""
-    undetermined = not np.isfinite(lic["Q_het_longest_window"])
+    """The licence gates that did not pass, `;`-separated. A gate the window
+    was too short to evaluate is named `...(undetermined)`, because it did
+    not fail -- it could not be taken: the `Q_het` gates below ~150 us
+    (fewer than three of the longest dwell windows), the bimodality gate
+    below `sc.BIMODALITY_MIN_SPAN_US` (the `pool_spans_calibration_duration`
+    reason then fails in its place)."""
+    q_undetermined = not np.isfinite(lic["Q_het_longest_window"])
+    b_undetermined = bool(lic.get("bimodality_undetermined", False))
     out = []
     for k, ok in lic["reasons"].items():
         if not ok:
-            out.append(k + ("(undetermined)" if undetermined
-                            and k.startswith("Q_het") else ""))
+            und = ((q_undetermined and k.startswith("Q_het"))
+                   or (b_undetermined and k == "no_bimodal_driven_component"))
+            out.append(k + ("(undetermined)" if und else ""))
     return ";".join(out)
 
 

@@ -1111,9 +1111,14 @@ else:
     v_rec, tof_rec = benchmark.record(
         benchmark.thermal_ambient(90_000, MI, 485.0, g), g)
     _span = float(tof_rec[-1] - tof_rec[0])
+    # The synthetic time base (benchmark.DT_US) makes these pools a few
+    # hundred us long, below the bimodality gate's duration floor, so the
+    # segment verdict is placed here without the floor (segment_gate's
+    # documented use) and the floor itself is checked below.
+    _seg_rec = timeseries.segment_gate(v_rec, g, drive_axis=0)
     rep = timeseries.window_report(v_rec, tof_rec, M_DA, hc,
                                    window_us=_span / 3.0 * (1.0 - 1e-9),
-                                   drive_axis=0)
+                                   drive_axis=0, segment=_seg_rec)
     _rows = rep["windows"]
     check_true("3 windows, none masked, one shared tier-2 stamp",
                rep["n_windows"] == 3 and rep["n_masked"] == 0
@@ -1140,7 +1145,9 @@ else:
     _span0 = float(tof0[-1] - tof0[0])
     rep0 = timeseries.window_report(v0_rec, tof0, M_DA, hc,
                                     window_us=_span0 / 3.0 * (1.0 - 1e-9),
-                                    drive_axis=0)
+                                    drive_axis=0,
+                                    segment=timeseries.segment_gate(
+                                        v0_rec, g, drive_axis=0))
     for _i, _r in enumerate(rep0["windows"]):
         check("zero-field window {} T_u".format(_i), _r["T_u"], T_GAS,
               4.0, "K")
@@ -1167,8 +1174,12 @@ else:
 
     _v_ok, _t_ok = _trace(_va, _ta, _va2, _ta2, _va[:200])
     _w = float(_t_ok.max() - _t_ok.min()) / 3.0 * (1.0 - 1e-9)
+    # Segment verdicts placed without the duration floor (synthetic time
+    # base, see above); the floor has its own block after this one.
+    _seg_ok = timeseries.segment_gate(_v_ok, g, drive_axis=0)
     rep_ok = timeseries.window_report(_v_ok, _t_ok, M_DA, hc, window_us=_w,
-                                      gate_mode="mask", drive_axis=0)
+                                      gate_mode="mask", drive_axis=0,
+                                      segment=_seg_ok)
     _ro = rep_ok["windows"]
     check_true("certified segment: only min_events masks, and only its window",
                rep_ok["segment"]["passed"]
@@ -1183,8 +1194,10 @@ else:
                set(_ro[2].keys()) == set(_ro[0].keys()))
 
     _v_ex, _t_ex = _trace(_vb, _tb, _vb2, _tb2, _vb[:200])
+    _seg_ex = timeseries.segment_gate(_v_ex, g, drive_axis=0)
     rep_m = timeseries.window_report(_v_ex, _t_ex, M_DA, hc, window_us=_w,
-                                     gate_mode="mask", drive_axis=0)
+                                     gate_mode="mask", drive_axis=0,
+                                     segment=_seg_ex)
     _rm = rep_m["windows"]
     check_true("exposed segment: bimodality masks every window's widths",
                not rep_m["segment"]["passed"]
@@ -1198,7 +1211,8 @@ else:
                and rep_m["n_masked"] == 1
                and rep_m["n_width_masked"] == 2)
     rep_f = timeseries.window_report(_v_ex, _t_ex, M_DA, hc, window_us=_w,
-                                     gate_mode="flag", drive_axis=0)
+                                     gate_mode="flag", drive_axis=0,
+                                     segment=_seg_ex)
     _rf = rep_f["windows"]
     check_true("flag mode: values reported with flags; min_events still masks",
                np.isfinite(_rf[0]["T_u"]) and np.isfinite(_rf[0]["sig_ratio"])
@@ -1210,13 +1224,84 @@ else:
     # a half-coherent pool is judged as a pool, not window by window.
     _v_mix, _t_mix = _trace(_va, _ta, _vb, _tb, _va[:200])
     rep_x = timeseries.window_report(_v_mix, _t_mix, M_DA, hc, window_us=_w,
-                                     gate_mode="mask", drive_axis=0)
+                                     gate_mode="mask", drive_axis=0,
+                                     segment=timeseries.segment_gate(
+                                         _v_mix, g, drive_axis=0))
     check_true("a pooled trace gets one segment verdict, not per-window ones",
                len({tuple(w["gates"]["failed"])
                     for w in rep_x["windows"][:2]}) == 1
                and rep_x["windows"][0]["gates"]["thresholds"][
                    "segment_bimodality"]
                == rep_x["segment"]["bimodality_ambient"])
+
+    # The duration floor (lab record, task 107). The bimodality statistic
+    # follows the ion's positional history, so a segment shorter than the
+    # plateaus its ceiling was calibrated on is unread, not passed: the
+    # verdict is undetermined, the width channel withheld under its own
+    # gate name, and the tier-2 means untouched. A thermal trace of ~400 us
+    # is such a segment; the same pool with its span declared at the floor
+    # is not.
+    rep_s = timeseries.window_report(_v_ok, _t_ok, M_DA, hc, window_us=_w,
+                                     gate_mode="mask", drive_axis=0)
+    _rs = rep_s["windows"]
+    check_true("a trace below the duration floor gets an undetermined segment "
+               "verdict and its widths withheld as segment_span",
+               rep_s["segment"]["undetermined"]
+               and not rep_s["segment"]["passed"]
+               and rep_s["segment"]["span_us"] < timeseries.GATE_MIN_SPAN_US
+               and _rs[0]["gates"]["failed"] == ["segment_span"]
+               and _rs[1]["gates"]["failed"] == ["segment_span"]
+               and np.isnan(_rs[0]["sig_ratio"]) and np.isfinite(_rs[0]["T_u"])
+               and _rs[0]["gates"]["thresholds"]["min_span_us"]
+               == timeseries.GATE_MIN_SPAN_US
+               and rep_s["n_width_masked"] == 2 and rep_s["n_masked"] == 1)
+    check_true("the floor is sc.BIMODALITY_MIN_SPAN_US, shared not duplicated",
+               timeseries.GATE_MIN_SPAN_US == sc.BIMODALITY_MIN_SPAN_US)
+    _sg_at = timeseries.segment_gate(_v_ok, g, drive_axis=0,
+                                     span_us=timeseries.GATE_MIN_SPAN_US)
+    _sg_under = timeseries.segment_gate(_v_ok, g, drive_axis=0,
+                                        span_us=timeseries.GATE_MIN_SPAN_US - 1.0)
+    check_true("segment_gate: at the floor the verdict is read, one us under "
+               "it is undetermined, the statistic reported either way",
+               _sg_at["passed"] and not _sg_at["undetermined"]
+               and _sg_under["undetermined"] and not _sg_under["passed"]
+               and np.isfinite(_sg_under["bimodality_ambient"]))
+    # ...and the licence itself: the same short thermal pool cannot be
+    # licensed on its own evidence, its bimodality reason is flagged
+    # undetermined, and declaring the plateau span restores the leg.
+    _lic_short = sc.license_condition(_va, _ta, M_DA, g, drive_axis=0)
+    _lic_span = sc.license_condition(_va, _ta, M_DA, g, drive_axis=0,
+                                     span_us=sc.BIMODALITY_MIN_SPAN_US)
+    check_true("license_condition refuses a pool below the duration floor on "
+               "that reason, with the bimodality leg flagged undetermined",
+               not _lic_short["licensed"]
+               and not _lic_short["reasons"]["pool_spans_calibration_duration"]
+               and _lic_short["bimodality_undetermined"]
+               and _lic_short["span_us"] < sc.BIMODALITY_MIN_SPAN_US
+               and _lic_short["gates"]["min_span_us"]
+               == sc.BIMODALITY_MIN_SPAN_US
+               and np.isfinite(_lic_short["bimodality_ambient"]))
+    check_true("with the span declared, the floor reason passes, the flag "
+               "clears and the other reasons are unchanged",
+               _lic_span["reasons"]["pool_spans_calibration_duration"]
+               and not _lic_span["bimodality_undetermined"]
+               and {k: v for k, v in _lic_span["reasons"].items()
+                    if k != "pool_spans_calibration_duration"}
+               == {k: v for k, v in _lic_short["reasons"].items()
+                   if k != "pool_spans_calibration_duration"})
+    from pyrometer import batch as _batch_mod
+    _fail_short = _batch_mod._failing(_lic_short)
+    check_true("batch names the floor reason, and a failing bimodality leg "
+               "below the floor as undetermined rather than failed",
+               "pool_spans_calibration_duration" in _fail_short
+               and ("no_bimodal_driven_component" not in _fail_short
+                    or "no_bimodal_driven_component(undetermined)"
+                    in _fail_short)
+               and "no_bimodal_driven_component(undetermined)" in
+               _batch_mod._failing(dict(
+                   _lic_short, reasons=dict(
+                       _lic_short["reasons"],
+                       no_bimodal_driven_component=False))))
 
     print()
     print("--- ordered-replay channel: the record, on a synthetic replay "
