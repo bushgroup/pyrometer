@@ -142,10 +142,26 @@ check_true("tier() resolves by level and by name",
 # The store: every entry must be a licensed, provenance-stamped reduction of
 # the excess, and its two uncertainties must be smaller than the correction.
 from pyrometer import mc, sc   # noqa: E402
-check_true("every stored correction is licensed and stamped",
+check_true("every stored correction is stamped, and an unlicensed one says why",
            bool(sc.CORRECTIONS) and all(
-               c.licensed and c.source and c.licence
+               c.source and c.licence
+               and (c.licensed or c.licence.get(sc.ONSET_ZONE_REASON))
                for c in sc.CORRECTIONS.values()))
+# The onset zone (lab record, task 124): its stored conditions keep their
+# measurement and lose their licence, its refused ones carry no entry, and
+# both resolve to tier 2 with the reason named rather than "not licensed".
+_zone = sorted(sc.ONSET_ZONE_REALIZATION_DEPENDENT)
+check_true("the onset zone is capped at tier 2 with its reason named",
+           bool(_zone) and all(
+               mc.resolve_tier([k])["level"] == 2
+               and "realization-dependent" in
+               mc.resolve_tier([k])["per_case"][k]["reason"]
+               for k in _zone)
+           and all(not sc.CORRECTIONS[k].licensed
+                   and sc.CORRECTIONS[k].licence["replication"]["n"] >= 4
+                   for k in _zone if k in sc.CORRECTIONS)
+           and all(sc.CORRECTIONS[k].licensed for k in sc.measured_cases())
+           and not set(_zone) & set(sc.measured_cases()))
 check_true("every stored correction reduces the excess",
            all(T_GAS < c.apply(600.0) < 600.0 for c in sc.CORRECTIONS.values()))
 check_true("stored uncertainties are smaller than the corrections",

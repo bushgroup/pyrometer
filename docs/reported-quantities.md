@@ -402,9 +402,13 @@ temperature. Tier 1 reweights the pool to ambient, removing the recording rule e
 lives here. Tier 2 adds the exogenous Monte Carlo and its recoil correction, and leaves the
 exogenous-driving residual standing as the systematic band; it is the default for `T_u`. Tier 3
 divides that residual out at the condition itself, `T_gas + (T_u − T_gas)/(1 + f)`, with `f`
-measured against the self-consistent model at exactly that condition. The store holds 28 conditions (`pyrometer.sc.CORRECTIONS`),
+measured against the self-consistent model at exactly that condition. The store holds 28 measured conditions (`pyrometer.sc.CORRECTIONS`),
 all on one 2+ bradykinin trap guard axis, where `f` runs from +3.69 to +5.08 % of the excess and
-is worth −2.9 to −34.2 K (lab record, task 70). A condition outside the store can carry its
+is worth −2.9 to −34.2 K (lab record, task 70). Nineteen of them, 5 to 43 V, are licensed and reach tier 3;
+the nine between 44 and 65 V keep their measurement and not their licence, because replication
+showed that the width licence's verdict there belongs to the draw rather than to the condition
+(`pyrometer.sc.ONSET_ZONE_REALIZATION_DEPENDENT`, lab record, task 124), and `pyrometer.mc.resolve_tier`
+returns tier 2 for them with that reason named. A condition outside the store can carry its
 own measurement in a sidecar file read by `pyrometer.sc.load_correction`, passed as the `case`
 wherever a store key is accepted; its recorded licence is the licence of record. A table or fit
 uses one tier for all of its points or none, because a slope reads the difference between points
@@ -465,7 +469,9 @@ is `mixture`. A condition passing everything is certified, and its width stands 
 condition failing a gate is exposed, and its width stands only as an estimator reading until a
 self-consistent measurement returns a true width or an indeterminate verdict. Across the 61 real
 conditions of the project's benchmark registry the gates exposed 23, and on the 34-condition 2+
-bradykinin guard axis 28 are licensed (lab record, tasks 54 and 70). Both gates presuppose a
+bradykinin guard axis 19 are licensed, 5 to 43 V, two are refused, 60 and 70 V, and the thirteen
+between 44 and 65 V are undetermined because the verdict there is realization-dependent (lab
+record, tasks 54, 70 and 124). Both gates presuppose a
 deterministic drive and neither tests for one: a white-noise drive passes both at a true width of
 1.50 to 1.54 in nitrogen (lab record, task 60). The licence is a condition on the second moment,
 so the mean-valued temperatures do not move with it.
@@ -485,9 +491,12 @@ dwell windows, about 150 µs (lab record, task 98), leaves the heterogeneity gat
 rather than failed, and a segment shorter than 3200 µs (`pyrometer.sc.BIMODALITY_MIN_SPAN_US`)
 leaves the bimodality gate undetermined, so the licence refuses it on its
 `pool_spans_calibration_duration` reason (lab record, task 107). A single realization near the
-onset of the bimodal regime is a single draw: on the 2+ bradykinin guard axis the verdicts between
-43 and 55 V scatter across the ceiling at every pool length flown, up to 30 ms (lab record, task
-107).
+onset of the bimodal regime is a single draw: on the 2+ bradykinin guard axis, replicated eight
+times per volt from 44 to 55 V and at 65 V with 30 ms flights, the fraction of 3200 µs windows
+above the ceiling rises smoothly from 0.14 to 0.47 with no step where the single-plateau verdicts
+had changed sign, and realizations at one condition differ only by the scatter of their own
+windows, so the licence's verdict there is undetermined rather than licensed or refused
+(`pyrometer.sc.ONSET_ZONE_REALIZATION_DEPENDENT`, lab record, task 124).
 
 ### Heterogeneity gate
 *Also:* `Q_het` gate
@@ -541,4 +550,6 @@ the plateau length its ceiling was set on; a shorter pool leaves it undetermined
 **Valid when:** the drive axis is known from the geometry, which a trajectory file does not
 record, and the pool spans the floor. Near the onset of the bimodal regime the ratio on one
 realization scatters across the ceiling at every pool length flown, so a verdict there is one
-realization's, not the condition's (lab record, task 107).
+realization's, not the condition's (lab record, task 107); on the 2+ bradykinin guard axis that
+zone is 44 to 65 V, measured by eight-fold replication, and the store carries it as undetermined
+(lab record, task 124).

@@ -717,15 +717,22 @@ def resolve_tier(cases, tier="auto"):
     case could have reached on its own (keyed by case name), and -- when
     `tier="auto"` had to fall back -- why.
     """
-    from . import physics
+    from . import physics, sc
     cases = list(cases)
     per_case = {}
+    zone_reason = ("undetermined: onset zone, realization-dependent "
+                   "(lab record, task 124)")
     for c in cases:
         c, corr = _case_correction(c)
+        in_zone = (c in sc.ONSET_ZONE_REALIZATION_DEPENDENT
+                   or (corr is not None
+                       and corr.licence.get(sc.ONSET_ZONE_REASON, False)))
         if corr is None:
-            per_case[c] = {"available": 2, "reason": "no measured correction"}
+            per_case[c] = {"available": 2, "reason": "no measured correction"
+                           + ("; " + zone_reason if in_zone else "")}
         elif not corr.licensed:
-            per_case[c] = {"available": 2, "reason": "not licensed"}
+            per_case[c] = {"available": 2,
+                           "reason": zone_reason if in_zone else "not licensed"}
         else:
             per_case[c] = {"available": 3, "reason": "licensed and measured"}
     reachable = min([d["available"] for d in per_case.values()], default=2)

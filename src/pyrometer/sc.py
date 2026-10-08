@@ -1107,6 +1107,62 @@ CORRECTIONS = {c.case: c for c in [
                  "bimodality_ambient": 1.0547076893071439}),
 ]}
 
+# The width licence's onset zone on this axis (lab record, task 124): eight
+# 30 ms realizations of the axis ion per condition from 44 to 55 V and at
+# 65 V put the bimodality leg on one smooth continuum -- the pooled fraction
+# of 3200 us windows above the ceiling rises 0.14 -> 0.47 with no step where
+# the stored verdicts had changed sign -- and found no realization states, so
+# a verdict taken on one 3200 us plateau there is the draw's, in either
+# direction. Under the rule pre-registered there each of these conditions is
+# *undetermined, realization-dependent*: a stored measurement keeps its value
+# (it is a measurement) and loses its licence, so `resolve_tier` returns 2
+# with the reason named; the four conditions task 70 refused (47, 48, 54,
+# 55 V) are listed too -- by replication they are undetermined, not refused
+# -- and still carry no entry. The licensed axis is 5-43 V. `S_median` and
+# `S_sd` are the median and between-realization sd of the whole-flight
+# ambient bimodality, `f_w_3200us` the pooled over-fraction. Decided
+# 2026-10-08 (lab record, task 124, option A1).
+ONSET_ZONE_REASON = "onset_zone_realization_dependent"
+_T124 = ("lab record, task 124 (onset-zone licence replication), "
+         "regate.json")
+ONSET_ZONE_REALIZATION_DEPENDENT = {
+    "BK-sweep-44V": {"n": 8, "S_median": 1.000, "S_sd": 0.034,
+                     "f_w_3200us": 0.19, "store_verdict_task70": "licensed"},
+    "BK-sweep-45V": {"n": 8, "S_median": 1.008, "S_sd": 0.034,
+                     "f_w_3200us": 0.18, "store_verdict_task70": "licensed"},
+    "BK-sweep-46V": {"n": 8, "S_median": 1.000, "S_sd": 0.041,
+                     "f_w_3200us": 0.14, "store_verdict_task70": "licensed"},
+    "BK-sweep-47V": {"n": 8, "S_median": 1.004, "S_sd": 0.030,
+                     "f_w_3200us": 0.19, "store_verdict_task70": "refused"},
+    "BK-sweep-48V": {"n": 8, "S_median": 1.021, "S_sd": 0.054,
+                     "f_w_3200us": 0.25, "store_verdict_task70": "refused"},
+    "BK-sweep-49V": {"n": 8, "S_median": 1.039, "S_sd": 0.035,
+                     "f_w_3200us": 0.21, "store_verdict_task70": "licensed"},
+    "BK-sweep-50V": {"n": 8, "S_median": 1.083, "S_sd": 0.070,
+                     "f_w_3200us": 0.33, "store_verdict_task70": "licensed"},
+    "BK-sweep-51V": {"n": 8, "S_median": 1.072, "S_sd": 0.054,
+                     "f_w_3200us": 0.33, "store_verdict_task70": "licensed"},
+    "BK-sweep-52V": {"n": 8, "S_median": 1.075, "S_sd": 0.051,
+                     "f_w_3200us": 0.32, "store_verdict_task70": "licensed"},
+    "BK-sweep-53V": {"n": 8, "S_median": 1.105, "S_sd": 0.052,
+                     "f_w_3200us": 0.35, "store_verdict_task70": "licensed"},
+    "BK-sweep-54V": {"n": 8, "S_median": 1.114, "S_sd": 0.050,
+                     "f_w_3200us": 0.38, "store_verdict_task70": "refused"},
+    "BK-sweep-55V": {"n": 8, "S_median": 1.104, "S_sd": 0.058,
+                     "f_w_3200us": 0.39, "store_verdict_task70": "refused"},
+    "BK-sweep-65V": {"n": 8, "S_median": 1.156, "S_sd": 0.079,
+                     "f_w_3200us": 0.47, "store_verdict_task70": "licensed"},
+}
+
+for _key, _rep in ONSET_ZONE_REALIZATION_DEPENDENT.items():
+    if _key in CORRECTIONS:
+        CORRECTIONS[_key].licensed = False
+        CORRECTIONS[_key].licence = dict(
+            CORRECTIONS[_key].licence,
+            **{ONSET_ZONE_REASON: True,
+               "replication": dict(_rep, source=_T124)})
+del _key, _rep
+
 # The pooled fallback the band represents, for conditions with no measurement
 # of their own: quoted as a *systematic* on tier 2, never applied as a
 # correction (that is precisely the tier-2/tier-3 distinction).
@@ -1133,7 +1189,11 @@ def correction(case, default=None):
 
 
 def measured_cases():
-    """Case names with a licensed correction, i.e. those tier 3 can reach."""
+    """Case names with a licensed correction, i.e. those tier 3 can reach.
+
+    A stored measurement in the onset zone (`ONSET_ZONE_REALIZATION_DEPENDENT`)
+    is not among them: it is measured and unlicensed.
+    """
     return tuple(sorted(k for k, c in CORRECTIONS.items() if c.licensed))
 
 
@@ -1829,4 +1889,5 @@ __all__ = ["NoDrive", "CoherentDrive", "DriftDrive", "NoiseDrive", "run",
            "sc_vs_exogenous", "measure_correction", "zero_field_control",
            "make_drive", "run_sharded", "merge_runs",
            "Q_HET_WIDTH_THRESHOLD", "Q_HET_LICENCE_MAX",
-           "BIMODALITY_LICENCE_MAX", "BIMODALITY_MIN_SPAN_US"]
+           "BIMODALITY_LICENCE_MAX", "BIMODALITY_MIN_SPAN_US",
+           "ONSET_ZONE_REASON", "ONSET_ZONE_REALIZATION_DEPENDENT"]
