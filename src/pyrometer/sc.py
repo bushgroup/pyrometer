@@ -282,6 +282,12 @@ def run(m_da, hc, drive, rng, n_ens=4000, n_coll_target=20000,
     `mg` / `pseudoatom_mass_fn` select the bath gas (default N2); pass
     `physics.GASES["he"]`'s mass in kg and its fit for helium.
 
+    A drive that declares `needs_v = True` receives the current velocities
+    as a fifth argument, `drive.dv(t, dt, rng, n, v)`, so a position-carrying
+    drive (an ion moving in a trap field; lab record, task 125) can
+    integrate its own state between events. Every other drive is called
+    exactly as before.
+
     `moments=True` (lab record, task 108) adds a `"moments"` entry: the raw
     steady-state accumulators, the per-block sums and the per-trace-point
     ensemble sums, which is what `merge_runs` merges shards on exactly. It
@@ -361,7 +367,8 @@ def run(m_da, hc, drive, rng, n_ens=4000, n_coll_target=20000,
     while n_coll.mean() < n_coll_target:
         it += 1
         dt = rng.exponential(1.0 / nu_max, n)
-        dvd = drive.dv(t, dt, rng, n)
+        dvd = (drive.dv(t, dt, rng, n, v) if getattr(drive, "needs_v", False)
+               else drive.dv(t, dt, rng, n))
         if dvd is not None:
             v = v + dvd
         t = t + dt
