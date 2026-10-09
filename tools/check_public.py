@@ -961,6 +961,18 @@ else:
     with runs.open_run(_raw[:-len(".uimf")] + _mu.SUMMED_SUFFIX) as _run2:
         check_true("a run opens from its summed path too, raw found beside it",
                    _run2.provenance.raw_path == os.path.abspath(_raw))
+        # A file that moves after open is no longer the hashed run: the next
+        # read is refused (mainspring's `changed`), not silently re-read.
+        _st = os.stat(_raw)
+        os.utime(_raw, ns=(_st.st_atime_ns, _st.st_mtime_ns + 10**10))
+        try:
+            _run2.repetition(1)
+            _why = ""
+        except runs.RunError as _e:
+            _why = str(_e)
+        os.utime(_raw, ns=(_st.st_atime_ns, _st.st_mtime_ns))
+        check_true("a file changed after open is refused on the next read, with its reason",
+                   "(changed)" in _why)
 
     # The refusals: each is a RunError.
     with open(_raw + "-wal", "wb") as _fh:

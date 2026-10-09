@@ -57,6 +57,7 @@ acquisition, not a property of the format.
   reader.
 """
 
+import contextlib
 import hashlib
 import os
 import tomllib
@@ -166,7 +167,9 @@ class Run:
     Usable as a context manager; after `close` every accessor raises
     `RunError`. The summed file is required, the raw file optional (it is
     often not kept, or not copied); the repetition accessors raise `RunError`
-    without it.
+    without it. A file whose size or mtime has moved since `open_run` hashed
+    it is no longer the run in `provenance`: the next read raises `RunError`
+    (mainspring's `NotImmutable`, reason `changed`), and the caller reopens.
     """
 
     def __init__(self, summed, raw, provenance):
@@ -194,6 +197,17 @@ class Run:
         if self._closed:
             raise RunError(f"{self!r} is closed")
 
+    @contextlib.contextmanager
+    def _reading(self):
+        """Every read of a file: refused once closed, and mainspring's
+        immutable-open refusals reported as `RunError` with their reason."""
+        self._require_open()
+        try:
+            yield
+        except _mu().NotImmutable as exc:
+            raise RunError(f"{exc.path}: no longer readable as opened "
+                           f"({exc.reason}): {exc}") from exc
+
     def _calibration(self):
         mu = _mu()
         p = self.provenance
@@ -208,10 +222,11 @@ class Run:
         Scans by TOF bins, sparse -- the source for anything not offered
         below, such as an arrival-time profile (`scan_axis_ms`).
         """
-        self._require_open()
         if self._summed_frame is None:
-            self._summed_frame = self._summed.read_frame(
-                self._summed.frame_numbers()[0])
+            with self._reading():
+                self._summed_frame = self._summed.read_frame(
+                    self._summed.frame_numbers()[0])
+        self._require_open()
         return self._summed_frame
 
     def summed_bins(self):
@@ -261,7 +276,8 @@ class Run:
     def repetition_frames(self):
         """`repetition -> raw frame number`, ascending in repetition."""
         self._require_raw()
-        g = self._raw.frame_grouping()
+        with self._reading():
+            g = self._raw.frame_grouping()
         return dict(sorted((g.repetition[f], f) for f in g.repetition))
 
     def repetition(self, k):
@@ -269,18 +285,23 @@ class Run:
         frames = self.repetition_frames()
         if k not in frames:
             raise RunError(f"{self.provenance.raw_path}: no repetition {k}")
-        return self._raw.read_frame(frames[k])
+        with self._reading():
+            return self._raw.read_frame(frames[k])
 
     def iter_repetitions(self):
         """Yield `(repetition, SparseFrame)` in repetition order."""
         for k, frame in self.repetition_frames().items():
-            yield k, self._raw.read_frame(frame)
+            with self._reading():
+                sf = self._raw.read_frame(frame)
+            yield k, sf
 
     def repetition_tic(self):
         """`repetition -> total ion current`, from the stored `TIC` column in
         one query -- the cheap QC view; no blob is decoded."""
-        totals = self._raw.frame_totals()
-        return {k: totals.get(f, 0.0) for k, f in self.repetition_frames().items()}
+        frames = self.repetition_frames()
+        with self._reading():
+            totals = self._raw.frame_totals()
+        return {k: totals.get(f, 0.0) for k, f in frames.items()}
 
     def sum_repetitions(self):
         """The raw repetitions summed on the native TOF axis: int64, length
