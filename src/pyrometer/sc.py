@@ -24,6 +24,12 @@ Which tier of correction a reported temperature carries is declared in
 `pyrometer.physics.CORRECTION_TIERS`; `pyrometer.mc.tiered_report` is the
 reporting pathway that applies this store and stamps the tier.
 
+The width the exogenous pathway reports is the *i.i.d.* width, canonical by
+construction; the width the ion has under its own time-ordered driving is a
+separate store, `ORDERED_WIDTHS` (lab record, task 125), measured with
+SIMION's dynamics in the workbench's own field because the stepper below,
+whose rate is thinned on the pseudoatom-gas pair, cannot hold a trapped ion.
+
 Scheme
 ------
 Event-driven with exact inhomogeneous-Poisson thinning: per ion, candidate
@@ -1202,6 +1208,83 @@ def measured_cases():
     is not among them: it is measured and unlicensed.
     """
     return tuple(sorted(k for k, c in CORRECTIONS.items() if c.licensed))
+
+
+# ---------------------------------------------------------------------------
+# The ordered-width store (lab record, task 125).
+#
+# `sig_ratio` as every exogenous report gives it is the width of the internal
+# energy under *independently resampled* driving -- the i.i.d. width. It reads
+# 1.00 by construction wherever the driving pool's shape is reproducible, and
+# the width licence certifies it. The width the ion has under its own
+# time-ordered driving is a different quantity. It was measured with an
+# instrument that is SIMION's own hard-sphere dynamics in the workbench's
+# potential arrays with this pipeline's internal update carried in time (the
+# ambient-pool, plain-partner convention, fired at the condition's own rate on
+# each ion's current velocity; the stepper's headline kernel cannot hold a
+# trapped ion). It has no knob: its recorded-rule pool lands within 5.6 K of
+# every licence row's T_amb_E. On the same pools the exogenous estimator and
+# a shuffled-ordering control read 0.98-1.01, so the per-ion ordering of the
+# driving is the whole effect, and it is present at 5 V as at 55 V.
+#
+# `width` is sigma_u / sigma_B at the raw mean (`mc.steady_state_report`'s
+# convention); `unc` is the three-seed SE in quadrature with the rung spread
+# (collision rate x0.7 / x1.15, span x2, four Verlet sub-steps; a rung that
+# loses ions is excluded, so an entry whose every rung lost ions carries the
+# seed SE alone). `iid` is the exogenous estimator on the run's own ambient
+# pool, `shuffled` the i.i.d. limit on the same machinery. An entry is
+# `accepted` when at most 0.5 % of ions reached an electrode in 2 ms, the
+# shuffled control is within 1 +/- 0.03, and the pooled-reference gates on
+# shape and position pass; otherwise it carries a `floor` (every valid rung
+# above the canonical band by 2 sigma). The reported temperatures and the
+# corrections above do not move with any of this: the ordering shifts the
+# mean by 0.3-0.8 % of the excess.
+ORDERED_WIDTH_SOURCE = ("lab record, task 125 (ordered width in the file's own "
+                        "field), results.json")
+ORDERED_WIDTH_NOTE = ("sigma_u/sigma_B under each ion's own time-ordered driving, "
+                      "SIMION's dynamics in the workbench's field with the "
+                      "exogenous update carried in time; the exogenous "
+                      "sig_ratio is the i.i.d. width, 1.00 by construction")
+ORDERED_WIDTHS = {
+    "BK-sweep-05V": {"width": 1.435, "unc": 0.063, "iid": 1.001, "shuffled": 1.0, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "BK-sweep-15V": {"width": 1.695, "unc": 0.125, "iid": 1.007, "shuffled": 1.0, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "BK-sweep-25V": {"width": 1.84, "unc": 0.172, "iid": 0.995, "shuffled": 0.995, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "BK-sweep-35V": {"width": 1.939, "unc": 0.201, "iid": 0.996, "shuffled": 0.992, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "BK-sweep-43V": {"width": 2.001, "unc": 0.222, "iid": 0.995, "shuffled": 0.987, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "BK-sweep-44V": {"width": 2.009, "unc": 0.225, "iid": 1.001, "shuffled": 0.986, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
+    "BK-sweep-45V": {"width": 2.021, "unc": 0.231, "iid": 0.988, "shuffled": 0.987, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
+    "BK-sweep-46V": {"width": 2.028, "unc": 0.232, "iid": 0.997, "shuffled": 0.987, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
+    "BK-sweep-47V": {"width": 2.034, "unc": 0.24, "iid": 0.987, "shuffled": 0.986, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
+    "BK-sweep-48V": {"width": 2.047, "unc": 0.242, "iid": 1.005, "shuffled": 0.985, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
+    "BK-sweep-49V": {"width": 2.058, "unc": 0.129, "iid": 0.999, "shuffled": 0.984, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
+    "BK-sweep-50V": {"width": 2.069, "unc": 0.25, "iid": 0.998, "shuffled": 0.984, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
+    "BK-sweep-51V": {"width": 2.074, "unc": 0.145, "iid": 1.0, "shuffled": 0.985, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
+    "BK-sweep-52V": {"width": 2.093, "unc": 0.166, "iid": 0.995, "shuffled": 0.983, "accepted": False, "verdict": 'indeterminate, no accepted surrogate', "role": 'onset zone', "floor": 1.83},
+    "BK-sweep-53V": {"width": 2.105, "unc": 0.27, "iid": 0.991, "shuffled": 0.983, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
+    "BK-sweep-54V": {"width": 2.117, "unc": 0.189, "iid": 0.992, "shuffled": 0.983, "accepted": False, "verdict": 'indeterminate, no accepted surrogate', "role": 'onset zone', "floor": 1.844},
+    "BK-sweep-55V": {"width": 2.127, "unc": 0.215, "iid": 0.997, "shuffled": 0.981, "accepted": False, "verdict": 'indeterminate, no accepted surrogate', "role": 'exposed (tasks 54/56)', "floor": 1.843},
+    "BK-sweep-60V": {"width": 2.22, "unc": 0.0, "iid": 0.996, "shuffled": 0.981, "accepted": False, "verdict": 'indeterminate, no accepted surrogate', "role": 'exposed (tasks 54/56)', "floor": 1.874},
+    "BK-sweep-65V": {"width": 2.366, "unc": 0.001, "iid": 0.994, "shuffled": 0.978, "accepted": False, "verdict": 'indeterminate, no accepted surrogate', "role": 'onset zone', "floor": 1.911},
+    "BK-sweep-70V": {"width": 2.575, "unc": 0.001, "iid": 1.004, "shuffled": 0.975, "accepted": False, "verdict": 'indeterminate, no accepted surrogate', "role": 'exposed (tasks 54/56)', "floor": 1.964},
+    "BK-sweep-hold0": {"width": 1.6, "unc": 0.108, "iid": 0.997, "shuffled": 1.0, "accepted": True, "verdict": 'inflated, measured', "role": 'resting condition'},
+    "BK1-sweep-15V": {"width": 1.446, "unc": 0.096, "iid": 0.999, "shuffled": 1.001, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
+    "BK1-sweep-35V": {"width": 2.003, "unc": 0.461, "iid": 0.992, "shuffled": 1.001, "accepted": False, "verdict": 'indeterminate, no accepted surrogate', "role": 'measured inflated (task 56)'},
+    "BK1TW10-sweep-hold0": {"width": 1.443, "unc": 0.098, "iid": 1.004, "shuffled": 1.0, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
+    "UBQ-sweep-10V": {"width": 1.33, "unc": 0.099, "iid": 0.996, "shuffled": 0.989, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
+    "UBQ-sweep-25V": {"width": 1.546, "unc": 0.206, "iid": 1.0, "shuffled": 0.999, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
+    "UBQ-sweep-40V": {"width": 1.94, "unc": 0.449, "iid": 0.992, "shuffled": 0.993, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
+}
+
+
+def ordered_width(case, default=None):
+    """The measured ordered width for a case name, or `default` if unmeasured.
+
+    An accepted entry carries `width` and `unc`; one that is not accepted
+    carries the same numbers as a reading and a `floor`, and its `verdict`
+    says so. The exogenous `sig_ratio` for the same condition is the i.i.d.
+    width, which `iid` records from the same run.
+    """
+    return ORDERED_WIDTHS.get(case, default)
 
 
 # ---------------------------------------------------------------------------

@@ -151,8 +151,10 @@ condition the true spread is wider than the exogenous one.
 ### Canonical width, `σ_u/σ_B`
 *Also:* `sig_ratio`, `sigma_u/sigma_Boltzmann`, `σ_u`, `σ_B`
 
-Whether the ion's internal energy is spread as a thermal ensemble at `T_u` would be spread; 1
-means it is.
+Whether the ion's internal energy, driven by independently resampled velocities, is spread as a
+thermal ensemble at `T_u` would be spread; 1 means it is. This is the **i.i.d. width**: on every
+real condition measured it reads 1 by construction, and the width the ion has under its own
+time-ordered driving is the [ordered width](#ordered-width) below (lab record, task 125).
 
 The standard deviation of the steady-state internal energy, `σ_u`, divided by the width of a
 [canonical distribution](glossary.md#canonical-distribution) at the same temperature,
@@ -161,10 +163,11 @@ different ensemble sizes and random streams scatter (lab record, task 14). The s
 [noise floor](glossary.md#noise-floor) of the ratio is 1.5 % (lab record, task 17).
 
 **Not to be confused with** a measured true width. The exogenous estimator that produces it reads
-0.990 to 1.011 on model pools whose true width is 1.21 to 1.85 (lab record, tasks 54 and 56), so a
-value near 1 is evidence of a canonical width only on a licensed condition. Also distinct from
-`sig_ratio_folded`, the phase-locked width that `pyrometer.timeseries.ordered_width_report` gives
-on a programmed periodic drive.
+0.990 to 1.011 on model pools whose true width is 1.21 to 1.85 (lab record, tasks 54 and 56), and
+0.99 to 1.01 on the very pools whose ordered width is 1.4 to 2.1 (lab record, task 125), so a value
+near 1 says the driving pool's shape is reproducible and nothing about the ion's own width; the
+licence certifies it as the i.i.d. width. Also distinct from `sig_ratio_folded`, the phase-locked
+width that `pyrometer.timeseries.ordered_width_report` gives on a programmed periodic drive.
 
 **Where it enters:** `pyrometer.mc.steady_state_report` and `pyrometer.mc.tiered_report` (as
 `sig_ratio`), from `pyrometer.data.HeatCapacity.sigma_canonical`. The batch queue does not report
@@ -178,6 +181,41 @@ one.
 certified by the gates and not by where the drive frequency sits against the collision rates.
 Whether a separate frequency condition survives beside the gates is being re-derived (lab record,
 task 102), and until it is settled no placement condition is stated here.
+
+### Ordered width
+*Also:* ordered driving, `pyrometer.sc.ORDERED_WIDTHS`, `width`, `floor`
+
+The width of the ion's internal energy under its own time-ordered driving, which independent
+resampling erases.
+
+`σ_u/σ_B` at the raw mean for an ensemble of independent ions moved in the workbench's own
+potential arrays by SIMION's hard-sphere dynamics, each ion's internal energy updated at the
+condition's own collision rate on its current velocity with a plain Maxwell–Boltzmann partner,
+i.e., the exogenous update carried in time (lab record, task 125). The instrument has nothing to
+tune: its recorded-rule pool lands within 5.6 K of every licence row's `T_amb_E` on 27 conditions,
+it reproduces the pooled bimodality, positional spreads and envelope statistics of the eight-fold
+replicated conditions, and at zero field it reads the gas temperature within 1.1 K at a width of
+1.00. On the 2+ bradykinin guard axis it reads 1.435 ± 0.063 at 5 V rising to 2.001 ± 0.222 at
+43 V and 2.0 to 2.1 through the onset zone, 1.600 ± 0.108 at the resting condition, while the
+exogenous estimator and a shuffled-ordering control read 0.98 to 1.01 on the same pools; the
+inflation is the ordering alone and shows no step at either licence boundary.
+
+**Not to be confused with** the i.i.d. width above, which the width licence certifies, or with
+`sig_ratio_folded`, which is phase-locked at a programmed period. The ordered mean sits 1 to 7 K
+above the exogenous `T_u` (0.3 to 0.8 % of the excess), so no reported temperature moves with it.
+
+**Where it enters:** `pyrometer.sc.ORDERED_WIDTHS`, `pyrometer.sc.ordered_width`,
+`pyrometer.sc.ORDERED_WIDTH_NOTE`.
+
+**Report as:** `width ± unc` beside the i.i.d. width wherever the condition has an accepted entry
+(20 of 27); where it has none, the entry's `floor` with its verdict. The uncertainty is the
+three-seed scatter in quadrature with the collision-rate, span and integrator rungs.
+
+**Valid when:** the entry is `accepted`: at most 0.5 % of the model's ions reached an electrode in
+2 ms, the shuffled control is inside 1 ± 0.03, and the pooled-reference gates on shape and position
+pass. The instrument carries no recoil feedback from the internal state to the velocity (its pure-
+tone width agrees with the self-consistent stepper's to 5 %), and its board-normal spread is 7 to
+10 % wider than the record's, 20 % at 70 V.
 
 ## Comparison columns
 
@@ -465,7 +503,8 @@ The test a condition must pass before an internal-energy width near 1 counts as 
 
 `pyrometer.sc.license_condition` runs two gates on the recorded pool of one segmented condition,
 the heterogeneity gate and the bimodality gate below, and also refuses a pool whose shape verdict
-is `mixture`. A condition passing everything is certified, and its width stands as a width. A
+is `mixture`. A condition passing everything is certified, and its i.i.d. width stands as a width (its
+ordered width is a separate measurement, `pyrometer.sc.ORDERED_WIDTHS`; lab record, task 125). A
 condition failing a gate is exposed, and its width stands only as an estimator reading until a
 self-consistent measurement returns a true width or an indeterminate verdict. Across the 61 real
 conditions of the project's benchmark registry the gates exposed 23, and on the 34-condition 2+

@@ -43,8 +43,9 @@ For one segmented condition, quote these, in this order.
    printed beside `T_u`, because it is the number two-temperature theory and every Wannier-type
    estimate is comparable with.
 3. **The width licence verdict**, and the failing gates if any. On a licensed condition, quote
-   `σ_u/σ_B` with the canonical band of ±0.015 (lab record, task 14) and `σ_T` labelled as a
-   spread. On an exposed condition quote neither as a width.
+   `σ_u/σ_B` as the i.i.d. width with the canonical band of ±0.015 (lab record, task 14), the
+   ordered width beside it where `pyrometer.sc.ORDERED_WIDTHS` holds one (lab record, task 125),
+   and `σ_T` labelled as a spread. On an exposed condition quote neither as a width.
 4. **`T_lsq`**, only where a comparison with published least-squares values is wanted: fitted on
    the recorded pool, as published values are, with its recording bias `T_lsq − T_amb_E` beside
    it and the fit grid stated (lab record, task 104). It is the one reported quantity taken from
@@ -110,7 +111,11 @@ ceiling three times in seven while the same plateau thinned to a tenth of its ev
 record, tasks 105 and 107). The licence therefore refuses any pool shorter than 3200 µs
 (`pyrometer.sc.BIMODALITY_MIN_SPAN_US`) as undetermined. Even at that length a verdict near the
 onset of the bimodal regime belongs to the one realization it was read on, and two flights at the
-same voltages can disagree (lab record, task 107).
+same voltages can disagree (lab record, task 107). What the licence certifies is the i.i.d. width:
+the ion's own, under its time-ordered driving, is 1.4 to 2.1 across the 2+ bradykinin axis with the
+licensed arm included, measured with SIMION's dynamics in the file's own field while the exogenous
+estimator reads 1.00 on the same pools (`pyrometer.sc.ORDERED_WIDTHS`, lab record, task 125). Quote
+the i.i.d. width only beside the ordered one where it exists.
 
 **The temperature-mixture branch is real, but only under a gated guard.** A guard switched between
 two voltages with a period long against the ion's internal relaxation time produces a genuine
@@ -171,8 +176,9 @@ Read the line against the order above.
    section 7's estimate from a gas draw reads 679.2 K, inside that standard deviation. The
    companion's "`T_u` against `T_amb_E`" subsection gives the difference four ways, including the
    three quantities that are all called "the Wannier temperature".
-3. **The width is licensed, on the licence of record.** `σ_u/σ_B` = 0.999 is quoted as a width,
-   inside its canonical band, and `σ_T` = 41.5 K as the ion-to-ion spread. The licence is the one
+3. **The width is licensed, on the licence of record.** `σ_u/σ_B` = 0.999 is quoted as the i.i.d.
+   width, inside its canonical band, with the ordered width at this condition beside it,
+   1.94 ± 0.20 (`pyrometer.sc.ORDERED_WIDTHS`; lab record, task 125), and `σ_T` = 41.5 K as the ion-to-ion spread. The licence is the one
    recorded in the sidecar, taken on the 4 360 µs flight, not a re-run on this file. On its own
    436 µs pool this file's bimodality gate reads 1.23, just over its ceiling of 1.2, and the
    licence refuses the pool outright as shorter than its 3200 µs floor: the statistic follows the
@@ -191,7 +197,7 @@ Read the line against the order above.
 
 As a single sentence in a methods or results section, that becomes: "`T_u` = 650.8 K (correction
 tier 3; correction −15.3 ± 1.0 K; tier 2: 666.2 K), `T_amb_E` = 678.6 ± 6.3 K; the internal-energy
-distribution is canonical in width (`σ_u/σ_B` = 0.999, band ±0.015; `σ_T` = 41.5 K); the
+distribution is canonical in i.i.d. width (`σ_u/σ_B` = 0.999, ordered 1.94 ± 0.20, band ±0.015; `σ_T` = 41.5 K); the
 relative-speed distribution is tail-deficient (`excess_K` = −0.038)."
 
 If this line joined a table with a condition that cannot reach tier 3, every row of that table

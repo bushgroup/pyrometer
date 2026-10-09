@@ -166,6 +166,31 @@ check_true("every stored correction reduces the excess",
            all(T_GAS < c.apply(600.0) < 600.0 for c in sc.CORRECTIONS.values()))
 check_true("stored uncertainties are smaller than the corrections",
            all(0.0 < c.sig_total < c.f for c in sc.CORRECTIONS.values()))
+# The ordered-width store (lab record, task 125): every accepted entry sits
+# above the canonical band by two uncertainties while the i.i.d. width and
+# the shuffled control on the same pools sit inside 1 +/- 0.03; every entry
+# that is not accepted carries a floor above the band; the licensed arm is
+# among the accepted, so the licence's width claim is the i.i.d. one.
+_ow = sc.ORDERED_WIDTHS
+check_true("ordered widths: 27 entries, 20 accepted, the licensed arm among them",
+           len(_ow) == 27 and sum(e["accepted"] for e in _ow.values()) == 20
+           and all(_ow[k]["accepted"] and _ow[k]["role"] == "licensed arm"
+                   for k in ("BK-sweep-05V", "BK-sweep-15V", "BK-sweep-25V",
+                             "BK-sweep-35V", "BK-sweep-43V"))
+           and all(k in sc.measured_cases() for k, e in _ow.items()
+                   if e["role"] == "licensed arm"))
+check_true("every accepted ordered width exceeds the band by 2 sigma; i.i.d. "
+           "and shuffled inside 1 +/- 0.03",
+           all(e["width"] - 2.0 * e["unc"] > 1.015
+               and abs(e["iid"] - 1.0) <= 0.03 and abs(e["shuffled"] - 1.0) <= 0.03
+               for e in _ow.values() if e["accepted"]))
+check_true("every unaccepted ordered width carries a floor above the band or "
+           "a verdict saying why",
+           all(("floor" in e and e["floor"] > 1.015) or "indeterminate" in e["verdict"]
+               for e in _ow.values() if not e["accepted"]))
+check_true("ordered_width resolves a case and defaults for an unmeasured one",
+           sc.ordered_width("BK-sweep-15V")["width"] == _ow["BK-sweep-15V"]["width"]
+           and sc.ordered_width("not-a-case") is None)
 # ...and the one-tier rule: a set falls back together, and an explicit request
 # for a tier some member cannot reach is refused rather than silently dropped.
 _measured = sc.measured_cases()[0]

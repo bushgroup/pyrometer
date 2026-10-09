@@ -177,7 +177,8 @@ The spread of internal energies that an ensemble at one temperature would have.
 `σ_B = √(k_B T² c(T))`. In this project "canonical" is a statement about the ion's internal
 energy distribution: an ion whose internal energy has that width is described by a single
 temperature, whatever the speed distribution driving it looks like. The ratio that tests this is
-the [canonical width](reported-quantities.md#canonical-width-σ_uσ_b).
+the [canonical width](reported-quantities.md#canonical-width-σ_uσ_b), which on real data is the
+i.i.d. width; the ion's own is the [ordered width](reported-quantities.md#ordered-width).
 
 **Not to be confused with** a Boltzmann speed distribution. The central observation of this project
 is that the two part company: the driving speed distribution is often visibly non-Boltzmann while
@@ -538,7 +539,9 @@ recoiling from each other at every collision.
 It answers the same question as exogenous driving with different exposure to error, and it keeps
 each ion's time correlations, so the width it gives is the width the ion has. The true width of a
 condition is the width measured this way, or, on a programmed periodic drive, by the phase-folded
-ordered replay.
+ordered replay, or, on a trapped ion, by [ordered driving](#ordered-driving) in the workbench's own
+field, since the self-consistent stepper's collision kernel cannot hold a trapped ion (lab record,
+task 125).
 
 **Not to be confused with** the ion-velocity update of the published internal energy model the
 collisions follow (Prell, 2024, [10.1016/j.ijms.2024.117290](https://doi.org/10.1016/j.ijms.2024.117290)),
@@ -574,6 +577,26 @@ recovers width that an independent resampling cannot see. Its driving pool is th
 which is collision-weighted by construction, so it reports a width and never a temperature.
 
 **Where it enters:** `pyrometer.timeseries.ordered_width_report`, `pyrometer.timeseries.ordered_trace`.
+
+### Ordered driving
+*Also:* ordered width, i.i.d. width, shuffled-ordering control
+
+Generating each ion's own velocity history in the trap's actual field and feeding its internal
+energy with that history in time order, against the i.i.d. driving of an independent resample.
+
+An ensemble of independent ions moved in the workbench's potential arrays by SIMION's hard-sphere
+dynamics, with the exogenous internal-energy update fired on each ion's current velocity at the
+condition's own collision rate. The width it gives is the [ordered width](reported-quantities.md#ordered-width);
+the same machinery with each update reading another ion's velocity at the same instant is the
+shuffled-ordering control, the i.i.d. limit, which reads 1.00 wherever the exogenous estimator
+does. Unlike the ordered replay it needs no recording and has no shared-drive walk, since every
+ion has its own trajectory.
+
+**Not to be confused with** the ordered replay, which drives one ensemble through a recording's
+collisions, or with self-consistent driving, which has recoil feedback and cannot hold a trapped
+ion.
+
+**Where it enters:** `pyrometer.sc.ORDERED_WIDTHS`, `pyrometer.sc.ordered_width`.
 
 ### Phase fold
 *Also:* programmed period, within-phase width, between-phase width
