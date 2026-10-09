@@ -302,10 +302,12 @@ BK_DENSE_GUARDS = tuple(g for g in range(30, 56) if g not in BK_SWEEP_GUARDS)
 # measured for the tier-3 store (lab record, task 70), kept apart so that
 # `BK_SWEEP_GUARDS + BK_DENSE_GUARDS` keeps meaning that axis. 27 V is the one
 # guard potential of the first clockwork CLOCK campaign that neither ladder
-# covers (lab record, task 116); same generator, adjustables and window.
+# covers (lab record, task 116); 23, 24, 26, 28 and 29 V complete the
+# definitive campaign's 1 V grid over 23-53 V (lab record, task 121). Same
+# generator, adjustables and window.
 # Registered datasets, not benchmark cases, and outside the store: a tier-3
 # correction for one of these travels as a sidecar (`sc.load_correction`).
-BK_EXTRA_GUARDS = (27,)
+BK_EXTRA_GUARDS = (23, 24, 26, 27, 28, 29)
 
 _UBQ_SWEEP_STEM = ("clock_6.3mm_spacing_12.6UBQ6_15Vamptw_0.0Vamptwoff_"
                    "3.0Torr_{}Vgact_120Vrfampact_943kHzrfact_180degact")
