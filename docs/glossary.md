@@ -874,7 +874,8 @@ the older files are read with `pyrometer.uimf` instead.
 
 **Where it enters:** `pyrometer.runs.open_run`, which returns a `pyrometer.runs.Run` with a
 `pyrometer.runs.Provenance` record, and refuses an unfinished or unprovenanced run with
-`pyrometer.runs.RunError` (lab record, task 112).
+`pyrometer.runs.RunError` (lab record, task 112). It opens both files in place, immutable, and
+writes nothing beside them (lab record, task 117).
 
 ### Stored point
 *Also:* per-point offset

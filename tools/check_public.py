@@ -707,6 +707,7 @@ for _s in range(6, _NSCANS, 8):
 
 _path = os.path.join(_tmp, "synthetic.uimf")
 _write_uimf(_path, _truth)
+_clamp_truth = _truth  # the runs section decodes it through mainspring
 
 with uimf.UimfFile(_path) as _f:
     check_true("global and frame parameters read (key-value preferred)",
@@ -893,7 +894,6 @@ else:
     _listing = sorted(os.listdir(_tmp))
     with runs.open_run(_raw) as _run:
         _p = _run.provenance
-        _work = _run._workdir
         check_true("summed spectrum round-trips at every native TOF bin",
                    np.array_equal(_run.summed_bins(), _truth))
         check_true("the repetitions sum to the summed file, bin for bin",
@@ -941,7 +941,7 @@ else:
                    and _p.detector_bits == 14 and _p.full_scale_v == 0.5
                    and _p.channel_offset_v == -0.25 and _p.inverted is True
                    and _p.writer.startswith("mainspring"))
-        check_true("provenance carries the axes, the run shape and the copies' "
+        check_true("provenance carries the axes, the run shape and the files' "
                    "hashes",
                    _p.bins == _RB and _p.bin_width_ns == _RW
                    and _p.time_offset_ns == 2000
@@ -950,17 +950,19 @@ else:
                    and _p.pusher_period_ns == _RTOF and _p.scans == _RSCANS
                    and _p.accumulations == _NREP and _p.repetitions == _NREP
                    and _p.raw_frames == _NREP
-                   and len(_p.summed_sha256) == len(_p.raw_sha256) == 64
+                   and _p.raw_sha256 == hashlib.sha256(
+                       open(_raw, "rb").read()).hexdigest()
+                   and len(_p.summed_sha256) == 64
                    and "method" not in _p.as_dict())
     check_true("the source folder is untouched: no -wal/-shm beside the files",
                sorted(os.listdir(_tmp)) == _listing)
-    check_true("close removes the private copies", not os.path.exists(_work))
+    check_true("a closed run refuses its accessors",
+               _refuses(_run.summed_bins, runs.RunError))
     with runs.open_run(_raw[:-len(".uimf")] + _mu.SUMMED_SUFFIX) as _run2:
         check_true("a run opens from its summed path too, raw found beside it",
                    _run2.provenance.raw_path == os.path.abspath(_raw))
 
-    # The refusals: each is a RunError, and none leaves a copy behind.
-    _before = set(os.listdir(tempfile.gettempdir()))
+    # The refusals: each is a RunError.
     with open(_raw + "-wal", "wb") as _fh:
         _fh.write(b"\0" * 32)
     check_true("a run with a hot write-ahead log is refused",
@@ -975,9 +977,42 @@ else:
     check_true("a file mainspring did not write is refused",
                _refuses(lambda: runs.open_run(_write_run("foreign", stamp=False)),
                         runs.RunError))
-    check_true("a refused open leaves no private copy behind",
-               not {d for d in set(os.listdir(tempfile.gettempdir())) - _before
-                    if d.startswith("pyrometer-run-")})
+    _write_run("incomplete")
+    _inc = os.path.join(_tmp, "incomplete.summed.uimf")
+    _con = sqlite3.connect(_inc)
+    # What the writer says from create until a run reports how it ended.
+    _con.execute("INSERT INTO Global_Params SELECT MAX(ParamID) + 1, ?, ?, "
+                 "'System.String', NULL FROM Global_Params",
+                 (_mu.RUN_OUTCOME, _mu.OUTCOME_INCOMPLETE))
+    _con.commit()
+    _con.close()
+    _new = sorted(os.listdir(_tmp))
+    try:
+        runs.open_run(_inc)
+        _why = ""
+    except runs.RunError as _e:
+        _why = str(_e)
+    # Refused by mainspring's immutable open, before pyrometer's own outcome
+    # gate is reached, and nothing written beside the files.
+    check_true("a run mainspring will not open immutable is refused, with its reason",
+               "not readable immutable (incomplete)" in _why
+               and sorted(os.listdir(_tmp)) == _new)
+
+    # The upstream decode this module's docstring relies on: a file mainspring
+    # did not write, carrying the legacy clamp marker, decodes at the true bins
+    # (the UIMF-Library skip, mainspring 1.13.0) -- pyrometer.uimf's
+    # ZERO_STRUCTURAL reading, checked against the same synthetic truth above.
+    _pnnl = os.path.join(_tmp, "pnnl.uimf")
+    _write_uimf(_pnnl, _clamp_truth)
+    _sfp = _mu.UimfFile(_pnnl, immutable=True).read_frame(1)
+    _scan_of = _sfp.scan_of()
+    check_true("mainspring decodes an unstamped clamp-marker file at the true bins",
+               all(np.array_equal(_sfp.bin_index[_scan_of == _s],
+                                  np.flatnonzero(_clamp_truth[_s]))
+                   and np.array_equal(_sfp.intensity[_scan_of == _s],
+                                      _clamp_truth[_s][_clamp_truth[_s] != 0])
+                   for _s in _clamp_truth)
+               and set(np.unique(_scan_of).tolist()) == set(_clamp_truth))
     shutil.rmtree(_tmp, ignore_errors=True)
 
 
