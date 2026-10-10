@@ -12,13 +12,16 @@ which, `reporting-companion.ipynb`, follows the reporting guide section by secti
 | --- | --- |
 | [glossary.md](glossary.md) | What a word means here, where several mean something narrower than in everyday ion mobility usage, and which `pyrometer` function or constant carries each idea. |
 | [reported-quantities.md](reported-quantities.md) | What each number pyrometer reports is, its units and correction tier, what is printed beside it, and the condition under which it means what it says. |
+| [simion-recording-guide.md](simion-recording-guide.md) | How to record a SIMION flight that pyrometer can read: the recording contract, the Data Recording settings, the program `examples/simion/pyrometer_hs1.lua` that makes a stock HS1 flight meet the contract, and the checks that take an export to a verified `.parquet`. |
 | [reporting-guide.md](reporting-guide.md) | What to quote for one simulated condition, in what order, which caveats travel with the numbers, and a worked example carried from the example notebook to a reported line. Its companion notebook, `examples/reporting-companion.ipynb`, works each section on real trajectories. |
 
 The three are layered. The glossary defines the words, the reported quantities are defined in
 those words, and the reporting guide defines nothing of its own: it only uses the other two.
-A reader who wants to report a number can start at the reporting guide and follow its links
-back; a reader who wants the physics can read the glossary top to bottom, since it runs from
-physics background through the project's conventions to the kinetics vocabulary.
+The recording guide comes before all three: it produces the file the others are about, and it
+too defines nothing of its own. A reader who wants to report a number can start at the
+reporting guide and follow its links back; a reader who wants the physics can read the glossary
+top to bottom, since it runs from physics background through the project's conventions to the
+kinetics vocabulary.
 
 ## How the documents are kept honest
 

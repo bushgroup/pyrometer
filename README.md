@@ -124,7 +124,9 @@ uv run tools/tint_queue.py path/to/exports --glob "*.txt.gz" --out series.csv \
 ```
 
 `git pull` picks up updates. Inputs are SIMION recording exports (`.txt` or `.txt.gz`) or
-converted `.parquet` files, and nothing is written beside them.
+converted `.parquet` files, and nothing is written beside them. An export has to be recorded one
+row per collision; `docs/simion-recording-guide.md` says how, and ships the SIMION program that
+does it.
 
 **One set of flags covers every file in an invocation.** `--m-da` (ion mass, Da), `--natoms`
 (for the heat capacity) and `--clock-us LO HI` (the CLOCK window, half-open, in microseconds of
@@ -193,7 +195,8 @@ tools/           bootstrap.py (fetches external/), simion_to_parquet.py (the con
                  tint_queue.py (the batch CLI) and check_public.py (the self-check)
 examples/        the worked example: one purpose-built SIMION export with its condition and
                  workbench records, and the notebook that walks export -> Parquet ->
-                 temperature. pyrometer.EXAMPLE_DIR resolves it
+                 temperature. pyrometer.EXAMPLE_DIR resolves it. simion/ holds the SIMION
+                 program that records a flight the same way
 external/        another lab's published code, cloned in place by bootstrap.py and imported
                  in place, never vendored (not in this repository; see below)
 ```

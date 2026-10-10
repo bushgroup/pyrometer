@@ -30,6 +30,7 @@ when it is absent.
 | `data/bradykinin-1plus-35Vguard.txt.gz` | the 1+ SIMION recording export, 3.2 MiB |
 | `data/bradykinin-1plus-35Vguard.condition.json` | as above, for the 1+ file |
 | `data/bradykinin-1plus-35Vguard.workbench.json` | as above, for the 1+ file |
+| `simion/pyrometer_hs1.lua` | the SIMION program that records a flight of your own the way these files were recorded: one row per collision, the gas it flew printed. `docs/simion-recording-guide.md` says how to use it |
 
 The JSON sidecars are **tracked, and they are the record.** The walkthrough
 also builds the condition and workbench blocks inline, field by field,
@@ -117,8 +118,10 @@ one realization of a stochastic collision simulation. Specifically:
 
 ## Adapting it
 
-Section 9 of the walkthrough is the checklist. The short version: point it at
-your export, write your own `condition` and `workbench` blocks and track them
+If you have not recorded your flight yet, `docs/simion-recording-guide.md` takes
+you from your SIMION workbench to a verified file the walkthrough can start
+from. Section 9 of the walkthrough is the checklist. The short version: point
+it at your export, write your own `condition` and `workbench` blocks and track them
 as files, keep the `full` write profile for anything you are archiving, and
 **segment before you fit**. A file holding several conditions fitted as one
 manufactures a signature belonging to none of them.

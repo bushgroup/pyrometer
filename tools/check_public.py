@@ -1877,6 +1877,46 @@ for _d, _t in _bad_links:
     print("     {}: {} does not resolve".format(_d, _t))
 
 # ---------------------------------------------------------------------------
+# The SIMION recording guide and the program it ships, held to each other.
+# Nothing here can fly SIMION, so the check is on names: every HS1 adjustable
+# the guide's prose names must be one pyrometer_hs1.lua declares (SIMION gives
+# each file only the adjustables it declares, so an undeclared one reads nil
+# there), and the guide's table of printed keys must be exactly the keys of
+# the program's printed condition table.
+# ---------------------------------------------------------------------------
+print()
+print("--- docs/: the recording guide matches pyrometer_hs1.lua " + "-" * 17)
+with open(os.path.join(_docs_dir, "simion-recording-guide.md"),
+          encoding="utf-8") as _fh:
+    _guide = _fh.read()
+with open(os.path.join(pyrometer.ROOT, "examples", "simion",
+                       "pyrometer_hs1.lua"), encoding="utf-8") as _fh:
+    _lua = _fh.read()
+_lua_code = re.sub(r"(?m)--.*$", "", _lua)
+_declared = set(re.findall(r"(?m)^\s*adjustable\s+(_\w+)", _lua_code))
+_prose = re.sub(r"(?s)```.*?```", "", _guide)
+_named = set(re.findall(r"`(_\w+)`", _prose))
+check_true("{} HS1 adjustables the guide names are all declared by the "
+           "program".format(len(_named)), _named and _named <= _declared)
+for _n in sorted(_named - _declared):
+    print("     {} is named in the guide, not declared in the program"
+          .format(_n))
+_cond = re.search(r"(?s)condition\s*=\s*\{(.*?)\}", _lua_code)
+_printed = set(re.findall(r"(?m)^\s*(\w+)\s*=", _cond.group(1))) \
+    if _cond else set()
+_rows = re.search(r"(?s)\| Printed key \|.*?\n\n", _guide)
+_tabled = set()
+if _rows:
+    for _line in _rows.group(0).splitlines()[2:]:
+        if _line.startswith("|"):
+            _tabled |= set(re.findall(r"`(\w+)`", _line.split("|")[1]))
+check_true("the guide's printed-key table is the program's {} condition "
+           "keys".format(len(_printed)), _printed and _tabled == _printed)
+for _n in sorted(_printed ^ _tabled):
+    print("     {} is in {} only".format(
+        _n, "the program" if _n in _printed else "the guide"))
+
+# ---------------------------------------------------------------------------
 # The worked examples, executed. Needs the dev group (nbclient/ipykernel,
 # which are deliberately not runtime dependencies) *and* external/, since the
 # notebooks run the MC. Mirrors the _HAVE_EXTERNAL gate above, so a bare
