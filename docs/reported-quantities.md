@@ -69,9 +69,11 @@ unless a per-condition correction exists. Beside it goes the tier-2 systematic b
 at tier 3 the correction's own uncertainty, and `T_amb_E`. Its statistical uncertainty is the
 error bar in the next entry.
 
-**Valid when:** the pool is one segmented condition and each recorded row is one collision, since
-the ambient reweighting inverts exactly that recording rule. The mean does not need the width
-licence. The systematic band that qualifies it was measured on coherent and Boltzmann-type
+**Valid when:** the pool is one segmented condition and each recorded row is one collision
+carrying the pre-collision velocity (`recording_side` `pre`), since the ambient reweighting
+inverts exactly that recording rule. On a post-collision file `T_u` reads low by the recording
+term, 5 to 6 % of the excess over the gas temperature at 1060 Da (lab record, task 127). The
+mean does not need the width licence. The systematic band that qualifies it was measured on coherent and Boltzmann-type
 driving and does not transfer unchanged to temperature mixtures or to DC drift (see the
 systematic band).
 
@@ -245,9 +247,15 @@ which is a within-recording error and understates the scatter between independen
 about 1.3 times at 436 µs and 50 blocks (see the error bar of `T_u`, whose calibration it does
 not carry).
 
-**Valid when:** the pool has been reweighted to ambient and is one segmented condition. It is
-blind to distribution shape by construction, which is what makes it the right comparison column
-and the wrong primary.
+**Valid when:** the pool has been reweighted to ambient, is one segmented condition, and its
+rows carry the pre-collision velocity (`recording_side` `pre`). On a post-collision recording,
+which is what SIMION's marker recording of the stock hard-sphere program writes, the same
+operator returns a value low by the energy the ion has on average just lost to the gas: 5 to
+6 % of the excess over the gas temperature at 1060 Da and 0.7 % at 8600 Da, a closed-form
+property of the collision kernel and the masses, the same on coherent and Boltzmann-type
+driving (lab record, task 127). Such a value is not `T_amb_E`; it is quoted with that term
+stated. It is blind to distribution shape by construction, which is what makes it the right
+comparison column and the wrong primary.
 
 ### Least-squares temperature, `T_lsq`
 *Also:* least-squares Boltzmann fit, published fit
@@ -273,7 +281,10 @@ run-to-run standard deviation of 0.35 to 0.53 K (lab record, task 07); `lsq_base
 
 **Report as:** a continuity column, fitted on the recorded pool as published values are, with
 its recording bias `T_lsq − T_amb_E` stated beside it and the fit grid named (lab record,
-task 104). It is never the answer and never goes beside a shape claim. It is the only reported
+task 104). Published values are fits on post-collision rows, the stock program's marker
+recording; on a pre-collision file the same fit reads higher by 1.3 to 1.4 times the
+recording term at 1060 Da, so the column is the fit on the file's own rows, and a comparison
+with a published number names the recording side of each (lab record, task 127). It is never the answer and never goes beside a shape claim. It is the only reported
 quantity taken from the recorded pool: published values are recorded-pool fits, and the column
 exists to be set beside them. The same fit on the ambient pool matches no published number and
 adds little to `T_amb_E`; where one is shown, label it as a comparison.

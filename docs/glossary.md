@@ -315,12 +315,21 @@ bootstrap of one recording still understates how much independent recordings sca
 ### Recorded pool
 *Also:* recording rule, recording weighting, collision-weighted pool
 
-The ion velocities a trajectory file actually contains: one row per collision.
+The ion velocities a trajectory file actually contains: one row per collision, carrying the
+velocity the ion had just before that collision.
 
-A simulation that writes a row just before each collision samples the ion at a rate proportional
-to its own collision rate `ν_HS(|v_ion|)`, so fast ions are over-represented. The weighting is on
-the ion side only; the gas partner is not recorded. Shape statistics are computed on this pool,
-because their Boltzmann null carries the same weighting.
+A simulation that writes a row at each collision samples the ion at a rate proportional to its
+own collision rate `ν_HS(|v_ion|)`, so fast ions are over-represented. The weighting is on the
+ion side only; the gas partner is not recorded. Shape statistics are computed on this pool,
+because their Boltzmann null carries the same weighting. Which side of the collision the row's
+velocity is on is a property of the recording program, stated in the file's condition block as
+`recording_side`. `pre`, the velocity the collision rate was evaluated on, is the pool every
+reported number is defined on. A row written by SIMION's own marker recording of the stock
+hard-sphere program is `post`, the velocity after the exchange, and a temperature taken on such
+rows reads low by the energy the ion has on average just lost to the gas: 5 to 6 % of its excess
+over the gas temperature at 1060 Da, 0.7 % at 8600 Da (lab record, task 127). A file whose
+condition block has no `recording_side` is `post`. The [recording guide](simion-recording-guide.md)
+says how a `pre` file is written.
 
 **Not to be confused with** the true collision ensemble of transport theory, in which the gas
 partner is flux-weighted as well.

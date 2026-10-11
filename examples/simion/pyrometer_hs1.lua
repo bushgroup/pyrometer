@@ -3,10 +3,26 @@
 -- A thin wrapper around SIMION's own hard-sphere collision model,
 -- collision_hs1.lua (David Manura, distributed with SIMION 8.1 in
 -- examples\collision_hs1\). It changes nothing about the collisions. It
--- makes every collision place a marker, so that Data Recording set to
--- record on "All Markers" writes one row per collision, and it prints the
--- gas and ion facts HS1 flew with, so the condition you declare for the
--- file can be checked against the condition you simulated.
+-- writes one row into the recording file at each collision, carrying the
+-- ion's velocity just BEFORE that collision, and it prints the gas and ion
+-- facts HS1 flew with, so the condition you declare for the file can be
+-- checked against the condition you simulated.
+--
+-- Why the program writes the rows itself. HS1 assigns the ion's new
+-- velocity and only then places its collision marker, and SIMION's Data
+-- Recording writes the ion's state at the end of the time step, wherever in
+-- the step the marker was placed. A row recorded through the marker is
+-- therefore the velocity AFTER the collision, when the ion has on average
+-- just lost energy to the gas, and a temperature taken on such rows reads
+-- low by a few per cent of the ion's excess over the gas temperature for a
+-- light ion. No placement of the marker changes that, and deferring the
+-- exchange to make the end-of-step state pre-collision changes the dynamics.
+-- So this program saves the velocity before HS1 runs, lets HS1 collide, and
+-- when the velocity has changed it prints the row itself, in the same
+-- comma-separated form and with the same %g precision SIMION's recorder
+-- uses. SIMION writes everything a workbench program prints into the
+-- recording file, so the printed rows land where recorded rows would, and
+-- HS1's own marking is turned off so that nothing else writes a row.
 --
 -- Use. Keep SIMION's collision_hs1.lua, unedited, in the folder that holds
 -- your workbench program, put this file beside it, and in your workbench
@@ -29,11 +45,19 @@
 --       -- your code
 --     end
 --
+-- The recording definition (.rec) must select exactly the fourteen data
+-- elements the rows carry, in SIMION's own order -- Ion N, TOF, Mass,
+-- Charge, X, Y, Z, Vx, Vy, Vz, E, dE/dx, dE/dy, dE/dz -- with "All Markers"
+-- as the only "When to Record" box, so that SIMION writes its header line
+-- and nothing else. pyrometer's reader refuses a file whose header names a
+-- different number of columns from its rows, so a mismatch is loud.
+--
 -- What it does, per Fly'm:
---   * sets _mark_collisions = 1 and _trace_level = 0 before any particle
+--   * sets _mark_collisions = 0 and _trace_level = 0 before any particle
 --     flies, whatever they were set to, and reports what it overrode. A
---     trace level above 0 prints HS1's own KE trace into the recording
---     file, between the rows;
+--     marker would make SIMION write a second, post-collision row at every
+--     collision; a trace level above 0 prints HS1's own KE trace into the
+--     recording file, between the rows;
 --   * raises an error, before any particle flies, when particles are flown
 --     grouped, when HS1's mean free path is fixed by hand rather than
 --     computed from the gas, or when the gas has a mean velocity;
@@ -42,9 +66,11 @@
 --     position-dependent through HS1's hooks;
 --   * otherwise prints one line, "pyrometer_hs1: " followed by JSON, as the
 --     particle starts. SIMION writes it to the recording file too, above
---     the header, where the converter passes over it.
+--     the header, where the converter passes over it;
+--   * at every collision, prints the row described above.
 -- pyrometer's reweighting inverts the collision rate of one uniform gas at
--- rest, recorded one row per collision; each refusal is a way to break that.
+-- rest, recorded one row per collision with the velocity the rate was
+-- evaluated on; each refusal is a way to break that.
 --
 -- A file sees an adjustable variable only if it declares it, which is why
 -- HS1's are declared again below. Declared without a value, they keep HS1's
@@ -53,8 +79,9 @@
 -- The guide that goes with it is docs/simion-recording-guide.md in the
 -- pyrometer repository.
 
-local VERSION = "1"
+local VERSION = "2"
 local TORR_PA = 133.322368
+local COLUMNS = "Ion N,TOF,Mass,Charge,X,Y,Z,Vx,Vy,Vz,E,dE/dx,dE/dy,dE/dz"
 
 local HS1 = simion.import("collision_hs1.lua")
 
@@ -105,18 +132,17 @@ local previous_initialize_run = segment.initialize_run
 function segment.initialize_run()
   if previous_initialize_run then previous_initialize_run() end
   forced = {}
-  if _mark_collisions ~= 1 then
+  if _mark_collisions ~= 0 then
     forced._mark_collisions = _mark_collisions
-    _mark_collisions = 1
+    _mark_collisions = 0
   end
   if _trace_level ~= 0 then
     forced._trace_level = _trace_level
     _trace_level = 0
   end
   if sim_grouped == 1 then
-    refuse("particles are flown grouped. mark() then marks every particle "
-           .. "whenever any one collides, so rows stop being collisions. "
-           .. "Fly one particle, not grouped.")
+    refuse("particles are flown grouped. The program then cannot tell "
+           .. "which particle collided. Fly one particle, not grouped.")
   end
   if _mean_free_path_mm > 0 then
     refuse("_mean_free_path_mm is fixed at " .. _mean_free_path_mm
@@ -156,6 +182,8 @@ function segment.initialize()
       gas_mass_da = _gas_mass_amu,
       gas_temperature_k = _temperature_k,
       n_ions = 1,
+      row_is = "collision",
+      recording_side = "pre",
     },
     hs1 = {
       _gas_mass_amu = _gas_mass_amu,
@@ -170,8 +198,42 @@ function segment.initialize()
     },
     forced = forced,
     recorder = "pyrometer_hs1.lua v" .. VERSION,
+    rows_written_by = "pyrometer_hs1.lua",
+    columns = COLUMNS,
     simion_version = tostring(simion.VERSION),
   }))
+end
+
+-- The row. SIMION's recorder prints each element with C's %g (six
+-- significant digits); so does this, from the same doubles, so a printed
+-- row is what the recorder would have written for the same state. The
+-- potential at the ion, ion_volts, can be read in other_actions; the
+-- potential gradient cannot (SIMION refuses ion_dvolts*_gu on read there
+-- and in accel_adjust), but it can be read in efield_adjust, which SIMION
+-- calls at every field evaluation, so the value seen last in the step is
+-- kept and used. Held against SIMION's own rows, collision for collision:
+-- position, potential and gradient equal as printed on every one of
+-- 103,910 collisions, the gradient converted from volts per grid unit with
+-- the array's scale (lab record, task 127).
+local gx, gy, gz = 0, 0, 0
+
+local previous_efield_adjust = segment.efield_adjust
+function segment.efield_adjust()
+  if previous_efield_adjust then previous_efield_adjust() end
+  gx, gy, gz = ion_dvoltsx_gu, ion_dvoltsy_gu, ion_dvoltsz_gu
+end
+
+local previous_other_actions = segment.other_actions
+function segment.other_actions()
+  local vx0, vy0, vz0 = ion_vx_mm, ion_vy_mm, ion_vz_mm
+  previous_other_actions()
+  if ion_vx_mm ~= vx0 or ion_vy_mm ~= vy0 or ion_vz_mm ~= vz0 then
+    local per_mm = 1 / ion_mm_per_grid_unit
+    print(string.format("%d,%g,%g,%g,%g,%g,%g,%g,%g,%g,%g,%g,%g,%g",
+                        ion_number, ion_time_of_flight, ion_mass, ion_charge,
+                        ion_px_mm, ion_py_mm, ion_pz_mm, vx0, vy0, vz0,
+                        ion_volts, gx * per_mm, gy * per_mm, gz * per_mm))
+  end
 end
 
 return HS1

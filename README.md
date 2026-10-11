@@ -125,8 +125,8 @@ uv run tools/tint_queue.py path/to/exports --glob "*.txt.gz" --out series.csv \
 
 `git pull` picks up updates. Inputs are SIMION recording exports (`.txt` or `.txt.gz`) or
 converted `.parquet` files, and nothing is written beside them. An export has to be recorded one
-row per collision; `docs/simion-recording-guide.md` says how, and ships the SIMION program that
-does it.
+row per collision, each carrying the velocity before that collision;
+`docs/simion-recording-guide.md` says how, and ships the SIMION program that writes such rows.
 
 **One set of flags covers every file in an invocation.** `--m-da` (ion mass, Da), `--natoms`
 (for the heat capacity) and `--clock-us LO HI` (the CLOCK window, half-open, in microseconds of

@@ -20,15 +20,23 @@ installation; the measurements quoted were made on SIMION 8.1.1.32.
 A file meets the contract when all six clauses hold. Each clause is there because breaking it
 gives numbers that look normal and are wrong.
 
-1. **One row per collision.** SIMION's Data Recording writes a row each time HS1 places a
-   collision marker, and at no other time. The ambient reweighting that every reported number
-   starts from inverts exactly this recording rule, i.e., a row written at a rate proportional to
-   the ion's own [collision rate](glossary.md#collision-rate-ν_coll), so it turns the
-   [recorded pool](glossary.md#recorded-pool) into the [ambient pool](glossary.md#ambient-pool)
-   only for a file written this way ([before any number](reporting-guide.md#before-any-number)).
+1. **One row per collision, carrying the velocity before it.** The program below writes a row
+   at each HS1 collision with the ion's velocity just before the exchange, the velocity HS1
+   evaluated the collision rate on. SIMION's own Data Recording cannot write that row: HS1
+   assigns the new velocity and only then places its marker, and the recorder writes the ion's
+   state at the end of the time step wherever in the step the marker was placed, so a row
+   recorded through the marker holds the velocity after the collision. The ambient reweighting
+   that every reported number starts from inverts exactly the pre-collision rule, i.e., a row
+   written at a rate proportional to the ion's own [collision
+   rate](glossary.md#collision-rate-ν_coll) and holding the velocity that rate was evaluated on,
+   so it turns the [recorded pool](glossary.md#recorded-pool) into the [ambient
+   pool](glossary.md#ambient-pool) only for a file written this way ([before any
+   number](reporting-guide.md#before-any-number)). On post-collision rows it returns a value
+   low by 5 to 6 % of the ion's excess over the gas temperature at 1060 Da and 0.7 % at 8600 Da
+   (lab record, task 127).
 2. **No thinning and no rows at fixed times.** Nothing else may write a row: not "Ion's Every
-   Time Step", not time markers, not another program that calls `mark()`, and no row may be
-   skipped on export. A fixed-step row or a speed-correlated skip adds a second weighting the
+   Time Step", not time markers, not HS1's own collision marker (the program turns it off), not
+   another program that calls `mark()`, and no row may be skipped on export. A fixed-step row or a speed-correlated skip adds a second weighting the
    reweighting does not undo, and nothing in the file shows it.
 3. **A discrete hard-sphere collision model in one uniform gas at rest.** The reweighting is
    HS1's own collision kernel, `pyrometer.physics.mean_rel_speed`, for one gas mass, one gas
@@ -63,9 +71,15 @@ simion.import("pyrometer_hs1.lua")
 If your workbench program *is* a renamed copy of `collision_hs1.lua`, switch first to the import
 form that SIMION's HS1 README describes, keeping your own code in its own file.
 
-The program changes nothing about the collisions. It sets `_mark_collisions` to 1 and
-`_trace_level` to 0 for every Fly'm, whatever they were set to, and says what it overrode. It
-refuses to fly, with an error naming the reason, when particles are flown grouped, when a second
+The program changes nothing about the collisions. It writes one row per collision itself, in
+SIMION's own row format and at the recorder's six-digit precision, carrying the velocity before
+the collision; SIMION writes a program's output into the recording file, so the rows land
+below the header the recorder writes. Held against SIMION's own rows collision for collision
+on one flight: time, position, potential and all three gradient components equal digit for
+digit on 103 910 collisions, the velocity different on every one, the event rate and the
+flight's dynamics unchanged, and no measurable cost in wall time (lab record, task 127). It
+sets `_mark_collisions` to 0 and `_trace_level` to 0 for every Fly'm, whatever they were set
+to, and says what it overrode. It refuses to fly, with an error naming the reason, when particles are flown grouped, when a second
 particle starts, when `_mean_free_path_mm` is fixed by hand, when the gas has a mean velocity, or
 when pressure, temperature or gas velocity has been made position-dependent through HS1's hooks.
 Each refusal is a clause of the contract. As the particle starts it prints one line, beginning
@@ -102,14 +116,15 @@ On the Data Recording screen, reached from the Particles tab:
 
 | Panel | Setting |
 | --- | --- |
-| What Data Elements to Record | **Ion n, TOF, Vx, Vy, Vz** are required. Mass, Charge, X, Y and Z are recommended, because the positions are what a later question about ion loss or geometry needs. E, dE/dx, dE/dy and dE/dz are accepted. Leave every other element unchecked: the reader refuses a column it has no name for. |
-| When to Record These Data Elements | **All Markers**, and nothing else. |
+| What Data Elements to Record | **Exactly these fourteen, and no others: Ion n, TOF, Mass, Charge, X, Y, Z, Vx, Vy, Vz, E, dE/dx, dE/dy, dE/dz.** The program writes every row with these fourteen elements in SIMION's order, and the header line SIMION writes from this screen has to name them: the reader refuses a file whose header names a different number of columns from its rows, so a mismatch is loud, not silent. |
+| When to Record These Data Elements | **All Markers**, and nothing else. With the program's marking off nothing fires it, so SIMION writes the header and no rows of its own; it is still the box to set, because every other box writes rows. |
 | Format to Use For Recorded Data | Include Header on. Delimited by a comma, not Verbose. Number format G with width 0, which prints 6 (`pyrometer.traj.SIMION_SIGNIFICANT_DIGITS`) significant digits, the precision the converter checks every stored value against. |
 
 Save the screen as a `.rec` file beside the workbench. All Markers is the box that records on
-`mark()`, the call HS1 makes at each collision. SIMION's own test-plane library documents it as
-the box to set for its markers (`examples\test_plane\testplanelib.lua`). Confirmed by flight: with
-this recording and marking turned off, HS1 writes the header and no rows (lab record, task 126).
+`mark()`, the call HS1 makes at each collision when its marking is on. SIMION's own test-plane
+library documents it as the box to set for its markers (`examples\test_plane\testplanelib.lua`).
+Confirmed by flight: with this recording and marking turned off, SIMION writes the header and
+no rows (lab record, task 126), which is the state the program relies on.
 
 On the Particles tab, define **one particle**, leave **Grouped** unchecked, and leave **Time
 Markers** off. A time marker is a marker, so it writes a row too.
@@ -166,9 +181,12 @@ Maxwellian pair, 160.8 per µs at these values. Count the rows from 20 µs to th
 first time step at launch speed is about 12 µs long and HS1 allows at most one collision in it.
 Expect 0.97 to 0.98 of the prediction at HS1's default `_steps_per_MFP` of 20, because HS1
 allows at most one collision per time step and so collides about 1/(2 × `_steps_per_MFP`) less
-often than the formula. Measured: 0.9745 at the default and 0.9991 ± 0.0018 at 200 (lab record,
-task 126). A ratio near 1 means one row per collision. A file with no rows means the recording is
-not on All Markers, or marking is off.
+often than the formula. Measured through SIMION's marker recording: 0.9745 at the default and
+0.9991 ± 0.0018 at 200 (lab record, task 126); the program's own rows come at the same rate,
+1.001 of the marker recording's over four 4360 µs flights (lab record, task 127). A ratio near
+1 means one row per collision. A file with only a header means your workbench program still
+imports `collision_hs1.lua` directly with its marking off, or a segment you defined replaced the
+program's instead of chaining to it.
 
 ## Pitfalls
 
@@ -188,9 +206,17 @@ fact.
 - **SIMION appends to an existing recording file.** A second Fly'm to the same output name adds a
   second block below the first. The converter then stops on the second block, but only if the
   name was reused; use a new name per flight.
-- **Anything a workbench program prints goes into the recording file.** HS1's own kinetic-energy
-  trace, at `_trace_level` 1 or 2, lands between the rows and the export no longer parses, which is
-  why the program sets it to 0.
+- **Anything a workbench program prints goes into the recording file.** That is how the
+  program's rows get there, and it cuts both ways: HS1's own kinetic-energy trace, at
+  `_trace_level` 1 or 2, lands between the rows and the export no longer parses, which is why
+  the program sets it to 0, and a `print` of your own inside the flight does the same.
+- **A row recorded through SIMION's marker is post-collision.** With `_mark_collisions` at 1
+  and no program writing rows, every row holds the velocity after the collision, and a
+  temperature taken on the file reads low by 5 to 6 % of the ion's excess over the gas
+  temperature at 1060 Da (lab record, task 127). No placement of `mark()` changes that, and
+  deferring the exchange to make the end-of-step state pre-collision changes the dynamics; the
+  program writes its own rows for this reason. Say which side a file holds in its condition
+  block (`recording_side`); a file without the field is read as `post`.
 - **The headless command line.** A string passed to `simion.command` longer than 503 characters
   stops SIMION 8.1 with no output and no error message. SIMION also writes every recorded row to
   standard output as well as to the file, so a script that captures standard output must read it
@@ -217,8 +243,8 @@ The shipped example's pair, `examples/data/bradykinin-2plus-35Vguard.condition.j
 the export.
 
 **What the program fills.** Copy the printed `condition` object into the condition block as it
-stands, and the printed `hs1`, `forced`, `recorder` and `simion_version` entries into the workbench
-block. The condition's printed fields:
+stands, and the printed `hs1`, `forced`, `recorder`, `rows_written_by`, `columns` and
+`simion_version` entries into the workbench block. The condition's printed fields:
 
 | Printed key | Meaning | Set in SIMION by |
 | --- | --- | --- |
@@ -227,14 +253,17 @@ block. The condition's printed fields:
 | `pressure_torr` | gas pressure | `_pressure_pa` |
 | `gas_mass_da`, `gas_temperature_k` | gas mass and temperature, the `mg_da` and `T_gas` to pass to `pyrometer` | `_gas_mass_amu`, `_temperature_k` |
 | `n_ions` | always 1, since the program refuses a second particle | the particle definition |
+| `row_is` | always `collision`: one row per HS1 collision | the program |
+| `recording_side` | always `pre`: the row holds the velocity before the collision | the program |
 
 **What you type.** Everything the program cannot know: the ion's name and atom count (`ion`,
 `natoms`; the atom count sets its heat capacity), the gas's name, the instrument settings that
 define your condition, whether the file is one condition or a sequence (`is_sequence`, and the
 `segments` block in the workbench record), a description and the provenance of the flight. In the
 workbench block: which physical direction each axis is (`axes`, `position_axes`), the frame the
-export is written in, `row_is`, set to `"collision"` once the sanity read below agrees, and any
-setting a reader needs that your program applies, such as a phase or an inert override. The
+export is written in, and any setting a reader needs that your program applies, such as a phase
+or an inert override; `row_is` and `recording_side` come printed, and the sanity read below is
+what confirms the first. The
 shipped example's workbench file shows the notes worth keeping, including the ones that record
 what did not happen.
 

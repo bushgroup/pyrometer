@@ -23,9 +23,13 @@ read off the trajectory file.
    pooling. Segment first ([segmentation](glossary.md#segmentation)). `pyrometer.metric.detect_pooling`
    warns on a pooled file, but it misses sequences whose activated plateau is a small fraction of
    the file, so a clean result is not proof.
-2. **One recorded row is one collision.** The ambient reweighting that every reported number
-   starts from inverts exactly that recording rule, and a file written at fixed time steps, or
-   thinned on export, breaks it silently.
+2. **One recorded row is one collision, carrying the velocity before it.** The ambient
+   reweighting that every reported number starts from inverts exactly that recording rule, and
+   a file written at fixed time steps, or thinned on export, breaks it silently. A row written
+   after the collision, which is what SIMION's own marker recording of the stock hard-sphere
+   program holds, carries a known bias instead: 5 to 6 % of the excess over the gas temperature
+   low at 1060 Da ([recorded pool](glossary.md#recorded-pool)). The file's condition block says
+   which side it holds (`recording_side`).
 
 ## What to quote, in order
 
