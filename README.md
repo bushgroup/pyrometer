@@ -97,12 +97,12 @@ and executes it, and the companion below, end to end whenever the dev group
 and `external/` are present, so neither can rot silently.
 
 The ion is 2+ bradykinin held at one activated trap condition. On it the two
-answer quantities read about 679 K (`T_amb_E`) and 651 K (`T_u`, the primary,
-at correction tier 3 on the file's own measured correction; 666 K at tier 2),
+answer quantities read about 722 K (`T_amb_E`) and 691 K (`T_u`, the primary,
+at correction tier 3 on the file's own measured correction; 709 K at tier 2),
 and the published least-squares fit `T_lsq`, on the recorded pool as
-published, reads about 779 K. The same cell shows the step that is not
-optional: the same fit on the ambient pool reads about 694 K, so **+84 K of
-that 779 K is pure recording artefact**. `examples/README.md` says what the
+published, reads about 844 K. The same cell shows the step that is not
+optional: the same fit on the ambient pool reads about 744 K, so **+100 K of
+that 844 K is pure recording artefact**. `examples/README.md` says what the
 file is and, at more length, what it is not.
 
 `examples/reporting-companion.ipynb` follows `docs/reporting-guide.md`
@@ -142,7 +142,7 @@ default one fewer than the machine's cores), and each row is written as its file
 Running the same command again skips every file already finished with the same parameters and
 retries every file that failed, so an interrupted queue (Ctrl-C, a closed terminal, a reboot) is
 finished by running it again. A file that fails becomes an error row, with the reason in the
-`error` column, and the queue carries on. On the example file one row takes about 40 s at the
+`error` column, and the queue carries on. On the 1+ example file one row takes about 60 s at the
 default Monte Carlo sizes.
 
 ### What the columns mean
@@ -156,14 +156,19 @@ default Monte Carlo sizes.
   band in Kelvin at this row's temperature (both negative, so `T_u_K + dT_sys_*` spans it). It
   is a systematic, stated and not removed. All rows share the tier, so a table or fit across them
   is consistent, but it must not mix these rows with numbers corrected to tier 3.
+- `T_u_sd_K` and `T_u_ci95_K`: the statistical error of `T_u`, from the finite length of the
+  trajectory and from the Monte Carlo, with the two terms in `T_u_sd_rec_K` and `T_u_sd_mc_K`.
+  It is the error within this one recording, and it understates the scatter between independent
+  recordings of the same condition. On the 1+ example file it reads 4.7 K, nearly all of it the
+  recording.
 - `sigma_T_spread_K`: the ion-to-ion spread of the internal temperature. It is not an error bar
-  on `T_u`. On the example file six copies under six seeds gave `T_u` values with a standard
-  deviation of 0.42 K, which is the Monte Carlo noise one row carries, while `sigma_T_spread_K`
+  on `T_u`. On the 1+ example file six copies under six seeds gave `T_u` values with a standard
+  deviation of 1.5 K, which is how far reseeding alone moves one row, while `sigma_T_spread_K`
   read 36 K.
 - `T_amb_E_K` and `T_amb_E_sd_K`: the ambient mean-relative-energy temperature and its bootstrap
-  standard deviation over contiguous blocks of the trajectory. That standard deviation (5.5 K on
-  the example) is a measure of how much a trajectory of this length limits any temperature taken
-  from it. The queue computes no corresponding interval for `T_u`.
+  standard deviation over contiguous blocks of the trajectory. That standard deviation (4.7 K on
+  the 1+ example) is a measure of how much a trajectory of this length limits any temperature
+  taken from it.
 - `licensed` and `failing_gates`: whether the condition passed the licence that gates width
   claims, and which gates it failed.
 

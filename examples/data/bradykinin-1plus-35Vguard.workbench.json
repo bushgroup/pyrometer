@@ -22,7 +22,7 @@
   },
   "ramp_time_note": "_ion_settle_time, _guard_rise_time and _tw_amp_bias_rise_time are physical oscilloscope measurements (1000, 100 and 2000 us) and are set to 1 us here. That is defensible only because they are voltage no-ops at this example's equal init/act values: they bound ramps that ramp between identical voltages. Do not carry these values to any run whose condition actually changes.",
   "row_is": "collision",
-  "row_note": "One row per HS1 collision event (standard.lua declares _mark_collisions = 1); confirmed against data by row count to 0.8 % on an undriven 90 us test job.",
+  "row_note": "One row per HS1 collision event; confirmed against data by row count to 0.8 % on an undriven 90 us test job (lab record, task 23) and to 0.5 % against the stock program's rows (lab record, task 127).",
   "segments": {
     "steady": [
       0.0,
@@ -32,5 +32,5 @@
   "steady_note": "One condition for the whole 501 us flight: this example's standard.lua holds _guard_init == _guard_act == 35 V and _tw_amp_bias_init == _tw_amp_bias_act == 0, so every ramp branch of the time program interpolates between equal values and no electrode voltage ever moves. The logic is byte-identical to the 1+ bradykinin sweep's; seven adjustable default values differ and nothing else. There is therefore no window to select before fitting -- tof_range is an optimization on this file, not a correctness requirement -- which is the opposite of every other run these conventions describe and is why the segment table has one entry.",
   "tw_bias_offset_V": 0.0,
   "unseeded_note": "collision_hs1.lua's _random_seed is 0, as in every run behind it, so this flight is one realization and is not reproducible run to run.",
-  "workbench_source": "lab record, task 64"
+  "workbench_source": "lab record, task 64; re-flown, task 127"
 }

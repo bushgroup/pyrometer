@@ -30,7 +30,7 @@ when it is absent.
 | `data/bradykinin-1plus-35Vguard.txt.gz` | the 1+ SIMION recording export, 3.2 MiB |
 | `data/bradykinin-1plus-35Vguard.condition.json` | as above, for the 1+ file |
 | `data/bradykinin-1plus-35Vguard.workbench.json` | as above, for the 1+ file |
-| `simion/pyrometer_hs1.lua` | the SIMION program that records a flight of your own: one row per collision, carrying the velocity before it, the gas it flew printed. `docs/simion-recording-guide.md` says how to use it. The two shipped exports predate it and hold post-collision rows, SIMION's marker recording of stock HS1 (their `recording_side` is unset, which reads as `post`); re-recording them through the program is pending (lab record, task 127) |
+| `simion/pyrometer_hs1.lua` | the SIMION program that records a flight of your own: one row per collision, carrying the velocity before it, the gas it flew printed. `docs/simion-recording-guide.md` says how to use it. Both shipped exports were recorded through it, so each row holds the velocity before its collision (`recording_side` `pre` in their condition records; lab record, task 127) |
 
 The JSON sidecars are **tracked, and they are the record.** The walkthrough
 also builds the condition and workbench blocks inline, field by field,
@@ -67,21 +67,21 @@ it for that reason.
 
 | | |
 |---|---|
-| `T_lsq`, the published least-squares Boltzmann fit, on the recorded pool | ≈ 779 K |
-| `T_amb_E`, the mean relative kinetic energy | ≈ 679 K |
-| `T_u`, the steady-state internal temperature | ≈ 651 K at tier 3, ≈ 666 K at tier 2 |
+| `T_lsq`, the published least-squares Boltzmann fit, on the recorded pool | ≈ 844 K |
+| `T_amb_E`, the mean relative kinetic energy | ≈ 722 K |
+| `T_u`, the steady-state internal temperature | ≈ 691 K at tier 3, ≈ 709 K at tier 2 |
 
 Three answers to "how hot is this ion", differing by more than their own
 sampling noise, because they are three different questions. The first is
 fitted on the recorded pool because that is what published values are, so it
 is the number to set beside one, never the answer. The same cell shows the
-step that is not optional: on the ambient pool the same fit reads ≈ 694 K, so
-**+84 K of the first number is pure recording artefact**. A row exists
+step that is not optional: on the ambient pool the same fit reads ≈ 744 K, so
+**+100 K of the first number is pure recording artefact**. A row exists
 because a collision happened, and a fast ion collides more often.
 
 The two `T_u` values are the correction tiers at work. Tier 2 states a band
 for the known overestimate of the exogenous estimator. Tier 3 removes this
-condition's own measured share of it, 15 K here.
+condition's own measured share of it, 18 K here.
 
 **And to show what the licence is for.** The 1+ file reads a width ratio as
 close to 1 as the 2+ file does, and its internal-energy distribution looks
@@ -101,15 +101,16 @@ one realization of a stochastic collision simulation. Specifically:
 - **Not a measurement of bradykinin.** Each is a simulation of one, under one
   collision model, at one set of voltages.
 - **Not reproducible to the digit.** Windows of the 2+ condition as long as
-  this file scatter by about 6 K in `T_amb_E` and `T_u` (lab record,
-  task 105), and the least-squares baseline draws its gas partners fresh on
+  this file scatter by about 10 K in `T_amb_E` and `T_u` (lab record,
+  task 131), and the least-squares baseline draws its gas partners fresh on
   every call. Re-running moves the numbers above by a kelvin or two; the
   *differences* between them on one pool are much steadier.
 - **Not a place to read a licence off a short pool.** The licence refuses
   the 2+ file's own 436 µs pool as shorter than the bimodality gate's
   3200 µs floor: that statistic follows where the ion sits, and a pool this
-  short samples the ion's position only a few times over, so it reads high
-  whatever its event count. Its licence of record was taken on ten times the
+  short samples the ion's position only a few times over, so whether it
+  reads high or low there is down to where the ion happened to sit, whatever
+  its event count. Its licence of record was taken on ten times the
   length. The walkthrough shows both.
 - **Not safe to extend without re-checking.** The 2+ ion was flown at this
   condition for ten times the file's length without reaching the board. Held

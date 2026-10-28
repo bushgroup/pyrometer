@@ -22,7 +22,7 @@
   },
   "ramp_time_note": "_ion_settle_time and _guard_rise_time are physical oscilloscope measurements (1000 and 100 us) and are 1 us here; _tw_amp_bias_rise_time (2000 us) is 0. Defensible only because they bound ramps between identical voltages at this example's equal init/act values. Do not carry these values to any run whose condition actually changes.",
   "row_is": "collision",
-  "row_note": "One row per HS1 collision event (standard.lua declares _mark_collisions = 1); confirmed against data by row count to 0.8 % on an undriven 90 us test job.",
+  "row_note": "One row per HS1 collision event; confirmed against data by row count to 0.8 % on an undriven 90 us test job (lab record, task 23) and to 0.5 % against the stock program's rows (lab record, task 127).",
   "segments": {
     "steady": [
       0.0,
@@ -32,5 +32,5 @@
   "steady_note": "One condition for the whole 436 us flight: the 2+ bradykinin sweep's 35 V CLOCK-hold state (guard 35 V, TW bias 10 V) from t = 0. This example's standard.lua holds _guard_init == _guard_act == 35 V and _tw_amp_bias_init == _tw_amp_bias_act == 10 V, and sets _tw_amp_bias_rise_time to 0 so that the 'Bias Ramp Up' branch -- which omits _tw_amp_bias_init and would set the bias to 0 V at init == act == 10 -- never fires. Measured, not argued: electrodes 1-9 hold their act values to 0 V deviation over every fast_adjust call of a flight crossing the whole ladder (lab record, task 105). No window to select before fitting.",
   "tw_bias_offset_V": 10.0,
   "unseeded_note": "collision_hs1.lua's _random_seed is 0, as in every run behind it, so this flight is one realization and is not reproducible run to run.",
-  "workbench_source": "lab record, task 105"
+  "workbench_source": "lab record, task 105; re-flown, task 127"
 }

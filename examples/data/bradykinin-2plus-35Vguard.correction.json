@@ -1,31 +1,31 @@
 {
-  "T_u_ci95_measured": 0.6050665066777908,
-  "T_u_measured": 673.084285930348,
+  "T_u_ci95_measured": 0.4554128104639485,
+  "T_u_measured": 695.12359177808,
   "case": "bradykinin-2plus-35Vguard",
-  "f": 0.04344443810756554,
+  "f": 0.045465722958461796,
   "licence": {
-    "Q_het_dwell_max": 0.001838472859394187,
-    "Q_het_longest_window": 0.00044383333887267745,
-    "bimodality_ambient": 1.169402336583953,
+    "Q_het_dwell_max": 0.002339192767596854,
+    "Q_het_longest_window": 0.00011905014855160832,
+    "bimodality_ambient": 1.0,
     "verdict": "coherent"
   },
   "licence_pool": {
     "flight_us": 4360,
-    "n_events": 1052715,
+    "n_events": 1054469,
     "role": "10x companion flight at the identical condition, not shipped"
   },
   "licensed": true,
-  "note": "f, its uncertainties and the licence were measured on a 4360 us companion flight at this file's identical condition, with the protocol of the stored guard-axis entries unchanged, and tested against the stored BK-sweep-35V entry before use. The shipped 436 us file fails the ambient-bimodality leg on its own: that statistic is pool-size-limited at this length, and the same condition's own 436 us plateau windows fail it three times in seven (lab record, task 105).",
-  "omega_over_nu_drag": 0.7082598039748392,
+  "note": "f, its uncertainties and the licence were measured on a 4360 us companion flight at this file's identical condition, with the protocol of the stored guard-axis entries unchanged, and tested against the stored BK-sweep-35V entry before use. Both files hold pre-collision rows. The shipped 436 us file cannot carry the licence on its own: its pool is shorter than the bimodality gate's 3200 us floor (lab record, tasks 105, 107 and 130).",
+  "omega_over_nu_drag": 0.7046837206094835,
   "shipped_file": {
-    "T_u_ci95": 0.7795369634467499,
-    "T_u_tier2": 666.8632454870375,
-    "bimodality_ambient": 1.2520481927710845,
+    "T_u_ci95": 1.0262627248603255,
+    "T_u_tier2": 706.2454607987055,
+    "bimodality_ambient": 1.0099925980755062,
     "flight_us": 436,
     "licensed_on_own_pool": false,
-    "n_events": 104769
+    "n_events": 106449
   },
-  "sig_match": 0.0029465201069698577,
-  "sig_stat": 0.0009656096727998953,
-  "source": "lab record, task 105: re-measured on a 4360 us flight at this example's condition, protocol of the stored guard-axis entries unchanged, agreeing with the stored BK-sweep-35V entry"
+  "sig_match": 0.002305777061083166,
+  "sig_stat": 0.0005127037898739114,
+  "source": "lab record, task 130: re-measured on the pre-collision 4360 us flight at this example's condition, protocol of the stored guard-axis entries unchanged; its agreement with the stored BK-sweep-35V entry re-tested in lab record, task 131"
 }

@@ -3,7 +3,7 @@
   "charge": 1,
   "clock_end_us": null,
   "clock_start_us": null,
-  "description": "1+ bradykinin in a stationary traveling-wave SLIM trap, 10 Vpp / 2.5 Torr N2, 35 V guard held for the whole flight. One condition, one ion, 81925 collision events over 501 us.",
+  "description": "1+ bradykinin in a stationary traveling-wave SLIM trap, 10 Vpp / 2.5 Torr N2, 35 V guard held for the whole flight. One condition, one ion, 81327 collision events over 501 us, each row the velocity before its collision.",
   "gas": "n2",
   "guard_V": 35,
   "ion": "bradykinin",
@@ -12,7 +12,8 @@
   "n_ions": 1,
   "natoms": 150,
   "pressure_torr": 2.5,
-  "provenance": "Purpose-built SIMION 8.1 run, generated 2026-08-29 for this example (lab record, task 64). Not a calibration point for anything: one short flight at one condition on one instrument model.",
+  "provenance": "Purpose-built SIMION 8.1 run for this example (lab record, task 64). Re-flown 2026-10-10 through the shipped recording program, examples/simion/pyrometer_hs1.lua, so that every row carries the velocity before its collision (lab record, task 127). Not a calibration point for anything: one short flight at one condition on one instrument model.",
+  "recording_side": "pre",
   "row_is": "collision",
   "wave_Vpp": 10
 }

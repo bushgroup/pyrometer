@@ -112,7 +112,7 @@ corrections do not move when a width is withdrawn. The bimodality gate also need
 the statistic follows where the ion sits, and a pool of a few hundred microseconds sees a near-fixed
 micromotion amplitude, so 436 µs windows of a condition whose full plateau reads 1.00 cross the
 ceiling three times in seven while the same plateau thinned to a tenth of its events does not (lab
-record, tasks 105 and 107). The licence therefore refuses any pool shorter than 3200 µs
+record, tasks 105, 107 and 131). The licence therefore refuses any pool shorter than 3200 µs
 (`pyrometer.sc.BIMODALITY_MIN_SPAN_US`) as undetermined. Even at that length a verdict near the
 onset of the bimodal regime belongs to the one realization it was read on, and two flights at the
 same voltages can disagree (lab record, task 107). What the licence certifies is the i.i.d. width:
@@ -145,15 +145,15 @@ exists to be compared with published values that carry it too.
 To show every step above on one real trajectory, the example notebook,
 `examples/trajectory-walkthrough.ipynb`, flies a single condition: 2+ bradykinin at 35 V guard with
 a 10 V traveling-wave bias, 15 V peak-to-peak wave, 3.0 Torr N₂, one ion, 436 µs, one row per
-collision. It is the 35 V hold of a guard sweep, flown on its own from start to finish. The
+collision, each row the velocity before its collision. It is the 35 V hold of a guard sweep, flown on its own from start to finish. The
 notebook's section 7 computes the temperatures and section 8 the diagnostics, the licence and the
 tier. Its last cell in section 8 prints the condition's reported line:
 
 ```text
-T_u      650.8 K  tier 3 (per-condition self-consistent)  correction -15.3 K, sd 1.0 K  [tier 2: 666.2 K, systematic -8.3 to -16.5 K]
-T_amb_E  678.6 K  tier 1  block-bootstrap sd 6.3 K
-width    licensed on the 4360 us licence flight: sigma_u/sigma_B 0.999 (band +/-0.015), sigma_T 41.5 K (a spread)
-shape    excess_K -0.0379  Z_K -11 (coherent)  dT_coll -4.88 K
+T_u      690.7 K  tier 3 (per-condition self-consistent)  correction -17.9 K, sd 0.9 K  [tier 2: 708.6 K, systematic -9.2 to -18.4 K]
+T_amb_E  721.7 K  tier 1  block-bootstrap sd 6.6 K
+width    licensed on the 4360 us licence flight: sigma_u/sigma_B 0.984 (band +/-0.015), sigma_T 42.7 K (a spread)
+shape    excess_K -0.0430  Z_K -15 (coherent)  dT_coll -5.22 K
 ```
 
 The companion notebook, `examples/reporting-companion.ipynb`, follows this guide's sections in
@@ -162,53 +162,54 @@ refuses. It is the long form of each step below; its section names are given whe
 
 Read the line against the order above.
 
-1. **`T_u` is 650.8 K at tier 3, with the correction's own standard deviation of 1.0 K.** The file
+1. **`T_u` is 690.7 K at tier 3, with the correction's own standard deviation of 0.9 K.** The file
    carries its own measured correction in a sidecar, `examples/data/<stem>.correction.json`, which
    `pyrometer.sc.load_correction` reads and `pyrometer.mc.tiered_report` takes as its `case`. The
-   correction is `f` = 0.0434, the fraction of the excess over the gas temperature by which the
-   tier-2 value reads high against the self-consistent model; dividing it out of the 368.2 K excess
-   moves `T_u` by −15.3 K. It was measured on a 4 360 µs flight at this file's identical condition,
+   correction is `f` = 0.0455, the fraction of the excess over the gas temperature by which the
+   tier-2 value reads high against the self-consistent model; dividing it out of the 410.6 K excess
+   moves `T_u` by −17.9 K. It was measured on a 4 360 µs flight at this file's identical condition,
    with the same protocol as the store's entry for the same condition, `BK-sweep-35V`, which was
    measured on the sweep's own plateau, and the two agree within their statistical uncertainty
-   (lab record, task 105). The tier-2 value, 666.2 K, is printed beside it with the band it would
+   (lab record, tasks 105, 130 and 131). The tier-2 value, 708.6 K, is printed beside it with the band it would
    carry, so the line can be set beside a tier-2 table without recomputing anything. The companion's
    tier-3 subsection, under "One tier per table or fit", walks the sidecar field by field and does
    the arithmetic in the open.
-2. **`T_amb_E` is 678.6 ± 6.3 K**, above `T_u`, the ordering expected at this driving level: the
+2. **`T_amb_E` is 721.7 ± 6.6 K**, above `T_u`, the ordering expected at this driving level: the
    internal temperature sits a few percent of the excess below its mean-field limit. This is the
    value the licence computes from the reweighted second moment, the one the batch queue reports;
-   section 7's estimate from a gas draw reads 679.2 K, inside that standard deviation. The
+   section 7's estimate from a gas draw reads 722.3 K, inside that standard deviation. The
    companion's "`T_u` against `T_amb_E`" subsection gives the difference four ways, including the
    three quantities that are all called "the Wannier temperature".
-3. **The width is licensed, on the licence of record.** `σ_u/σ_B` = 0.999 is quoted as the i.i.d.
-   width, inside its canonical band, with the ordered width at this condition beside it,
-   1.94 ± 0.20 (`pyrometer.sc.ORDERED_WIDTHS`; lab record, task 125), and `σ_T` = 41.5 K as the ion-to-ion spread. The licence is the one
+3. **The width is licensed, on the licence of record.** `σ_u/σ_B` = 0.984 is quoted as the i.i.d.
+   width, with its canonical band (the i.i.d. width is 1 by construction, so its distance from 1
+   here is the Monte Carlo's noise at this ensemble size, not a property of the ion), with the ordered width at this condition beside it,
+   1.94 ± 0.20 (`pyrometer.sc.ORDERED_WIDTHS`; lab record, task 125), and `σ_T` = 42.7 K as the ion-to-ion spread. The licence is the one
    recorded in the sidecar, taken on the 4 360 µs flight, not a re-run on this file. On its own
-   436 µs pool this file's bimodality gate reads 1.23, just over its ceiling of 1.2, and the
-   licence refuses the pool outright as shorter than its 3200 µs floor: the statistic follows the
+   436 µs pool this file's bimodality gate reads 1.06, under its ceiling of 1.2, and the licence
+   refuses the pool all the same, as shorter than its 3200 µs floor: the statistic follows the
    ion's position, which a pool this short samples only a few times over. The same condition's
    full sweep plateau reads 1.00, and 436 µs windows cut from it fail the ceiling three times in
-   seven (lab record, tasks 105 and 107). The companion shows both licence records, and shows the
+   seven (lab record, tasks 105, 107 and 131). The companion shows both licence records, and shows the
    1+ example refused at every pool size.
-4. **`T_lsq` is 778.5 K on the recorded pool**, the number to set beside a published
-   least-squares value, with its bias against `T_amb_E` of +99.3 K stated beside it. Most of that
-   is the recording rule alone: the same fit on the ambient pool reads 694.2 K, 84.4 K lower, and
+4. **`T_lsq` is 844.3 K on the recorded pool**, the number to set beside a published
+   least-squares value, with its bias against `T_amb_E` of +122.0 K stated beside it. Most of that
+   is the recording rule alone: the same fit on the ambient pool reads 744.2 K, 100.1 K lower, and
    is shown in section 7 for comparison only. At this pool size the fit's random gas partners move
-   the recorded-pool value by about 2 K.
-5. **The shape is coherent.** `excess_K` is −0.0379, i.e., tail-deficient, the signature of the
+   either value by about 2 K.
+5. **The shape is coherent.** `excess_K` is −0.0430, i.e., tail-deficient, the signature of the
    confinement drive; `Z_K` is quoted only to its sign and order of magnitude; `dT_coll` agrees in
    sign.
 
-As a single sentence in a methods or results section, that becomes: "`T_u` = 650.8 K (correction
-tier 3; correction −15.3 ± 1.0 K; tier 2: 666.2 K), `T_amb_E` = 678.6 ± 6.3 K; the internal-energy
-distribution is canonical in i.i.d. width (`σ_u/σ_B` = 0.999, ordered 1.94 ± 0.20, band ±0.015; `σ_T` = 41.5 K); the
-relative-speed distribution is tail-deficient (`excess_K` = −0.038)."
+As a single sentence in a methods or results section, that becomes: "`T_u` = 690.7 K (correction
+tier 3; correction −17.9 ± 0.9 K; tier 2: 708.6 K), `T_amb_E` = 721.7 ± 6.6 K; the internal-energy
+distribution is canonical in i.i.d. width (`σ_u/σ_B` = 0.984, ordered 1.94 ± 0.20, band ±0.015; `σ_T` = 42.7 K); the
+relative-speed distribution is tail-deficient (`excess_K` = −0.043)."
 
 If this line joined a table with a condition that cannot reach tier 3, every row of that table
 would be reported at tier 2, this one included. The companion's "All points or none" subsection
 does exactly that with the 1+ example.
 
 Note that these values come from one realisation of a stochastic collision simulation on a
-105 000-event pool. Windows of the same length cut from a longer flight at this condition scatter
-by about 6 K in `T_amb_E` and `T_u` (lab record, task 105), and the example is not a calibration
+106 000-event pool. Windows of the same length cut from a longer flight at this condition scatter
+by about 10 K in `T_amb_E` and `T_u` (lab record, task 131), and the example is not a calibration
 point for bradykinin.

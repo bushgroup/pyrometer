@@ -223,7 +223,7 @@ fact.
   as it comes or send it to a file, or the run stalls when the pipe fills (lab record, task 23).
 - **The start of a flight.** HS1 has no step limit until its first call, so the first time step
   at launch speed can be long and holds at most one collision. An ion launched at rest then takes
-  a few microseconds to warm: 5 µs on the shipped example (lab record, task 105). Check the start
+  a few microseconds to warm: 5 µs on the shipped 2+ example (lab record, tasks 105 and 131). Check the start
   of the file against the rest before treating it as steady state.
 - **Ion loss.** A driven ion can reach an electrode, and an ion that does is lost: the file ends
   early, or, worse, the last stretch before it is an accelerating excursion averaged into what
@@ -299,9 +299,9 @@ print(metric.detect_pooling(v, tof))
 
 1. **`tof` ascending, one ion number.** Anything else is two flights in one file.
 2. **The last TOF is the planned end of the flight.** Earlier means the ion was lost.
-3. **The row rate agrees with the rate the file's own velocities predict**, a percent or two
-   below it at HS1's default `_steps_per_MFP`, for the reason the setup check gives: 0.990 on the
-   shipped example and 0.989 on a re-flight of it through the program (lab record, task 126). A
+3. **The row rate agrees with the rate the file's own velocities predict**, two or three
+   percent below it at HS1's default `_steps_per_MFP`, for the reason the setup check gives: 0.975 on
+   the shipped 2+ example, recorded through the program (lab record, task 131). A
    ratio well below that means rows are missing; well above, rows are being written for something
    other than collisions.
 4. **`detect_pooling` does not flag.** A flag means the file holds more than one condition. A
