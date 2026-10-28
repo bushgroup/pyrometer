@@ -147,7 +147,7 @@ check_true("every stored correction is stamped, and an unlicensed one says why",
                c.source and c.licence
                and (c.licensed or c.licence.get(sc.ONSET_ZONE_REASON))
                for c in sc.CORRECTIONS.values()))
-# The onset zone (lab record, task 124): its stored conditions keep their
+# The onset zone (lab record, tasks 124 and 130): its stored conditions keep their
 # measurement and lose their licence, its refused ones carry no entry, and
 # both resolve to tier 2 with the reason named rather than "not licensed".
 _zone = sorted(sc.ONSET_ZONE_REALIZATION_DEPENDENT)
@@ -176,7 +176,7 @@ check_true("ordered widths: 27 entries, 20 accepted, the licensed arm among them
            len(_ow) == 27 and sum(e["accepted"] for e in _ow.values()) == 20
            and all(_ow[k]["accepted"] and _ow[k]["role"] == "licensed arm"
                    for k in ("BK-sweep-05V", "BK-sweep-15V", "BK-sweep-25V",
-                             "BK-sweep-35V", "BK-sweep-43V"))
+                             "BK-sweep-35V"))
            and all(k in sc.measured_cases() for k, e in _ow.items()
                    if e["role"] == "licensed arm"))
 check_true("every accepted ordered width exceeds the band by 2 sigma; i.i.d. "

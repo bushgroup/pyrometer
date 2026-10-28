@@ -452,11 +452,11 @@ lives here. Tier 2 adds the exogenous Monte Carlo and its recoil correction, and
 exogenous-driving residual standing as the systematic band; it is the default for `T_u`. Tier 3
 divides that residual out at the condition itself, `T_gas + (T_u − T_gas)/(1 + f)`, with `f`
 measured against the self-consistent model at exactly that condition. The store holds 28 measured conditions (`pyrometer.sc.CORRECTIONS`),
-all on one 2+ bradykinin trap guard axis, where `f` runs from +3.69 to +5.08 % of the excess and
-is worth −2.9 to −34.2 K (lab record, task 70). Nineteen of them, 5 to 43 V, are licensed and reach tier 3;
-the nine between 44 and 65 V keep their measurement and not their licence, because replication
+all on one 2+ bradykinin trap guard axis, where `f` runs from +3.75 to +5.10 % of the excess and
+is worth −3.4 to −36.5 K, measured on pre-collision recordings (lab record, tasks 70 and 130). Eighteen of them, 5 to 42 V, are licensed and reach tier 3;
+the ten between 43 and 65 V keep their measurement and not their licence, because replication
 showed that the width licence's verdict there belongs to the draw rather than to the condition
-(`pyrometer.sc.ONSET_ZONE_REALIZATION_DEPENDENT`, lab record, task 124), and `pyrometer.mc.resolve_tier`
+(`pyrometer.sc.ONSET_ZONE_REALIZATION_DEPENDENT`, lab record, tasks 124 and 130), and `pyrometer.mc.resolve_tier`
 returns tier 2 for them with that reason named. A condition outside the store can carry its
 own measurement in a sidecar file read by `pyrometer.sc.load_correction`, passed as the `case`
 wherever a store key is accepted; its recorded licence is the licence of record. A table or fit
@@ -519,9 +519,10 @@ ordered width is a separate measurement, `pyrometer.sc.ORDERED_WIDTHS`; lab reco
 condition failing a gate is exposed, and its width stands only as an estimator reading until a
 self-consistent measurement returns a true width or an indeterminate verdict. Across the 61 real
 conditions of the project's benchmark registry the gates exposed 23, and on the 34-condition 2+
-bradykinin guard axis 19 are licensed, 5 to 43 V, two are refused, 60 and 70 V, and the thirteen
-between 44 and 65 V are undetermined because the verdict there is realization-dependent (lab
-record, tasks 54, 70 and 124). Both gates presuppose a
+bradykinin guard axis 18 are licensed, 5 to 42 V, one is refused, 70 V, the fourteen from 43 to
+55 V and at 65 V are undetermined because the verdict there is realization-dependent, and 60 V,
+refused on one recording and licensed on another, is undetermined and unreplicated (lab record,
+tasks 54, 70, 124 and 130). Both gates presuppose a
 deterministic drive and neither tests for one: a white-noise drive passes both at a true width of
 1.50 to 1.54 in nitrogen (lab record, task 60). The licence is a condition on the second moment,
 so the mean-valued temperatures do not move with it.

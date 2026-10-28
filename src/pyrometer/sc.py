@@ -835,336 +835,360 @@ def load_correction(path):
         return Correction.from_dict(json.load(fh))
 
 
-# Stamped from the archived per-condition measurement (lab record, task 50):
-# six 2+ bradykinin CLOCK conditions of the generated guard sweep, headline
-# variant, drive tuned to each condition's own measured `T_amb_E`, three
-# independent seeds at the condition's own omega/nu_drag placement, edge runs
-# at +/- sd(T_amb_E), and an omega ladder to 100. The zero-field control
-# re-passed fresh in that run at 298.84 K (sigma ratio 1.0005).
+# The store was grown in two passes on the post-collision files -- six
+# 2+ bradykinin CLOCK conditions of the generated guard sweep (lab record,
+# task 50), then every other condition of the 5-70 V bk-2plus guard axis the
+# licence admitted, 28 of 34 (task 70; 47, 48, 54, 55, 60 and 70 V failed the
+# ambient-bimodality leg on their plateau then) -- with the drive tuned to
+# each condition's own measured `T_amb_E`, three independent seeds at the
+# condition's own omega/nu_drag placement, edge runs at +/- sd(T_amb_E), and
+# an omega ladder to 100.
 #
-# `f` rises smoothly with driving and lands in the standing band's upper half
-# at five of six; the 50 V entry sits 0.12 percentage points past the band's
-# ceiling, within its own matching uncertainty -- the band was measured at
-# 485 K driving and this condition reaches 850 K, which is why a per-condition
-# value is preferred over the band above ~800 K.
-_T50 = "lab record, task 50 (per-condition SC correction), results.json"
-
-# Stamped from the axis-wide pass that grew this store from six entries
-# to every condition of the 5-70 V bk-2plus guard axis the licence admits
-# (lab record, task 70): all 34 flown conditions gated fresh on the same
-# code path, 28 licensed, the 22 licensed-and-unmeasured ones measured
-# with the protocol below unchanged so every f is commensurable with the
-# six above. The six refusals -- 47, 48, 54, 55, 60 and 70 V -- each fail
-# exactly the ambient-bimodality leg and carry no entry by design.
-_T70 = ("lab record, task 70 (tier-3 corrections across the bk-2plus "
-        "guard axis), correct-<case>.json")
+# Every entry below is the re-measurement of that store on the file now of
+# record (lab record, task 130): the same 28 keys, the same protocol, the
+# licence taken by each condition's archived call on its pre-collision
+# plateau, `T_u_measured` the store estimator's on that plateau. The drive
+# target rose by the recording-side term (5-40 K across the axis) and `f`
+# with it, by the store's own slope: +0.00057 +/- 0.00016 on average against
+# +0.00053 predicted over the 35 re-measured (these 28 and seven sidecars),
+# 34 of them inside two sigma of the prediction. The post-collision values
+# are kept in that task's results.json, not here. `f` still rises smoothly
+# with driving and, past the standing band's ceiling, by less than its own
+# uncertainty, which is why a per-condition value is preferred over the band
+# there.
+_T130 = ("lab record, task 130 (pre-collision re-measurement of the store), "
+         "correct-<case>.json")
 
 CORRECTIONS = {c.case: c for c in [
     Correction(
-        "BK-sweep-15V", f=0.04053511103666535,
-        sig_stat=0.00043688787594704835, sig_match=0.00567844693963135,
-        licensed=True, source=_T50,
-        T_u_measured=481.180914785733, T_u_ci95_measured=0.4284677684049854,
-        omega_over_nu_drag=0.8798872440698274,
-        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0032031567014075735,
-                 "Q_het_longest_window": 0.0012066042745178787,
+        "BK-sweep-05V", f=0.038458422900183434,
+        sig_stat=0.0011165541041907, sig_match=0.01170879478659642,
+        licensed=True, source=_T130, dataset="BK-sweep 5Vgact",
+        T_u_measured=390.86930981541707, T_u_ci95_measured=0.654213439913478,
+        omega_over_nu_drag=1.0298794252344439,
+        licence={"verdict": "boltzmann", "Q_het_dwell_max": 0.00344108334073781,
+                 "Q_het_longest_window": 0.0007651430508275116,
                  "bimodality_ambient": 1.0}),
     Correction(
-        "BK-sweep-35V", f=0.044257296847471546,
-        sig_stat=0.00046908402238120576, sig_match=0.003367911134211487,
-        licensed=True, source=_T50,
-        T_u_measured=675.7569184732196, T_u_ci95_measured=0.628167582799981,
-        omega_over_nu_drag=0.7054344633168527,
-        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0025494378460817154,
-                 "Q_het_longest_window": 0.00015663795917274687,
+        "BK-sweep-10V", f=0.03754230246393172,
+        sig_stat=0.0025175339949988643, sig_match=0.008477590531231998,
+        licensed=True, source=_T130, dataset="BK-sweep 10Vgact",
+        T_u_measured=440.75207967304743, T_u_ci95_measured=0.6746761728421111,
+        omega_over_nu_drag=0.9451105164784582,
+        licence={"verdict": "boltzmann", "Q_het_dwell_max": 0.003279659919536531,
+                 "Q_het_longest_window": 0.0001507077054373481,
                  "bimodality_ambient": 1.0}),
     Correction(
-        "BK-sweep-37V", f=0.046182285797188895,
-        sig_stat=0.0006307157615589732, sig_match=0.0011270567747570183,
-        licensed=True, source=_T50, dataset="BK-sweep 37Vgact",
-        T_u_measured=694.8018145131578, T_u_ci95_measured=0.5935598359506714,
-        omega_over_nu_drag=0.6940394458030029,
-        licence={"verdict": "coherent", "Q_het_dwell_max": 0.00292470354072453,
-                 "Q_het_longest_window": 0.00036669571902895855,
-                 "bimodality_ambient": 1.0},
-        note="37 V is a dense-guard plateau: it has a dataset but no "
-             "benchmark case, so this key names the condition rather than "
-             "an entry of pyrometer.benchmark.CASES."),
-    Correction(
-        "BK-sweep-40V", f=0.045829839269628546,
-        sig_stat=0.0003442157207551739, sig_match=0.002600726464067036,
-        licensed=True, source=_T50,
-        T_u_measured=722.3042416256494, T_u_ci95_measured=1.1633132371637764,
-        omega_over_nu_drag=0.6778695579547863,
-        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0023457778143592604,
-                 "Q_het_longest_window": 0.00011366835908721002,
-                 "bimodality_ambient": 1.0385634937619537}),
-    Correction(
-        "BK-sweep-45V", f=0.04668550257017634,
-        sig_stat=0.0005058118138263625, sig_match=0.0020304892320515367,
-        licensed=True, source=_T50,
-        T_u_measured=775.4150890986436, T_u_ci95_measured=0.4434597427852892,
-        omega_over_nu_drag=0.6469124462968624,
-        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0027585644683637066,
-                 "Q_het_longest_window": 0.00036107818751294924,
-                 "bimodality_ambient": 1.0125829142228882}),
-    Correction(
-        "BK-sweep-50V", f=0.04815195600788905,
-        sig_stat=0.00072925331646128, sig_match=0.0025551737753398314,
-        licensed=True, source=_T50,
-        T_u_measured=829.8552072368853, T_u_ci95_measured=0.7727398374874537,
-        omega_over_nu_drag=0.6211174442777602,
-        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0022137340700807613,
-                 "Q_het_longest_window": 8.965731046810724e-05,
-                 "bimodality_ambient": 1.0},
-        note="Outside the standing band (f > 0.047) by 0.12 percentage "
-             "points, within its own matching uncertainty: above ~800 K the "
-             "per-condition value supersedes the band."),
-    Correction(
-        "BK-sweep-05V", f=0.03692616875799699,
-        sig_stat=0.001037139098570036, sig_match=0.0054560601241382045,
-        licensed=True, source=_T70, dataset="BK-sweep 5Vgact",
-        T_u_measured=379.3724407216601, T_u_ci95_measured=0.79631723879061,
-        omega_over_nu_drag=1.046412848545153,
-        licence={"verdict": "boltzmann", "Q_het_dwell_max": 0.0028370797024885514,
-                 "Q_het_longest_window": 6.068698969070935e-05,
+        "BK-sweep-15V", f=0.04069662358913397,
+        sig_stat=0.000976833792774742, sig_match=0.0021468941269713387,
+        licensed=True, source=_T130,
+        T_u_measured=490.1901539586174, T_u_ci95_measured=1.0589105673613963,
+        omega_over_nu_drag=0.8803783465218484,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.002887929485087436,
+                 "Q_het_longest_window": 0.00046704548474634357,
                  "bimodality_ambient": 1.0}),
     Correction(
-        "BK-sweep-10V", f=0.03699986730594404,
-        sig_stat=0.001793225799291004, sig_match=0.010812368011415935,
-        licensed=True, source=_T70, dataset="BK-sweep 10Vgact",
-        T_u_measured=434.265022879514, T_u_ci95_measured=0.6632378500873257,
-        omega_over_nu_drag=0.9438026693523395,
-        licence={"verdict": "coherent", "Q_het_dwell_max": 0.002917564636913237,
-                 "Q_het_longest_window": 0.00030483687820797564,
+        "BK-sweep-20V", f=0.04302472882396519,
+        sig_stat=0.00011740783018387425, sig_match=0.0014522702177307745,
+        licensed=True, source=_T130, dataset="BK-sweep 20Vgact",
+        T_u_measured=543.1037740433251, T_u_ci95_measured=0.7403790287693637,
+        omega_over_nu_drag=0.8234209653270768,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0035074346463991094,
+                 "Q_het_longest_window": 0.0005954038783491398,
                  "bimodality_ambient": 1.0}),
     Correction(
-        "BK-sweep-20V", f=0.04227499891037979,
-        sig_stat=0.0005911702691803884, sig_match=0.002020993275182742,
-        licensed=True, source=_T70, dataset="BK-sweep 20Vgact",
-        T_u_measured=529.9638781440652, T_u_ci95_measured=0.7406952788471372,
-        omega_over_nu_drag=0.8247691423273357,
-        licence={"verdict": "coherent", "Q_het_dwell_max": 0.003167604627805855,
-                 "Q_het_longest_window": 0.00024898111831602826,
+        "BK-sweep-25V", f=0.04312314054162943,
+        sig_stat=0.0011079800791459554, sig_match=0.0021455659140231483,
+        licensed=True, source=_T130, dataset="BK-sweep 25Vgact",
+        T_u_measured=591.914500654071, T_u_ci95_measured=0.639413270556032,
+        omega_over_nu_drag=0.7800767964494008,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.003249942952531581,
+                 "Q_het_longest_window": 0.0005083448141457921,
                  "bimodality_ambient": 1.0}),
     Correction(
-        "BK-sweep-25V", f=0.04097840185436797,
-        sig_stat=0.0008967155178215615, sig_match=0.0018447506119921894,
-        licensed=True, source=_T70, dataset="BK-sweep 25Vgact",
-        T_u_measured=574.3273337836249, T_u_ci95_measured=0.8412575468218758,
-        omega_over_nu_drag=0.7830254109548545,
-        licence={"verdict": "coherent", "Q_het_dwell_max": 0.003224444839060875,
-                 "Q_het_longest_window": 0.00012121893912169396,
+        "BK-sweep-30V", f=0.04493173557651651,
+        sig_stat=0.0008962066876749794, sig_match=0.003694737988894898,
+        licensed=True, source=_T130, dataset="BK-sweep 30Vgact",
+        T_u_measured=639.4276598238968, T_u_ci95_measured=0.47375538069850026,
+        omega_over_nu_drag=0.7406095191916292,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.002883640834977771,
+                 "Q_het_longest_window": 0.00033775150512249484,
                  "bimodality_ambient": 1.0}),
     Correction(
-        "BK-sweep-30V", f=0.043475369593421596,
-        sig_stat=0.0005289041458281496, sig_match=0.0031639166797356043,
-        licensed=True, source=_T70, dataset="BK-sweep 30Vgact",
-        T_u_measured=623.9128857661956, T_u_ci95_measured=0.9243018731306855,
-        omega_over_nu_drag=0.7434507112444295,
-        licence={"verdict": "coherent", "Q_het_dwell_max": 0.002603135879639385,
-                 "Q_het_longest_window": 0.0007105706531317415,
+        "BK-sweep-31V", f=0.0440195752179068,
+        sig_stat=0.0008380159135542226, sig_match=0.002100197204349619,
+        licensed=True, source=_T130, dataset="BK-sweep 31Vgact",
+        T_u_measured=655.2092062687412, T_u_ci95_measured=0.8456968187715671,
+        omega_over_nu_drag=0.7314858145604578,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0032803109795106872,
+                 "Q_het_longest_window": 0.00023868873976982065,
+                 "bimodality_ambient": 1.0088559880103514}),
+    Correction(
+        "BK-sweep-32V", f=0.04366484269602274,
+        sig_stat=0.0006673676096090132, sig_match=0.0007885293858584529,
+        licensed=True, source=_T130, dataset="BK-sweep 32Vgact",
+        T_u_measured=656.6691789200046, T_u_ci95_measured=0.8185754018598244,
+        omega_over_nu_drag=0.7298792413556232,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.002756070011937396,
+                 "Q_het_longest_window": 0.0006306151529350728,
                  "bimodality_ambient": 1.0}),
     Correction(
-        "BK-sweep-31V", f=0.044538769638172014,
-        sig_stat=0.0011926503169993037, sig_match=0.0022722199112023204,
-        licensed=True, source=_T70, dataset="BK-sweep 31Vgact",
-        T_u_measured=637.7033873419838, T_u_ci95_measured=0.5914210835782305,
-        omega_over_nu_drag=0.7324817909178792,
-        licence={"verdict": "coherent", "Q_het_dwell_max": 0.003731209090179199,
-                 "Q_het_longest_window": 0.0012669444958683244,
+        "BK-sweep-33V", f=0.04559435243899287,
+        sig_stat=0.000984516273156575, sig_match=0.0007964823545412502,
+        licensed=True, source=_T130, dataset="BK-sweep 33Vgact",
+        T_u_measured=679.3810373074775, T_u_ci95_measured=1.001286377014431,
+        omega_over_nu_drag=0.7140155848153187,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0036872910234378962,
+                 "Q_het_longest_window": 0.000989962480856215,
                  "bimodality_ambient": 1.0}),
     Correction(
-        "BK-sweep-32V", f=0.04407159311511264,
-        sig_stat=0.00033936957554661163, sig_match=0.0008949305833484864,
-        licensed=True, source=_T70, dataset="BK-sweep 32Vgact",
-        T_u_measured=645.1869007658339, T_u_ci95_measured=0.555808973906735,
-        omega_over_nu_drag=0.727032514602239,
-        licence={"verdict": "coherent", "Q_het_dwell_max": 0.00197475047863013,
-                 "Q_het_longest_window": 0.0005707890125042969,
+        "BK-sweep-34V", f=0.04694410568220846,
+        sig_stat=0.0002978999590776214, sig_match=0.003868403703873527,
+        licensed=True, source=_T130, dataset="BK-sweep 34Vgact",
+        T_u_measured=687.2198263908656, T_u_ci95_measured=0.8191995862822463,
+        omega_over_nu_drag=0.7103538606934494,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0024260292959929135,
+                 "Q_het_longest_window": 0.0002711487368399313,
                  "bimodality_ambient": 1.0}),
     Correction(
-        "BK-sweep-33V", f=0.045057083295376936,
-        sig_stat=0.0011127674928517045, sig_match=0.0022474960812411005,
-        licensed=True, source=_T70, dataset="BK-sweep 33Vgact",
-        T_u_measured=653.1269615647712, T_u_ci95_measured=0.6549020254717681,
-        omega_over_nu_drag=0.7209342234733004,
-        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0020615636750959793,
-                 "Q_het_longest_window": 0.00021030254543472264,
+        "BK-sweep-35V", f=0.04519499654391867,
+        sig_stat=0.0011547865302334627, sig_match=0.001489851374110156,
+        licensed=True, source=_T130,
+        T_u_measured=694.7474807887673, T_u_ci95_measured=0.6357785765847476,
+        omega_over_nu_drag=0.7040586843011206,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.003028150978963098,
+                 "Q_het_longest_window": 0.0003162937562054337,
                  "bimodality_ambient": 1.0}),
     Correction(
-        "BK-sweep-34V", f=0.04608619015096079,
-        sig_stat=0.0005981431452656402, sig_match=0.00461465703120596,
-        licensed=True, source=_T70, dataset="BK-sweep 34Vgact",
-        T_u_measured=657.3416619780297, T_u_ci95_measured=0.7714771567553808,
-        omega_over_nu_drag=0.7185987145965423,
-        licence={"verdict": "coherent", "Q_het_dwell_max": 0.001854542659673683,
-                 "Q_het_longest_window": 0.0003778630137902619,
-                 "bimodality_ambient": 1.055528103767758}),
+        "BK-sweep-36V", f=0.04442654284559825,
+        sig_stat=0.0006261053830542402, sig_match=0.0022945840604916335,
+        licensed=True, source=_T130, dataset="BK-sweep 36Vgact",
+        T_u_measured=707.3549105595977, T_u_ci95_measured=0.9767804722315339,
+        omega_over_nu_drag=0.6964705380057619,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.00313501494222169,
+                 "Q_het_longest_window": 0.0005352597607392517,
+                 "bimodality_ambient": 1.0237345281930736}),
     Correction(
-        "BK-sweep-36V", f=0.04309081753398734,
-        sig_stat=0.0006065972162373319, sig_match=0.004953257701609712,
-        licensed=True, source=_T70, dataset="BK-sweep 36Vgact",
-        T_u_measured=678.654014424102, T_u_ci95_measured=0.7292850945260358,
-        omega_over_nu_drag=0.7034363541305823,
-        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0013284449416183057,
-                 "Q_het_longest_window": 0.00044006614537058213,
-                 "bimodality_ambient": 1.0256863976254356}),
+        "BK-sweep-37V", f=0.04515658927139654,
+        sig_stat=0.00040625695049372655, sig_match=0.002442577041121155,
+        licensed=True, source=_T130, dataset="BK-sweep 37Vgact",
+        T_u_measured=716.962990330496, T_u_ci95_measured=1.067813985413811,
+        omega_over_nu_drag=0.6912428737302044,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0028542177336624585,
+                 "Q_het_longest_window": 0.0003301075239276185,
+                 "bimodality_ambient": 1.0060005357621151},
+        note='37 V is a dense-guard plateau: it has a dataset but no benchmark case, so this key names the condition rather than an entry of pyrometer.benchmark.CASES.'),
     Correction(
-        "BK-sweep-38V", f=0.046313673314001734,
-        sig_stat=0.00029704445185331854, sig_match=0.003740502668161502,
-        licensed=True, source=_T70, dataset="BK-sweep 38Vgact",
-        T_u_measured=698.0681624492785, T_u_ci95_measured=0.605660371460195,
-        omega_over_nu_drag=0.6914077216623531,
-        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0021617924708591395,
-                 "Q_het_longest_window": 0.000557469871665432,
-                 "bimodality_ambient": 1.119884622318363}),
+        "BK-sweep-38V", f=0.04551898957583844,
+        sig_stat=0.0004891509324195065, sig_match=0.0032416861733104325,
+        licensed=True, source=_T130, dataset="BK-sweep 38Vgact",
+        T_u_measured=723.7709962248748, T_u_ci95_measured=0.519071252648312,
+        omega_over_nu_drag=0.6866275798524681,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.002178012105397253,
+                 "Q_het_longest_window": 0.00039118817787501755,
+                 "bimodality_ambient": 1.0491346265536001}),
     Correction(
-        "BK-sweep-39V", f=0.04442110290149832,
-        sig_stat=0.0005965066222723106, sig_match=0.0017252722085326912,
-        licensed=True, source=_T70, dataset="BK-sweep 39Vgact",
-        T_u_measured=714.0075148810804, T_u_ci95_measured=0.7848421401083406,
-        omega_over_nu_drag=0.682101355280812,
-        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0017039027635429172,
-                 "Q_het_longest_window": 0.00013219125408066594,
+        "BK-sweep-39V", f=0.04523679512889426,
+        sig_stat=0.00010040654668980648, sig_match=0.0012862574014670788,
+        licensed=True, source=_T130, dataset="BK-sweep 39Vgact",
+        T_u_measured=733.1349038021006, T_u_ci95_measured=0.984421519791152,
+        omega_over_nu_drag=0.681805719376029,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0021346041644054324,
+                 "Q_het_longest_window": -0.00020829919692096297,
+                 "bimodality_ambient": 1.0150316035480957}),
+    Correction(
+        "BK-sweep-40V", f=0.04739293660071101,
+        sig_stat=0.00035238464729299364, sig_match=0.004848446497014733,
+        licensed=True, source=_T130,
+        T_u_measured=742.410979716675, T_u_ci95_measured=0.8510310030241264,
+        omega_over_nu_drag=0.6747794734927179,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0026815776559753392,
+                 "Q_het_longest_window": 0.0004020804385457253,
+                 "bimodality_ambient": 1.0462408516300732}),
+    Correction(
+        "BK-sweep-41V", f=0.04716935344962244,
+        sig_stat=0.0004601045001283332, sig_match=0.0036526551743204607,
+        licensed=True, source=_T130, dataset="BK-sweep 41Vgact",
+        T_u_measured=757.856278540144, T_u_ci95_measured=0.7293177004496547,
+        omega_over_nu_drag=0.6673040142059249,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.002555400765682574,
+                 "Q_het_longest_window": -0.0002146387873591022,
                  "bimodality_ambient": 1.0}),
     Correction(
-        "BK-sweep-41V", f=0.04694375955522582,
-        sig_stat=0.00016107183445362893, sig_match=0.001623608700180673,
-        licensed=True, source=_T70, dataset="BK-sweep 41Vgact",
-        T_u_measured=736.7184267933364, T_u_ci95_measured=0.8076051956932496,
-        omega_over_nu_drag=0.6685227369340295,
-        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0017437420221720966,
-                 "Q_het_longest_window": 0.0004215311494901846,
+        "BK-sweep-42V", f=0.04763909429120645,
+        sig_stat=0.00018732281800031177, sig_match=0.005095180854579402,
+        licensed=True, source=_T130, dataset="BK-sweep 42Vgact",
+        T_u_measured=769.2651872476815, T_u_ci95_measured=0.7613772536905542,
+        omega_over_nu_drag=0.6606366505163861,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.002121103150789496,
+                 "Q_het_longest_window": 0.0001146314314638552,
                  "bimodality_ambient": 1.0}),
     Correction(
-        "BK-sweep-42V", f=0.047517402821853426,
-        sig_stat=0.00029824615573993294, sig_match=0.0033953748875361813,
-        licensed=True, source=_T70, dataset="BK-sweep 42Vgact",
-        T_u_measured=744.3249632494523, T_u_ci95_measured=0.7011469944905292,
-        omega_over_nu_drag=0.6645081756846701,
-        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0021158556864296356,
-                 "Q_het_longest_window": -0.00019141548298647298,
+        "BK-sweep-43V", f=0.0475958208057963,
+        sig_stat=0.00039357188051100336, sig_match=0.003667548389454698,
+        licensed=True, source=_T130, dataset="BK-sweep 43Vgact",
+        T_u_measured=781.2986867901109, T_u_ci95_measured=1.44894113139795,
+        omega_over_nu_drag=0.6542999275149636,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0030103403704161815,
+                 "Q_het_longest_window": -0.00030955203157826837,
+                 "bimodality_ambient": 1.0167673351050979}),
+    Correction(
+        "BK-sweep-44V", f=0.04641712811720891,
+        sig_stat=0.0005238309109102184, sig_match=0.002037915291931486,
+        licensed=True, source=_T130, dataset="BK-sweep 44Vgact",
+        T_u_measured=787.4087502304498, T_u_ci95_measured=1.1879186978129679,
+        omega_over_nu_drag=0.6540842304712803,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0029014443433615553,
+                 "Q_het_longest_window": 0.0008995950046488368,
+                 "bimodality_ambient": 1.021741226378712}),
+    Correction(
+        "BK-sweep-45V", f=0.04800570788961452,
+        sig_stat=0.0007867014158153503, sig_match=0.0029816204772844536,
+        licensed=True, source=_T130,
+        T_u_measured=802.7401630472884, T_u_ci95_measured=0.8168343867932285,
+        omega_over_nu_drag=0.6454201164783363,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.002375030137007877,
+                 "Q_het_longest_window": 0.00031151755511044826,
+                 "bimodality_ambient": 1.045462363125603}),
+    Correction(
+        "BK-sweep-46V", f=0.04855945923417377,
+        sig_stat=0.0009124855330586089, sig_match=0.004194890058777822,
+        licensed=True, source=_T130, dataset="BK-sweep 46Vgact",
+        T_u_measured=817.4931645537151, T_u_ci95_measured=1.0187146980261004,
+        omega_over_nu_drag=0.6368332957898261,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0016277962255594027,
+                 "Q_het_longest_window": -6.368285750158079e-05,
                  "bimodality_ambient": 1.0}),
     Correction(
-        "BK-sweep-43V", f=0.04721970689609433,
-        sig_stat=0.0009047089380809756, sig_match=0.004804727031590293,
-        licensed=True, source=_T70, dataset="BK-sweep 43Vgact",
-        T_u_measured=751.3685855084434, T_u_ci95_measured=0.8448887761504219,
-        omega_over_nu_drag=0.6602536790326627,
-        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0017050145610280295,
-                 "Q_het_longest_window": -0.000197774434270973,
-                 "bimodality_ambient": 1.184616326031082}),
-    Correction(
-        "BK-sweep-44V", f=0.045855015812682344,
-        sig_stat=0.00103435597101562, sig_match=0.002496282943237004,
-        licensed=True, source=_T70, dataset="BK-sweep 44Vgact",
-        T_u_measured=761.0327999073896, T_u_ci95_measured=0.4201194284671089,
-        omega_over_nu_drag=0.6546986714887397,
-        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0023632652226131625,
-                 "Q_het_longest_window": 0.0001225175230896112,
-                 "bimodality_ambient": 1.0282756317488588}),
-    Correction(
-        "BK-sweep-46V", f=0.04849484440300348,
-        sig_stat=0.0008431501765332902, sig_match=0.00246414858128739,
-        licensed=True, source=_T70, dataset="BK-sweep 46Vgact",
-        T_u_measured=784.4948531680344, T_u_ci95_measured=0.3232581915942454,
-        omega_over_nu_drag=0.6417592103067742,
-        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0017078440069095181,
-                 "Q_het_longest_window": 0.0004403248855882314,
-                 "bimodality_ambient": 1.0990104739309132}),
-    Correction(
-        "BK-sweep-49V", f=0.048739937762219104,
-        sig_stat=0.0006324035638486631, sig_match=0.0037477434240278094,
-        licensed=True, source=_T70, dataset="BK-sweep 49Vgact",
-        T_u_measured=819.5844214844694, T_u_ci95_measured=0.6993458423839581,
-        omega_over_nu_drag=0.625725109488462,
-        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0018417338928534387,
-                 "Q_het_longest_window": -0.00013465438747576046,
+        "BK-sweep-49V", f=0.04873345874880732,
+        sig_stat=0.0004291265381060749, sig_match=0.003898608546382515,
+        licensed=True, source=_T130, dataset="BK-sweep 49Vgact",
+        T_u_measured=847.5456937357853, T_u_ci95_measured=0.4561365435440053,
+        omega_over_nu_drag=0.6247353276347698,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0010271415889124497,
+                 "Q_het_longest_window": 0.0002515851034468779,
                  "bimodality_ambient": 1.0}),
     Correction(
-        "BK-sweep-51V", f=0.04944183585878633,
-        sig_stat=0.0003122459411032949, sig_match=0.005014245754431003,
-        licensed=True, source=_T70, dataset="BK-sweep 51Vgact",
-        T_u_measured=837.9683361585297, T_u_ci95_measured=1.1342968941818317,
-        omega_over_nu_drag=0.6178351071295843,
-        licence={"verdict": "coherent", "Q_het_dwell_max": 0.00257231034039835,
-                 "Q_het_longest_window": 0.0001958630872199728,
+        "BK-sweep-50V", f=0.048633707073309364,
+        sig_stat=0.0009575631037325949, sig_match=0.0035259601524138093,
+        licensed=True, source=_T130,
+        T_u_measured=858.8118922870951, T_u_ci95_measured=1.1559964733602137,
+        omega_over_nu_drag=0.6191768994220705,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0017231418008766374,
+                 "Q_het_longest_window": 0.00033821776689658457,
                  "bimodality_ambient": 1.0}),
     Correction(
-        "BK-sweep-52V", f=0.04829388582732066,
-        sig_stat=0.0006337841402287276, sig_match=0.003648566908732933,
-        licensed=True, source=_T70, dataset="BK-sweep 52Vgact",
-        T_u_measured=854.8972906981426, T_u_ci95_measured=1.1836509916861626,
-        omega_over_nu_drag=0.6097108311157896,
-        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0021750074135034264,
-                 "Q_het_longest_window": 0.00046115800045637754,
-                 "bimodality_ambient": 1.0357522877207859}),
-    Correction(
-        "BK-sweep-53V", f=0.04896655391433349,
-        sig_stat=0.0003184950942939884, sig_match=0.005012758688349382,
-        licensed=True, source=_T70, dataset="BK-sweep 53Vgact",
-        T_u_measured=867.0567412146611, T_u_ci95_measured=1.0033701080859356,
-        omega_over_nu_drag=0.6042302277903007,
-        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0015407854712107872,
-                 "Q_het_longest_window": 0.00017952606325972266,
+        "BK-sweep-51V", f=0.04923717957728321,
+        sig_stat=0.0007921843262026316, sig_match=0.0048956789189041824,
+        licensed=True, source=_T130, dataset="BK-sweep 51Vgact",
+        T_u_measured=870.904974512482, T_u_ci95_measured=1.206157978166584,
+        omega_over_nu_drag=0.6126867347316105,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0018382182044794767,
+                 "Q_het_longest_window": 0.0002070235079711216,
                  "bimodality_ambient": 1.0}),
     Correction(
-        "BK-sweep-65V", f=0.050765416616387386,
-        sig_stat=0.0008525947599773532, sig_match=0.006877989522616782,
-        licensed=True, source=_T70, dataset="BK-sweep 65Vgact",
-        T_u_measured=1005.906993468793, T_u_ci95_measured=0.9072509071160354,
-        omega_over_nu_drag=0.5533599849214568,
-        licence={"verdict": "coherent", "Q_het_dwell_max": 0.002626699197831966,
-                 "Q_het_longest_window": -9.448182924238985e-05,
-                 "bimodality_ambient": 1.0547076893071439}),
+        "BK-sweep-52V", f=0.04906140357890334,
+        sig_stat=0.0012134960719596705, sig_match=0.00405623523802626,
+        licensed=True, source=_T130, dataset="BK-sweep 52Vgact",
+        T_u_measured=882.8799518613564, T_u_ci95_measured=1.0774066345286817,
+        omega_over_nu_drag=0.6078573178436887,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0015709476076538635,
+                 "Q_het_longest_window": 6.998943404934209e-05,
+                 "bimodality_ambient": 1.4820687809447344,
+                 "refused_on_this_plateau": True}),
+    Correction(
+        "BK-sweep-53V", f=0.04881414501795193,
+        sig_stat=0.00014192464841594583, sig_match=0.005214581395680396,
+        licensed=True, source=_T130, dataset="BK-sweep 53Vgact",
+        T_u_measured=888.3721413131503, T_u_ci95_measured=0.7487123807406589,
+        omega_over_nu_drag=0.6050094952584826,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0013969404871664222,
+                 "Q_het_longest_window": -3.935946551460522e-05,
+                 "bimodality_ambient": 1.4146974811737139,
+                 "refused_on_this_plateau": True}),
+    Correction(
+        "BK-sweep-65V", f=0.05097985720872602,
+        sig_stat=0.0009486083669710343, sig_match=0.007350453299156349,
+        licensed=True, source=_T130, dataset="BK-sweep 65Vgact",
+        T_u_measured=1051.0526955002324, T_u_ci95_measured=1.3161943449546845,
+        omega_over_nu_drag=0.5495875305576706,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.002213584045333287,
+                 "Q_het_longest_window": 1.6545917789983328e-07,
+                 "bimodality_ambient": 1.190436676693292}),
 ]}
 
-# The width licence's onset zone on this axis (lab record, task 124): eight
-# 30 ms realizations of the axis ion per condition from 44 to 55 V and at
-# 65 V put the bimodality leg on one smooth continuum -- the pooled fraction
-# of 3200 us windows above the ceiling rises 0.14 -> 0.47 with no step where
-# the stored verdicts had changed sign -- and found no realization states, so
-# a verdict taken on one 3200 us plateau there is the draw's, in either
-# direction. Under the rule pre-registered there each of these conditions is
-# *undetermined, realization-dependent*: a stored measurement keeps its value
-# (it is a measurement) and loses its licence, so `resolve_tier` returns 2
-# with the reason named; the four conditions task 70 refused (47, 48, 54,
-# 55 V) are listed too -- by replication they are undetermined, not refused
-# -- and still carry no entry. The licensed axis is 5-43 V. `S_median` and
-# `S_sd` are the median and between-realization sd of the whole-flight
-# ambient bimodality, `f_w_3200us` the pooled over-fraction. Decided
-# 2026-10-08 (lab record, task 124, option A1).
+# The width licence's onset zone on this axis (lab record, tasks 124 and
+# 130): replicated 30 ms flights of the axis ion put the bimodality leg on
+# one smooth continuum -- the pooled fraction of 3200 us windows above the
+# ceiling rises 0.13 -> 0.49 from 43 to 65 V with no step where single-plateau
+# verdicts change sign -- and found no realization states, so a verdict taken
+# on one 3200 us plateau there is the draw's, in either direction. Under task
+# 124's pre-registered rule each of these conditions is *undetermined,
+# realization-dependent*: a stored measurement keeps its value (it is a
+# measurement) and loses its licence, so `resolve_tier` returns 2 with the
+# reason named; the four conditions task 70 refused (47, 48, 54, 55 V) are
+# listed too -- by replication they are undetermined, not refused -- and
+# still carry no entry.
+#
+# The replication numbers are both replications pooled (Matt, 2026-10-27,
+# task 130 option A2): task 124's eight post-collision flights per condition
+# and task 130's eight re-flown pre-collision ones (four each at 43 V), the
+# rule unchanged. On either replication alone 43-45 V sat on the rule's
+# f_w <= 1/9 bound, one 3200 us window from it; pooled, all three are
+# undetermined, so the zone is 43-55 V and 65 V and the licensed axis is
+# 5-42 V. `S_median` and `S_sd` are the median and between-realization sd of
+# the whole-flight ambient bimodality, `f_w_3200us` the pooled over-fraction.
+#
+# 60 V is not listed and carries no entry: refused on one post-collision
+# plateau (task 70, S 1.61), licensed on its one re-flown plateau (task 130,
+# S 1.00), never replicated -- undetermined, unreplicated (option B1), and at
+# tier 2 either way. 70 V is refused on both plateaus.
 ONSET_ZONE_REASON = "onset_zone_realization_dependent"
-_T124 = ("lab record, task 124 (onset-zone licence replication), "
-         "regate.json")
+_T124 = ("lab record, tasks 124 and 130 (onset-zone licence replication, "
+         "both replications pooled), regate-pooled.json")
 ONSET_ZONE_REALIZATION_DEPENDENT = {
-    "BK-sweep-44V": {"n": 8, "S_median": 1.000, "S_sd": 0.034,
-                     "f_w_3200us": 0.19, "store_verdict_task70": "licensed"},
-    "BK-sweep-45V": {"n": 8, "S_median": 1.008, "S_sd": 0.034,
-                     "f_w_3200us": 0.18, "store_verdict_task70": "licensed"},
-    "BK-sweep-46V": {"n": 8, "S_median": 1.000, "S_sd": 0.041,
-                     "f_w_3200us": 0.14, "store_verdict_task70": "licensed"},
-    "BK-sweep-47V": {"n": 8, "S_median": 1.004, "S_sd": 0.030,
-                     "f_w_3200us": 0.19, "store_verdict_task70": "refused"},
-    "BK-sweep-48V": {"n": 8, "S_median": 1.021, "S_sd": 0.054,
-                     "f_w_3200us": 0.25, "store_verdict_task70": "refused"},
-    "BK-sweep-49V": {"n": 8, "S_median": 1.039, "S_sd": 0.035,
-                     "f_w_3200us": 0.21, "store_verdict_task70": "licensed"},
-    "BK-sweep-50V": {"n": 8, "S_median": 1.083, "S_sd": 0.070,
-                     "f_w_3200us": 0.33, "store_verdict_task70": "licensed"},
-    "BK-sweep-51V": {"n": 8, "S_median": 1.072, "S_sd": 0.054,
-                     "f_w_3200us": 0.33, "store_verdict_task70": "licensed"},
-    "BK-sweep-52V": {"n": 8, "S_median": 1.075, "S_sd": 0.051,
-                     "f_w_3200us": 0.32, "store_verdict_task70": "licensed"},
-    "BK-sweep-53V": {"n": 8, "S_median": 1.105, "S_sd": 0.052,
-                     "f_w_3200us": 0.35, "store_verdict_task70": "licensed"},
-    "BK-sweep-54V": {"n": 8, "S_median": 1.114, "S_sd": 0.050,
-                     "f_w_3200us": 0.38, "store_verdict_task70": "refused"},
-    "BK-sweep-55V": {"n": 8, "S_median": 1.104, "S_sd": 0.058,
-                     "f_w_3200us": 0.39, "store_verdict_task70": "refused"},
-    "BK-sweep-65V": {"n": 8, "S_median": 1.156, "S_sd": 0.079,
-                     "f_w_3200us": 0.47, "store_verdict_task70": "licensed"},
+    "BK-sweep-43V": {"n": 8, "n_task124": 4, "n_task130": 4, "S_median": 1.000,
+                     "S_sd": 0.003, "f_w_3200us": 0.125,
+                     "store_verdict_task70": "licensed"},
+    "BK-sweep-44V": {"n": 16, "n_task124": 8, "n_task130": 8, "S_median": 1.000,
+                     "S_sd": 0.026, "f_w_3200us": 0.153,
+                     "store_verdict_task70": "licensed"},
+    "BK-sweep-45V": {"n": 16, "n_task124": 8, "n_task130": 8, "S_median": 1.000,
+                     "S_sd": 0.026, "f_w_3200us": 0.146,
+                     "store_verdict_task70": "licensed"},
+    "BK-sweep-46V": {"n": 16, "n_task124": 8, "n_task130": 8, "S_median": 1.000,
+                     "S_sd": 0.043, "f_w_3200us": 0.153,
+                     "store_verdict_task70": "licensed"},
+    "BK-sweep-47V": {"n": 16, "n_task124": 8, "n_task130": 8, "S_median": 1.004,
+                     "S_sd": 0.034, "f_w_3200us": 0.208,
+                     "store_verdict_task70": "refused"},
+    "BK-sweep-48V": {"n": 16, "n_task124": 8, "n_task130": 8, "S_median": 1.000,
+                     "S_sd": 0.049, "f_w_3200us": 0.208,
+                     "store_verdict_task70": "refused"},
+    "BK-sweep-49V": {"n": 16, "n_task124": 8, "n_task130": 8, "S_median": 1.025,
+                     "S_sd": 0.046, "f_w_3200us": 0.229,
+                     "store_verdict_task70": "licensed"},
+    "BK-sweep-50V": {"n": 16, "n_task124": 8, "n_task130": 8, "S_median": 1.065,
+                     "S_sd": 0.064, "f_w_3200us": 0.271,
+                     "store_verdict_task70": "licensed"},
+    "BK-sweep-51V": {"n": 16, "n_task124": 8, "n_task130": 8, "S_median": 1.071,
+                     "S_sd": 0.053, "f_w_3200us": 0.306,
+                     "store_verdict_task70": "licensed"},
+    "BK-sweep-52V": {"n": 16, "n_task124": 8, "n_task130": 8, "S_median": 1.074,
+                     "S_sd": 0.059, "f_w_3200us": 0.319,
+                     "store_verdict_task70": "licensed"},
+    "BK-sweep-53V": {"n": 16, "n_task124": 8, "n_task130": 8, "S_median": 1.066,
+                     "S_sd": 0.058, "f_w_3200us": 0.292,
+                     "store_verdict_task70": "licensed"},
+    "BK-sweep-54V": {"n": 16, "n_task124": 8, "n_task130": 8, "S_median": 1.112,
+                     "S_sd": 0.050, "f_w_3200us": 0.368,
+                     "store_verdict_task70": "refused"},
+    "BK-sweep-55V": {"n": 16, "n_task124": 8, "n_task130": 8, "S_median": 1.104,
+                     "S_sd": 0.064, "f_w_3200us": 0.361,
+                     "store_verdict_task70": "refused"},
+    "BK-sweep-65V": {"n": 16, "n_task124": 8, "n_task130": 8, "S_median": 1.154,
+                     "S_sd": 0.084, "f_w_3200us": 0.493,
+                     "store_verdict_task70": "licensed"},
 }
 
 for _key, _rep in ONSET_ZONE_REALIZATION_DEPENDENT.items():
@@ -1250,7 +1274,7 @@ ORDERED_WIDTHS = {
     "BK-sweep-15V": {"width": 1.695, "unc": 0.125, "iid": 1.007, "shuffled": 1.0, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
     "BK-sweep-25V": {"width": 1.84, "unc": 0.172, "iid": 0.995, "shuffled": 0.995, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
     "BK-sweep-35V": {"width": 1.939, "unc": 0.201, "iid": 0.996, "shuffled": 0.992, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
-    "BK-sweep-43V": {"width": 2.001, "unc": 0.222, "iid": 0.995, "shuffled": 0.987, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "BK-sweep-43V": {"width": 2.001, "unc": 0.222, "iid": 0.995, "shuffled": 0.987, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
     "BK-sweep-44V": {"width": 2.009, "unc": 0.225, "iid": 1.001, "shuffled": 0.986, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
     "BK-sweep-45V": {"width": 2.021, "unc": 0.231, "iid": 0.988, "shuffled": 0.987, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
     "BK-sweep-46V": {"width": 2.028, "unc": 0.232, "iid": 0.997, "shuffled": 0.987, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
