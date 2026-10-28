@@ -12,8 +12,9 @@ The recipe, per file:
 1. Read the file -- a SIMION text export (`.txt`/`.txt.gz`, via
    `traj.read_simion_text`, velocities km/s -> m/s exactly as
    `data.open_trajectory` converts them, nothing written beside the source)
-   or a converted `.parquet` (`data.open_trajectory`). Keep only the events
-   inside the CLOCK window, half-open `[lo, hi)` in microseconds like every
+   or a converted `.parquet` (`data.open_trajectory`, which refuses a
+   `row_is: timestep` file: the recipe reads collision rows). Keep only the
+   events inside the CLOCK window, half-open `[lo, hi)` in microseconds like every
    `tof_range` in the package. The window is **not universal** -- it is a
    property of the flight programme, and it is a required parameter here for
    that reason. Fewer than `MIN_EVENTS` events in it is an error row.
@@ -214,11 +215,17 @@ def check_params(*, m_da, natoms, clock_lo_us, clock_hi_us, n_ions,
 
 def read_window(path, clock_lo_us, clock_hi_us):
     """(v_ion m/s, tof us) inside `[clock_lo_us, clock_hi_us)`, and the
-    file's own condition block (Parquet only, else None)."""
+    file's own condition block (Parquet only, else None).
+
+    Collision rows only: a Parquet file declaring `row_is: timestep` is
+    refused (`traj.StreamMismatch`), which `run_queue` turns into an error
+    row. A text export carries no condition block, so it is taken as what
+    SIMION's recording writes, one row per collision."""
     from . import data, traj
     if path.endswith(".parquet"):
         v_ion, tof, _ = data.open_trajectory(
-            path, tof_range=(clock_lo_us, clock_hi_us))
+            path, tof_range=(clock_lo_us, clock_hi_us),
+            consumer="pyrometer.batch")
         return v_ion, tof, traj.metadata(path).get("condition") or None
     if not (path.endswith(".txt") or path.endswith(".txt.gz")):
         raise ValueError("not a .txt, .txt.gz or .parquet trajectory")

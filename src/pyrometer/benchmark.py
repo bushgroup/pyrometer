@@ -170,7 +170,8 @@ class Case:
 def _real(dataset_key, window=None):
     def make():
         d = _data.dataset(dataset_key)
-        v, tof, _ = d.load()
+        v, tof, _ = d.load(consumer="pyrometer.benchmark case {!r}".format(
+            dataset_key))
         if window is not None:
             m = (tof >= window[0]) & (tof < window[1])
             v, tof = v[m], tof[m]

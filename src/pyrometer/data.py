@@ -70,13 +70,16 @@ class Dataset:
         """Ion-neutral reduced mass in kg."""
         return self.mi * MG_DA * DA / (self.mi + MG_DA * DA)
 
-    def load(self, tof_range=None):
+    def load(self, tof_range=None, consumer=None):
         """(v_ion [m/s, (N,3)], tof [us], ion_n) for this condition.
 
         `tof_range=(lo, hi)` reads only that half-open window off disk.
+        Collision rows only, as `open_trajectory`.
         """
-        return load_trajectory(self.fname, root=self.root,
-                               tof_range=tof_range)
+        return load_trajectory(
+            self.fname, root=self.root, tof_range=tof_range,
+            consumer=consumer or "pyrometer.data.dataset({!r}).load".format(
+                self.key))
 
     def heat_capacity(self):
         return HeatCapacity(self.natoms, self.hc_profile)
@@ -736,7 +739,8 @@ def _resolve_path(fname, root=None):
                      f"'data-project'")
 
 
-def open_trajectory(path, tof_range=None):
+def open_trajectory(path, tof_range=None,
+                    consumer="pyrometer.data.open_trajectory"):
     """Load a trajectory file **at a path you have**. -> (v_ion, tof, ion_n).
 
     Ion velocity vectors in m/s (N,3), time of flight in microseconds, and the
@@ -760,14 +764,23 @@ def open_trajectory(path, tof_range=None):
     conversion to m/s is applied on read (`pyrometer.traj`). Read the file
     yourself with `traj.read` and you get km/s; read it through this function
     and you get m/s, which is what every estimator in the package expects.
+
+    **Collision rows only.** Every estimator this triple feeds reads one row
+    per collision and de-weights it to the ambient pool, so a file whose
+    condition block declares `row_is: timestep` is refused with
+    `traj.StreamMismatch` before a column is read; a file without `row_is` is
+    collision (`traj.ROW_IS_DEFAULT`). `consumer` is the name the refusal
+    gives for whoever asked.
     """
     cols = traj.read(path, columns=("vx", "vy", "vz", "tof", "ion_n"),
-                     tof_range=tof_range)
+                     tof_range=tof_range, rows="collision",
+                     consumer=consumer)
     v_ion = np.column_stack((cols["vx"], cols["vy"], cols["vz"])) * 1.0e3
     return v_ion, cols["tof"], cols["ion_n"]
 
 
-def load_trajectory(fname, root=None, tof_range=None):
+def load_trajectory(fname, root=None, tof_range=None,
+                    consumer="pyrometer.data.load_trajectory"):
     """Load a trajectory condition from one of the project's own data trees.
 
     Returns (v_ion, tof, ion_n): ion velocity vectors in m/s (N,3), time of
@@ -781,10 +794,10 @@ def load_trajectory(fname, root=None, tof_range=None):
     `tof_range=(lo, hi)` reads only the half-open window, skipping row groups
     on their `tof` statistics instead of materialising the whole flight. The
     arrays come back the same either way, and fully materialised -- mc.simulate
-    gathers by random index.
+    gathers by random index. Collision rows only, as `open_trajectory`.
     """
     return open_trajectory(_resolve_path(fname, root=root),
-                           tof_range=tof_range)
+                           tof_range=tof_range, consumer=consumer)
 
 
 # ---------------------------------------------------------------------------

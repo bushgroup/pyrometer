@@ -315,8 +315,9 @@ bootstrap of one recording still understates how much independent recordings sca
 ### Recorded pool
 *Also:* recording rule, recording weighting, collision-weighted pool
 
-The ion velocities a trajectory file actually contains: one row per collision, carrying the
-velocity the ion had just before that collision.
+The ion velocities a trajectory file of collisions (`row_is` `collision`, every file of record)
+actually contains: one row per collision, carrying the velocity the ion had just before that
+collision.
 
 A simulation that writes a row at each collision samples the ion at a rate proportional to its
 own collision rate `ν_HS(|v_ion|)`, so fast ions are over-represented. The weighting is on the
@@ -362,6 +363,28 @@ this distribution, and every temperature this project reports is driven from it.
 **Not to be confused with** "ambient" meaning the laboratory or bath-gas temperature.
 
 **Where it enters:** `pyrometer.physics.ambient_weights`, `pyrometer.physics.ambient_pool`.
+
+### Time stream, `row_is`
+*Also:* timestep file, companion file, collision stream
+
+A trajectory file whose rows are the ion's velocity sampled at equal intervals of flight time,
+instead of one row per collision.
+
+Every trajectory file states what one of its rows is in its condition block's `row_is`:
+`collision`, the recorded pool, or `timestep`, one row per fixed interval `dt` of flight time. A
+time stream is already an ambient pool, its plain mean being the time average that the ambient
+reweighting reconstructs from the recorded pool, so it must never be reweighted. Treated as
+collisions, it reads `T_amb_E` and `T_u` low by tens of kelvin or more, with nothing to show it
+(lab record, task 134). A time stream is written as a companion file beside the collision file of
+the same flight, never in place of it, and no file of record is one yet. A condition block with no
+`row_is` is `collision`. Every reader in the package that hands rows to an estimator reads
+collision rows and refuses a `timestep` file, naming the file and the reader.
+
+**Not to be confused with** a row written into the recording itself at fixed times, which the
+[recording guide](simion-recording-guide.md) forbids: the time stream is a file of its own.
+
+**Where it enters:** `pyrometer.traj.row_is`, `pyrometer.traj.require_rows`,
+`pyrometer.traj.StreamMismatch`, `pyrometer.data.open_trajectory`.
 
 ### Importance weights
 *Also:* effective sample size

@@ -17,6 +17,10 @@ What is stored
   metadata with a name, unit, dtype, description and source. `read` validates
   the core and hands back the rest generically, so this is a general-purpose
   trajectory store rather than a SIMION dump.
+* **What a row is**: the condition block's `row_is`, `collision` or
+  `timestep` (`ROW_IS`), absent meaning `collision`. Every estimator assumes
+  collision rows, so the package's readers refuse a `timestep` file
+  (`require_rows`); `read` itself refuses only when asked.
 
 Native values, converted on read
 --------------------------------
@@ -88,6 +92,23 @@ DEFAULT_FLOAT_DTYPE = "float32"
 
 _ARROW = {"int64": pa.int64(), "float32": pa.float32(),
           "float64": pa.float64()}
+
+#: What one row of a file is, declared as `row_is` in its condition block.
+#: `collision`: one row per HS1 collision, sampled at the ion's own collision
+#: rate -- the recorded pool every estimator in the package de-weights
+#: (`pyrometer.physics.ambient_weights`). `timestep`: one row per fixed
+#: interval of flight time, already a time average; de-weighted as if it were
+#: collisions it reads `T_amb_E` low by tens of kelvin, silently (lab record,
+#: task 134).
+ROW_IS = ("collision", "timestep")
+
+#: A condition block without `row_is` is `collision`: every file written
+#: before the field existed records one row per collision.
+ROW_IS_DEFAULT = "collision"
+
+
+class StreamMismatch(ValueError):
+    """A file whose rows are not the stream its consumer assumes."""
 
 
 class ColumnSpec:
@@ -309,6 +330,63 @@ def _read_metadata(schema):
     return json.loads(raw.decode("utf-8"))
 
 
+def row_is(doc):
+    """What one row of the file is. -> (row_is, declared).
+
+    `doc` is the metadata document (`metadata(path)`, or the second half of
+    `read(..., meta=True)`). `declared` is False when the condition block has
+    no `row_is` and `ROW_IS_DEFAULT` was applied, so a caller can say which.
+    A value outside `ROW_IS` raises: a file that says something else about its
+    rows has not been understood, and guessing is the hazard this exists for.
+    """
+    v = (doc.get("condition") or {}).get("row_is")
+    if v is None:
+        return ROW_IS_DEFAULT, False
+    if v not in ROW_IS:
+        raise ValueError(
+            "condition block declares row_is {!r}; the format knows {}"
+            .format(v, ", ".join(ROW_IS)))
+    return v, True
+
+
+_ROW_MEANS = {
+    "collision": "one row per HS1 collision, sampled at the ion's own "
+                 "collision rate",
+    "timestep": "one row per fixed interval of flight time, already a time "
+                "average",
+}
+
+
+def require_rows(doc, rows, consumer, path=None):
+    """Refuse a file whose rows are not `rows`. -> the file's `row_is`.
+
+    Raises `StreamMismatch` naming `consumer`, the file and both streams. The
+    package's own readers call this before any column is read; call it
+    yourself on `metadata(path)` before handing arrays from `read` to an
+    estimator.
+    """
+    if rows not in ROW_IS:
+        raise ValueError("rows must be one of {}; got {!r}".format(
+            ", ".join(ROW_IS), rows))
+    got, declared = row_is(doc)
+    if got == rows:
+        return got
+    name = os.path.basename(path) if path else "this file"
+    said = ("declares row_is {!r}".format(got) if declared else
+            "has no row_is in its condition block, which reads as {!r}"
+            .format(got))
+    why = ("De-weighted as if it were collisions, a time stream reads T_amb_E "
+           "and T_u low by tens of kelvin (lab record, task 134). Read the "
+           "collision file of the same flight instead."
+           if rows == "collision" else
+           "A collision stream is rate-weighted and needs "
+           "pyrometer.physics.ambient_weights before it is a time average.")
+    raise StreamMismatch(
+        "{} reads {} rows ({}), but {} {} ({}). {}".format(
+            consumer, rows, _ROW_MEANS[rows], name, said, _ROW_MEANS[got],
+            why))
+
+
 # ---------------------------------------------------------------------------
 # write
 # ---------------------------------------------------------------------------
@@ -332,7 +410,9 @@ def write(path, columns, *, profile="full", condition=None, workbench=None,
     Anything outside `SUPERSET` must be declared in `extras` as
     {name: {"unit", "dtype", "description", "source"}}. `condition`,
     `workbench` and `provenance` are free-form JSON-able dicts stored verbatim;
-    `source_provenance` builds the usual `provenance`.
+    `source_provenance` builds the usual `provenance`. The one field of
+    `condition` checked here is `row_is`, which must be absent or one of
+    `ROW_IS`: the readers refuse anything else.
 
     Float columns are cast to `dtype` (default `DEFAULT_FLOAT_DTYPE`), so a
     float64 array in gives a float32 archive out. **Declare
@@ -343,6 +423,7 @@ def write(path, columns, *, profile="full", condition=None, workbench=None,
     for a source whose precision is genuinely unknown.
     """
     extras = dict(extras or {})
+    row_is({"condition": condition})
     keep = PROFILES[profile] if profile in PROFILES else None
     if profile not in PROFILES:
         raise ValueError("unknown profile {!r}; have {}".format(
@@ -456,6 +537,7 @@ def _validate(doc, schema):
         raise ValueError(
             "trajectory schema_version {!r}; this pyrometer.traj understands "
             "up to {}".format(ver, SCHEMA_VERSION))
+    row_is(doc)
     have = set(schema.names)
     missing = [n for n in REQUIRED if n not in have]
     if missing:
@@ -481,7 +563,8 @@ def _validate(doc, schema):
                     n, declared, schema.field(n).type))
 
 
-def read(path, columns=None, tof_range=None, meta=False):
+def read(path, columns=None, tof_range=None, meta=False, rows=None,
+         consumer="pyrometer.traj.read"):
     """Read one condition. -> {name: contiguous numpy array} (or (dict, doc)).
 
     `columns` selects a subset (the core four are always readable); `tof_range`
@@ -489,6 +572,11 @@ def read(path, columns=None, tof_range=None, meta=False):
     convention -- row groups outside it are skipped on their `tof` statistics
     and the remainder is masked exactly. Arrays come back fully materialized,
     not lazy: `pyrometer.mc.simulate` gathers by random index.
+
+    **`rows=None` reads either stream** and assumes nothing about what a row
+    is; `row_is(doc)` says which it was. `rows="collision"` (or `"timestep"`)
+    refuses any other file with `StreamMismatch`, naming `consumer`, before a
+    column is read -- `pyrometer.data.open_trajectory` reads this way.
 
     **Float columns are always returned float64, whatever the file stores.**
     Storage dtype is not compute dtype: reducing over 10^7 float32 values
@@ -501,6 +589,8 @@ def read(path, columns=None, tof_range=None, meta=False):
         schema = pf.schema_arrow
         doc = _read_metadata(schema)
         _validate(doc, schema)
+        if rows is not None:
+            require_rows(doc, rows, consumer, path)
 
         want = list(schema.names) if columns is None else list(columns)
         unknown = [c for c in want if c not in schema.names]
@@ -687,6 +777,8 @@ def verify(dst, src=None):
 __all__ = ["SCHEMA_VERSION", "SUPERSET", "SPECS", "REQUIRED", "PROFILES",
            "PERMITTED_DTYPES", "DEFAULT_FLOAT_DTYPE", "ROW_GROUP_US",
            "COMPRESSION", "COMPRESSION_LEVEL", "SIMION_TO_CANONICAL",
-           "SIMION_SIGNIFICANT_DIGITS", "ColumnSpec", "decimal_preserved",
-           "encoding_for", "metadata", "read", "write", "read_simion_text",
+           "SIMION_SIGNIFICANT_DIGITS", "ROW_IS", "ROW_IS_DEFAULT",
+           "StreamMismatch", "ColumnSpec", "decimal_preserved",
+           "encoding_for", "metadata", "row_is", "require_rows", "read",
+           "write", "read_simion_text",
            "from_simion_text", "sha256_file", "source_provenance", "verify"]

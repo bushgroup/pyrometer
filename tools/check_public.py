@@ -595,6 +595,97 @@ check_true("write refuses a narrowing that would drop a printed digit",
                                        _ref, significant_digits=9)))
 check_true("read refuses a Parquet file that is not a trajectory",
            _refuses(lambda: traj.read(_plain_parquet(_tmp))))
+
+print()
+print("--- what a row is: collision consumers refuse a timestep file " + "-" * 11)
+# A time stream de-weighted as if it were collisions reads tens of kelvin low
+# with no error (lab record, task 134), and every estimator takes bare arrays,
+# so the refusal lives in the readers that turn a file into them. Three files:
+# `_dst` declares collision, `_wide` declares nothing (every file written
+# before the field existed), `_ts` declares timestep.
+from pyrometer import batch as _batch, benchmark as _bench, data as _data
+_ts = os.path.join(_tmp, "synthetic_25Vgact.timestep.parquet")
+traj.write(_ts, _ref, condition=dict(_cond, row_is="timestep", dt_us=0.05),
+           significant_digits=traj.SIMION_SIGNIFICANT_DIGITS)
+check_true("row_is resolves: declared collision, absent -> collision "
+           "(said so), declared timestep",
+           traj.row_is(_doc) == ("collision", True)
+           and traj.row_is(_wdoc) == ("collision", False)
+           and traj.row_is(traj.metadata(_ts)) == ("timestep", True))
+check_true("traj.read with no rows= reads either stream",
+           np.array_equal(traj.read(_ts)["vx"], _narrow["vx"]))
+
+
+def _mismatch(fn):
+    """The StreamMismatch message `fn` raises, or None if it did not."""
+    try:
+        fn()
+    except traj.StreamMismatch as e:
+        return str(e)
+    return None
+
+
+_bq_ts = dict(m_da=1060.56, natoms=150, clock_lo_us=0.0, clock_hi_us=1000.0)
+_data.DATASETS["check-public timestep"] = _data.Dataset(
+    "check-public timestep", _ts, 1060.56, 150, 2, None, root="data-project")
+try:
+    _entry = {
+        "traj.read(rows='collision')":
+            lambda: traj.read(_ts, rows="collision"),
+        "data.open_trajectory": lambda: _data.open_trajectory(_ts),
+        "data.load_trajectory": lambda: _data.load_trajectory(
+            _ts, root="data-project"),
+        "data.Dataset.load": lambda: _data.dataset(
+            "check-public timestep").load(tof_range=(0.0, 500.0)),
+        "benchmark case pool": _bench._real("check-public timestep"),
+        "batch.read_window": lambda: _batch.read_window(_ts, 0.0, 1000.0),
+        "batch.estimate_file": lambda: _batch.estimate_file(_ts, **_bq_ts),
+    }
+    _msgs = {k: _mismatch(f) for k, f in _entry.items()}
+finally:
+    del _data.DATASETS["check-public timestep"]
+for _k, _msg in _msgs.items():
+    check_true("{} refuses a timestep file, naming the file".format(_k),
+               _msg is not None and os.path.basename(_ts) in _msg
+               and "'timestep'" in _msg)
+check_true("the refusal names its consumer",
+           "pyrometer.batch" in (_msgs["batch.read_window"] or "")
+           and "'check-public timestep'" in (_msgs["benchmark case pool"]
+                                             or "")
+           and "pyrometer.data.open_trajectory" in (
+               _msgs["data.open_trajectory"] or ""))
+_v, _t, _ = _data.open_trajectory(_dst)
+_vw, _tw, _ = _data.open_trajectory(_wide)
+check_true("a collision file passes open_trajectory unchanged (m/s)",
+           np.array_equal(_v[:, 0], _narrow["vx"] * 1.0e3)
+           and np.array_equal(_t, _narrow["tof"]))
+check_true("a file without row_is passes as collision",
+           np.array_equal(_vw[:, 0], _ref["vx"] * 1.0e3)
+           and np.array_equal(_tw, _ref["tof"]))
+_rv, _rt, _rc = _batch.read_window(_dst, 0.0, 1000.0)
+check_true("batch.read_window passes a collision file",
+           np.array_equal(_rv, _v) and _rc == _cond)
+check_true("a timestep consumer refuses a collision file",
+           _mismatch(lambda: traj.read(_dst, rows="timestep")) is not None)
+check_true("write refuses a row_is outside collision/timestep",
+           _refuses(lambda: traj.write(os.path.join(_tmp, "x.parquet"), _ref,
+                                       condition={"row_is": "sample"})))
+
+
+def _with_row_is(src, dst, value):
+    """`src` with its condition block's row_is rewritten past `write`."""
+    import pyarrow.parquet as pq
+    t = pq.read_table(src)
+    meta = json.loads(t.schema.metadata[traj.METADATA_KEY])
+    meta["condition"]["row_is"] = value
+    pq.write_table(t.replace_schema_metadata(
+        {traj.METADATA_KEY: json.dumps(meta).encode("utf-8")}), dst)
+    return dst
+
+
+check_true("read refuses a file declaring a row_is it does not know",
+           _refuses(lambda: traj.read(_with_row_is(
+               _dst, os.path.join(_tmp, "bad-row-is.parquet"), "sample"))))
 shutil.rmtree(_tmp, ignore_errors=True)
 
 
