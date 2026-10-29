@@ -362,8 +362,10 @@ CORRECTION_TIERS = (
                   "trajectory file writes it",
         removes=(),
         leaves=("the one-sided collision-rate weighting of the ion velocity, "
-                "which is shape-correlated and reaches +307 K at the hardest "
-                "real condition measured",),
+                "which is shape-correlated and, as the continuity column's "
+                "bias T_lsq - T_amb_E, reaches +319 K at the hardest real "
+                "condition measured (pre-collision rows, high=4000 grid; lab "
+                "record, task 141)",),
         validity="never, for any reported temperature, with one scoped "
                  "exception: the continuity column T_lsq, which is a "
                  "recorded-pool fit by construction (so it can be set "

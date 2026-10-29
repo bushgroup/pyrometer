@@ -144,8 +144,8 @@ as a verdict.
 happens, so fast ions are over-represented on the ion side only. Every reported number starts from
 the ambient pool: the flight's time stream where it has one, which carries no such weighting, or
 else the recorded pool reweighted to ambient (`pyrometer.physics.ambient_pool`), which removes that
-weighting exactly for any velocity distribution. Left in, it reaches +307 K (`pyrometer.physics.CORRECTION_TIERS[0].leaves`)
-at the hardest real condition measured, an order of magnitude past every other error term, and it
+weighting exactly for any velocity distribution. Left in, it reaches +319 K (`pyrometer.physics.CORRECTION_TIERS[0].leaves`)
+in `T_lsq` at the hardest real condition measured, an order of magnitude past every other error term, and it
 is correlated with shape, so no single offset corrects a number that carries it. The one place it
 appears is beside the continuity column `T_lsq`, as that column's stated bias, because the column
 exists to be compared with published values that carry it too. The shape diagnostics, the

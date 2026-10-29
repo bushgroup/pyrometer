@@ -330,11 +330,13 @@ i.e., the published method, kept so a number can be set beside prior work.
 
 `pyrometer.physics.lsq_baseline` fits a [Maxwell–Boltzmann speed distribution](glossary.md#maxwellboltzmann-speed-distribution)
 to the histogram of relative speeds on a fixed grid, transcribed from the published pipeline. It
-models no internal energy. On the recorded pool it carries the one-sided recording bias, +2 K at
-5 V guard and +14 to +26 K at 25 V guard on the legacy files (lab record, task 13), rising to
-+307 K (`pyrometer.physics.CORRECTION_TIERS[0].leaves`) at the hardest real condition measured. Two
-properties of the fit matter at the kelvin level. Its default grid stops at 2000 m s⁻¹, which
-drops the tail of a hot condition and moved `T_lsq` by −11.5 K at 1422 K (lab record, task 30).
+models no internal energy. On the recorded pool it carries the one-sided recording bias: on
+pre-collision files and the 4000 m s⁻¹ grid, `T_lsq − T_amb_E` is +4.6 K at 5 V guard, +24 K
+(6+ ubiquitin) to +31 K (1+ bradykinin) at 25 V guard at the published conditions, and +319 K
+(`pyrometer.physics.CORRECTION_TIERS[0].leaves`) at the hardest real condition measured (lab
+record, task 141). Two properties of the fit matter at the kelvin level. Its default grid stops at
+2000 m s⁻¹, which drops the tail of a hot condition and reads `T_lsq` 11.5 K high at 1422 K (lab
+record, task 30); `pyrometer.metric.assess` always fits on that grid.
 Its thermal gas partners are a random draw, which in the unseeded published code gives a
 run-to-run standard deviation of 0.35 to 0.53 K (lab record, task 07); `lsq_baseline` seeds it.
 

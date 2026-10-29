@@ -239,7 +239,10 @@ DATASETS = {
 #    and the analysis constant rather than a rounding choice.
 #
 # Measured on the CLOCK plateau at benchmark.METRIC_SETTINGS
-# (lab record, task 23 results.json):
+# (lab record, task 23 results.json), on the files as first recorded:
+# post-collision rows, re-recorded pre-collision 2026-10-10 (lab record,
+# task 127), so T_amb_E here sits below the files of record by the
+# post-collision term:
 #
 #   guard   T_lsq    T_amb_E    Z_K     dT_coll   excess_K   verdict
 #      5    369.6     365.2     -4.7     -0.46    -0.0036    coherent
@@ -256,7 +259,9 @@ DATASETS = {
 # extreme (-27.5)** and 3x the previous strongest real case (UBQ-CLOCK, -20.4).
 # The pre/post holds are all guard = 5 V: 16 independent segments give
 # T_lsq = 370.00 +/- 0.37 K against CLOCK Table S3's published 369.6 K at these
-# exact conditions, and they measure the metric's own reproducibility on real
+# exact conditions (post-collision rows, like the published fit; 370.29 +/-
+# 0.33 K on the pre-collision files of record, lab record, task 141), and they
+# measure the metric's own reproducibility on real
 # data -- Z_K sd/mean 16.6 %, dT_coll 14.6 %, excess_K 10.7 %, but T_lsq and
 # T_amb_E only 0.1 % (corroborating task 14 finding 4 on independent pools).
 # ---------------------------------------------------------------------------
@@ -381,7 +386,9 @@ _BK_SWEEP_NOTE = (
 
 # Measured on the CLOCK plateau at benchmark.METRIC_SETTINGS
 # (lab record, task 23 results-bk.json and
-# estimators-bk.json):
+# estimators-bk.json), on the files as first recorded: post-collision rows,
+# re-recorded pre-collision 2026-10-10 (lab record, task 127), so T_amb_E and
+# T_u here sit below the files of record by the post-collision term:
 #
 #   guard  T_lsq  T_amb_E    T_u    Z_K   dT_coll  sig_u/sig_B  verdict
 #      5   388.0   380.5   379.4   +0.0   +0.19      1.009      boltzmann
@@ -413,7 +420,9 @@ _BK_SWEEP_NOTE = (
 #     potential rather than as a two-point mass ordering.
 #  3. **Reach.** T_lsq to 1421 K and dT_coll to -25.0 K. The pipe-weighting bias
 #     T_lsq - T_amb_E climbs monotonically to **+307 K** here, the largest in the
-#     project by a wide margin. The pseudo-atom fit is still safely inside its
+#     project by a wide margin -- on these post-collision rows and the default
+#     2000 m/s fit grid; on the pre-collision file of record and high=4000 it is
+#     +319 K (lab record, task 141). The pseudo-atom fit is still safely inside its
 #     range at the top: the highest per-ion internal temperature in any ensemble
 #     is 1342 K against physics._N2_PA_TCAP = 1463 K, with 0.000 % of the
 #     ensemble at or above the cap.
