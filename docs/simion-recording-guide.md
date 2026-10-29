@@ -2,12 +2,14 @@
 
 This guide takes a SIMION user who already flies ions through their own potential arrays and
 workbench program, and has not yet recorded a flight for an analysis like this one, to a
-converted, verified and self-describing `.parquet` file that `pyrometer` can read. It states the
-recording contract that any collision program must meet, works that contract through with
-SIMION's own hard-sphere collision model, HS1, and ships one program,
+converted, verified and self-describing pair of `.parquet` files that `pyrometer` can read. It
+states the recording contract that any collision program must meet, works that contract through
+with SIMION's own hard-sphere collision model, HS1, and ships one program,
 [`examples/simion/pyrometer_hs1.lua`](../examples/simion/pyrometer_hs1.lua), that makes a stock
-HS1 flight meet it. It ends at the verified file and one sanity read. What to do with the file
-after that is the walkthrough notebook's and the [reporting guide](reporting-guide.md)'s.
+HS1 flight meet it and writes a second record of the same flight, the [time
+stream](#the-time-stream), beside it. It ends at the verified pair and one sanity read. What to
+do with the files after that is the walkthrough notebook's and the [reporting
+guide](reporting-guide.md)'s.
 
 The guide defines nothing of its own. A word the [glossary](glossary.md) defines links there, and
 a quantity [reported-quantities.md](reported-quantities.md) defines links there. Values held only
@@ -34,10 +36,12 @@ gives numbers that look normal and are wrong.
    number](reporting-guide.md#before-any-number)). On post-collision rows it returns a value
    low by 5 to 6 % of the ion's excess over the gas temperature at 1060 Da and 0.7 % at 8600 Da
    (lab record, task 127).
-2. **No thinning and no rows at fixed times.** Nothing else may write a row: not "Ion's Every
+2. **Nothing else writes a row into the recording, and no row is skipped.** Not "Ion's Every
    Time Step", not time markers, not HS1's own collision marker (the program turns it off), not
-   another program that calls `mark()`, and no row may be skipped on export. A fixed-step row or a speed-correlated skip adds a second weighting the
-   reweighting does not undo, and nothing in the file shows it.
+   another program that calls `mark()`, and no skip on export. A row at fixed times or a
+   speed-correlated skip inside the recording adds a second weighting the reweighting does not
+   undo, and nothing in the file shows it. A record at fixed times is still worth having, and the
+   program writes one, the [time stream](#the-time-stream), to a file of its own.
 3. **A discrete hard-sphere collision model in one uniform gas at rest.** The reweighting is
    HS1's own collision kernel, `pyrometer.physics.mean_rel_speed`, for one gas mass, one gas
    temperature and a cross section that does not depend on speed. A gas with a mean velocity, a
@@ -82,9 +86,51 @@ sets `_mark_collisions` to 0 and `_trace_level` to 0 for every Fly'm, whatever t
 to, and says what it overrode. It refuses to fly, with an error naming the reason, when particles are flown grouped, when a second
 particle starts, when `_mean_free_path_mm` is fixed by hand, when the gas has a mean velocity, or
 when pressure, temperature or gas velocity has been made position-dependent through HS1's hooks.
-Each refusal is a clause of the contract. As the particle starts it prints one line, beginning
-`pyrometer_hs1: `, holding the gas and ion facts as JSON; SIMION writes that line to its log, to
-standard output, and to the recording file above the header, where the converter passes over it.
+Each refusal is a clause of the contract. It also refuses when `pyrometer_ts.txt` is already where
+it would write the time stream, which is a previous flight's (below). As the particle starts it
+prints one line, beginning `pyrometer_hs1: `, holding the gas and ion facts as JSON and naming the
+time stream's file and interval; SIMION writes that line to its log, to standard output, and to
+the recording file above the header, where the converter passes over it.
+
+## The time stream
+
+The program writes a second record of every flight, the time stream, to `pyrometer_ts.txt` in the
+folder SIMION is working in. Flown as below, with `simion.exe` started in the workbench's folder,
+that is where it lands (lab record, task 137); from the GUI, look for it after the first flight.
+The program writes the file itself, with `io.open`, never through SIMION's recorder or its time
+markers. A row is written at the end of the first time step that ends at or past each tick `k·dt`,
+`dt` being `_pyrometer_dt_usec`, and it carries the velocity that step flew with, the same saved
+velocity a collision row carries, before HS1's exchange at the step's end. A tick falls in a step
+with probability proportional to the step's length, so the mean over the rows, each weighted by
+the number of ticks its step covered, is the time average of the flight, i.e., the rows are the
+[ambient pool](glossary.md#ambient-pool) with no reweighting. The program sets no time step of its own, so
+the flight is the one the recording alone would have flown. The velocity after the exchange
+would be the wrong side here too: on a 707 K bradykinin plateau it reads 1.1 K low, the share of
+ticks that land on a colliding step (about one in twenty at HS1's default `_steps_per_MFP`) times
+clause 1's difference (lab record, task 134).
+
+Each row holds SIMION's fourteen elements as the recording prints them, then `tick`, the first
+tick the row samples, `ticks`, how many its step covered and so the row's weight, `collided`, 1
+when HS1 collided at the step's end, and `tof_full`, the time of flight to 17 digits. The file
+opens with a `pyrometer_hs1_ts: ` line of JSON that states `dt_us` and the sampling rule, then its
+header. Every reader in `pyrometer` that takes a SIMION recording refuses it, because read as
+collisions and reweighted, a time stream reads `T_amb_E` 26 to 198 K low on a 1060 Da ion held at
+496 to 1160 K (lab record, task 134). It is converted only beside its recording (below).
+
+**Choosing `dt`.** Resolve the fastest periodic drive in your workbench, an rf or a travelling
+wave, by twenty samples per period or more, and keep the period from being a whole multiple of
+`dt`, which would sample the same few phases every period. The default, 0.05 µs, is 21.2 samples
+per period of a 943 kHz rf and steps through 20 000 of its phases every millisecond. A finer `dt`
+costs rows and buys little: on a 3200 µs plateau, keeping only every fifth tick moved `T_amb_E` by
+0.4 to 0.8 K rms, against the 2.1 to 2.8 K that the plateau's own history carries (lab record,
+task 134). At 0.05 µs the time stream adds about 10 % to the rows of a 1060 Da flight and 3 % to
+those of an 8600 Da one. Setting `_pyrometer_dt_usec` to 0 writes no time stream, and the flight
+is then a recording alone, as before.
+
+**One time stream per flight.** The program refuses to fly when `pyrometer_ts.txt` already exists
+where it would write, because that file is a previous flight's and belongs with that flight's
+recording. Move it beside its recording as `<recording stem>.ts.txt`, which is where the converter
+looks for it, or fly each flight in a folder of its own.
 
 ## Setting the gas in your own program
 
@@ -97,8 +143,9 @@ adjustable _pressure_pa = 3.0 * 133.322368
 adjustable _sigma_m2 = 3.44e-18
 ```
 
-SIMION gives each file its own view of an adjustable variable, and a file sees only the ones it
-declares. A value set by `fly --adjustable` reaches every file that declares the name, and an assignment made in one declaring file reaches the others (lab record,
+Set the time stream's interval the same way, `adjustable _pyrometer_dt_usec = 0.05`, when your
+drive needs a different one. SIMION gives each file its own view of an adjustable variable, and
+a file sees only the ones it declares. A value set by `fly --adjustable` reaches every file that declares the name, and an assignment made in one declaring file reaches the others (lab record,
 task 126). Chain any segment you define yourself to the one already defined, as SIMION's examples
 do, so that HS1 and the program still run:
 
@@ -127,18 +174,28 @@ Confirmed by flight: with this recording and marking turned off, SIMION writes t
 no rows (lab record, task 126), which is the state the program relies on.
 
 On the Particles tab, define **one particle**, leave **Grouped** unchecked, and leave **Time
-Markers** off. A time marker is a marker, so it writes a row too.
+Markers** off. A time marker is a marker, so it writes a row into the recording too. Nothing on
+either screen concerns the time stream, which the program writes itself.
 
 ## Flying without the GUI
 
 A two-line Lua file run as `simion.exe --nogui lua job.lua` flies one condition:
 
 ```lua
-simion.command[[fly --particles=one.fly2 --recording=pyrometer.rec --recording-enable=1 --recording-output=flight-001.txt --retain-trajectories=0 my.iob]]
+simion.command[[fly --particles=one.fly2 --recording=pyrometer.rec --recording-enable=1 --recording-output=flight-001.txt --retain-trajectories=0 --adjustable _random_seed=48213 my.iob]]
 ```
 
-Give every flight its own output file name (see the pitfalls below), and pass the condition's
+Give every flight its own output file name (see the pitfalls below) and either its own folder or
+a move of `pyrometer_ts.txt` to `flight-001.ts.txt` before the next one, and pass the condition's
 values as `--adjustable name=value` flags.
+
+**Give every flight its own `_random_seed`.** At HS1's `_random_seed` of 0 the gas draw is seeded
+from the clock second in which the Fly'm starts, after the arrays load, so flights that start in
+the same second fly one realization, row for row. Three flights launched within 0.11 s of each
+other did, and so did two launched 2.6 s apart (lab record, task 134), so spacing the launches is
+not a fix. A distinct seed per flight is, and the seed HS1 used is in the printed JSON. A seed does
+not make a flight repeatable: two flights at the same nonzero seed are two realizations (lab
+record, tasks 126, 127 and 137), so a seed labels a realization and cannot reproduce one.
 
 ## Checking the setup on SIMION's own example
 
@@ -186,7 +243,9 @@ often than the formula. Measured through SIMION's marker recording: 0.9745 at th
 1.001 of the marker recording's over four 4360 µs flights (lab record, task 127). A ratio near
 1 means one row per collision. A file with only a header means your workbench program still
 imports `collision_hs1.lua` directly with its marking off, or a segment you defined replaced the
-program's instead of chaining to it.
+program's instead of chaining to it. Beside the recording the flight leaves `pyrometer_ts.txt`,
+whose `ticks` sum to about 40 000, one per 0.05 µs of the 2000 µs flight; the converter checks it
+against its rule and ties it to the recording.
 
 ## Pitfalls
 
@@ -200,9 +259,13 @@ fact.
   each override by finding where your program reads it. The printed JSON shows what HS1 read.
 - **One realization per flight, and two flights can be one.** HS1's `_random_seed` does not make a
   flight repeatable, whatever its value, so a re-flown condition is a new realization (lab record,
-  tasks 64, 126 and 127). The converse fails too: flights launched within one clock tick of each
-  other can come out bit-identical, without any error (lab record, task 78). Space launches by at
-  least a second and compare a hash of the rows before counting N flights as N realizations.
+  tasks 64, 126 and 127). The converse fails at a seed of 0: flights that start their Fly'm in the
+  same clock second come out bit-identical, without any error (lab record, tasks 78 and 134).
+  Give every flight its own seed, as above, and compare a hash of each file's opening rows before
+  counting N flights as N realizations.
+- **A time stream from another flight.** `pyrometer_ts.txt` is overwritten by nothing, because the
+  program refuses to fly while one is there, but a renamed one can still be paired with the wrong
+  recording. The converter refuses that pair, as above.
 - **SIMION appends to an existing recording file.** A second Fly'm to the same output name adds a
   second block below the first. The converter then stops on the second block, but only if the
   name was reused; use a new name per flight.
@@ -244,7 +307,8 @@ the export.
 
 **What the program fills.** Copy the printed `condition` object into the condition block as it
 stands, and the printed `hs1`, `forced`, `recorder`, `rows_written_by`, `columns` and
-`simion_version` entries into the workbench block. The condition's printed fields:
+`simion_version` entries into the workbench block. The printed `time_stream` entry needs no copy:
+the converter reads the time stream's own line. The condition's printed fields:
 
 | Printed key | Meaning | Set in SIMION by |
 | --- | --- | --- |
@@ -253,8 +317,8 @@ stands, and the printed `hs1`, `forced`, `recorder`, `rows_written_by`, `columns
 | `pressure_torr` | gas pressure | `_pressure_pa` |
 | `gas_mass_da`, `gas_temperature_k` | gas mass and temperature, the `mg_da` and `T_gas` to pass to `pyrometer` | `_gas_mass_amu`, `_temperature_k` |
 | `n_ions` | always 1, since the program refuses a second particle | the particle definition |
-| `row_is` | always `collision`: one row per HS1 collision | the program |
-| `recording_side` | always `pre`: the row holds the velocity before the collision | the program |
+| `row_is` | always `collision`: one row per HS1 collision. The time stream's own line says `timestep`, with its `dt_us` and `sample_rule`, and the converter writes the companion file's block from yours with those three changed and the pair's tie added (`pyrometer.traj.tie`) | the program |
+| `recording_side` | always `pre`: the row holds the velocity before the collision, in the recording and in the time stream alike | the program |
 
 **What you type.** Everything the program cannot know: the ion's name and atom count (`ion`,
 `natoms`; the atom count sets its heat capacity), the gas's name, the instrument settings that
@@ -269,22 +333,32 @@ what did not happen.
 
 ## Convert, verify and read once
 
-Convert, with the two records, and verify:
+Move the time stream beside the recording as `flight-001.ts.txt`, then convert, with the two
+records, and verify:
 
 ```bash
 uv run tools/simion_to_parquet.py flight-001.txt --condition @flight-001.condition.json --workbench @flight-001.workbench.json
 uv run tools/simion_to_parquet.py flight-001.txt --verify-only
 ```
 
-The converter re-reads the source and checks every stored value against the digits SIMION
-printed, and refuses rather than rounds. Then read the file once through
-`pyrometer.data.open_trajectory` and check four things before using it:
+The converter finds `flight-001.ts.txt` beside the recording (or takes `--time-stream`) and writes
+the pair: `flight-001.parquet`, the collision file, and `flight-001.timestep.parquet`, its
+companion, both carrying one `flight_id` (the stem, or `--flight-id`). It re-reads both sources and
+checks every stored value against the digits printed, and refuses rather than rounds. It refuses
+two texts that are not one flight: every time row on a colliding step must match a recording row
+at the same time of flight and velocity, which two flights fail on their first such row. It
+refuses a time stream that does not follow its rule, i.e., one that misses a tick, counts one
+twice, or covers a tick its step did not reach. A recording whose program says it wrote a time
+stream is refused without one, unless `--no-time-stream` says to convert the collision file alone.
+Then read the pair once through `pyrometer.data.open_flight` and check four things before using
+it:
 
 ```python
 import numpy as np
 from pyrometer import DA, KB, data, metric, physics
 
-v, tof, ion_n = data.open_trajectory("flight-001.parquet")
+flight = data.open_flight("flight-001.parquet")
+v, tof, ion_n = flight.collision
 assert np.all(np.diff(tof) >= 0) and len(np.unique(ion_n)) == 1
 
 # The row rate against the rate this pool's own velocities predict.
@@ -321,6 +395,9 @@ you will quote before choosing a length.
 
 ## Next
 
-The verified file is the input to `examples/trajectory-walkthrough.ipynb`, whose section 9 lists
-what to change to run it on your own export, and to the [reporting guide](reporting-guide.md),
-which says what to quote for it and in what order.
+The verified collision file is the input to `examples/trajectory-walkthrough.ipynb`, whose
+section 9 lists what to change to run it on your own export, and to the [reporting
+guide](reporting-guide.md), which says what to quote for it and in what order. The package's
+estimators read the collision file and reach the time average through the ambient reweighting;
+`pyrometer.data.open_flight` hands back the time stream beside it, whose `ticks`-weighted mean is
+that time average read directly.

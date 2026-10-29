@@ -376,7 +376,10 @@ time stream is already an ambient pool, its plain mean being the time average th
 reweighting reconstructs from the recorded pool, so it must never be reweighted. Treated as
 collisions, it reads `T_amb_E` and `T_u` low by tens of kelvin or more, with nothing to show it
 (lab record, task 134). A time stream is written as a companion file beside the collision file of
-the same flight, never in place of it, and no file of record is one yet. The two files carry one
+the same flight, never in place of it, and no file of record is one yet. The recording program
+`examples/simion/pyrometer_hs1.lua` writes its text at the end of the first time step that ends at
+or past each interval, with the velocity that step flew with, and the converter pairs it with
+its recording ([recording guide](simion-recording-guide.md#the-time-stream)). The two files carry one
 `flight_id` and each names the other as its `companion`, and a timestep file also states its
 interval `dt_us` and carries each row's weight `ticks`, the number of intervals the row stands
 for. The time average of a quantity is then its `ticks`-weighted plain mean. A condition block
@@ -390,7 +393,8 @@ file and the reader. The pair is opened together, from either file, with the tie
 **Where it enters:** `pyrometer.traj.row_is`, `pyrometer.traj.require_rows`,
 `pyrometer.traj.StreamMismatch`, `pyrometer.data.open_trajectory`; for the pair,
 `pyrometer.traj.tie`, `pyrometer.traj.pair`, `pyrometer.traj.PairMismatch` and
-`pyrometer.data.open_flight`.
+`pyrometer.data.open_flight`; from the program's text, `pyrometer.traj.from_simion_pair` and
+`pyrometer.traj.verify_pair`.
 
 ### Importance weights
 *Also:* effective sample size

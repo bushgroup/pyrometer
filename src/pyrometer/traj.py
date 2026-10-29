@@ -30,6 +30,9 @@ What is stored
   (`TIMESTEP_EXTRAS`). A collision file without a companion is legal and
   carries no marker: the absent field is the statement. `pair` checks the
   tie, `read_pair` reads both (lab record, tasks 134 and 136).
+  `from_simion_pair` converts the recording program's two texts into the
+  pair, refusing two texts that are not one flight (`flight_tie`), and
+  `verify_pair` checks a pair against them (lab record, task 137).
 
 Native values, converted on read
 --------------------------------
@@ -134,6 +137,13 @@ PAIR_OWN = ("fname", "row_is", "companion", "dt_us", "sample_rule")
 #: low by the collided fraction of the pre/post term.
 SAMPLE_RULE = ("first time step ending at or past each tick; the velocity "
                "the step flew with, before HS1's exchange at its end")
+
+#: How the recording program's JSON lines begin (`examples/simion/
+#: pyrometer_hs1.lua`): the recording carries `PROGRAM_LINE` above SIMION's
+#: header; a time stream's text *opens* with `TIME_STREAM_LINE`, which is how
+#: `read_simion_text` knows to refuse it.
+PROGRAM_LINE = "pyrometer_hs1: "
+TIME_STREAM_LINE = "pyrometer_hs1_ts: "
 
 #: The declared extras of a `timestep` file. `tick` and `ticks` are required
 #: (`TIMESTEP_REQUIRED`): `ticks` is each row's weight in the time average,
@@ -865,13 +875,25 @@ def read_simion_text(path):
     quoted header line containing "Ion N", then comma-separated numeric rows.
     Columns are located **by header name**, never by position -- the two data
     trees differ in width, and a positional reader takes the wrong columns
-    silently.
+    silently. A recording's rows are collisions, so a time stream's text
+    (it opens with `TIME_STREAM_LINE`) is refused with `StreamMismatch`;
+    `read_time_stream_text` reads it.
     """
     opener = gzip.open if path.endswith(".gz") else open
     quotes = " \"'"
     with opener(path, "rt") as fh:
         header, header_line, first_data = None, None, None
         for i, line in enumerate(fh):
+            if line.startswith(TIME_STREAM_LINE):
+                raise StreamMismatch(
+                    "{} is a time stream (it opens with {!r}): one row per "
+                    "fixed interval of flight time, already a time average. "
+                    "Read as a SIMION recording it would be taken as one row "
+                    "per collision and de-weighted, reading T_amb_E and T_u "
+                    "low by tens of kelvin (lab record, task 134). Convert it "
+                    "beside its recording with traj.from_simion_pair, or "
+                    "tools/simion_to_parquet.py --time-stream.".format(
+                        os.path.basename(path), TIME_STREAM_LINE))
             if "Ion N" in line:
                 header_line = line.rstrip("\r\n")
                 header = [s.strip(quotes) for s in line.strip().split(",")]
@@ -927,13 +949,247 @@ def from_simion_text(src, dst, *, profile="full", condition=None,
                  significant_digits=significant_digits, **kw)
 
 
-def _check_ticks(dst, cols):
+def program_line(path, prefix=PROGRAM_LINE):
+    """The JSON the recording program printed above the header, or None.
+
+    `prefix` is `PROGRAM_LINE` for a recording, `TIME_STREAM_LINE` for a time
+    stream. Only the lines before the first data row are read.
+    """
+    opener = gzip.open if path.endswith(".gz") else open
+    with opener(path, "rt", errors="replace") as fh:
+        for line in fh:
+            if line.startswith(prefix):
+                return json.loads(line[len(prefix):])
+            if line[:1].isdigit():
+                return None
+    return None
+
+
+def read_time_stream_text(path):
+    """Parse the time stream's text. -> (header_line, {name: array}, doc).
+
+    The text `examples/simion/pyrometer_hs1.lua` (v3 on) writes beside the
+    recording: a `TIME_STREAM_LINE` and its JSON (`doc`: the time stream's
+    own condition fields, `dt_us` and `sample_rule` among them, and HS1's
+    settings), a quoted header naming SIMION's fourteen elements then
+    `TIMESTEP_EXTRAS`, and one comma-separated row per sampled step. Columns
+    are located by header name, as in `read_simion_text`.
+    """
+    opener = gzip.open if path.endswith(".gz") else open
+    with opener(path, "rt") as fh:
+        first = fh.readline()
+        header_line = fh.readline().rstrip("\r\n")
+    if not first.startswith(TIME_STREAM_LINE):
+        raise ValueError(
+            "{} is not a time stream: its first line does not begin {!r}. A "
+            "SIMION recording is read by read_simion_text".format(
+                path, TIME_STREAM_LINE))
+    doc = json.loads(first[len(TIME_STREAM_LINE):])
+    header = [s.strip(" \"'") for s in header_line.strip().split(",")]
+    names = []
+    for h in header:
+        if h in SIMION_TO_CANONICAL:
+            names.append(SIMION_TO_CANONICAL[h])
+        elif h in TIMESTEP_EXTRAS:
+            names.append(h)
+        else:
+            raise ValueError(
+                "{}: time-stream column {!r} is neither a SIMION element "
+                "(pyrometer.traj.SUPERSET) nor one of TIMESTEP_EXTRAS".format(
+                    path, h))
+    missing = [n for n in REQUIRED + TIMESTEP_REQUIRED if n not in names]
+    if missing:
+        raise ValueError("{}: the time stream lacks {}".format(
+            path, ", ".join(missing)))
+    with opener(path, "rt") as fh:
+        raw = np.loadtxt(fh, delimiter=",", skiprows=2, ndmin=2)
+    if raw.shape[0] == 0:
+        raise ValueError("no data rows after the header in " + path)
+    if raw.shape[1] != len(names):
+        raise ValueError("{}: header names {} columns, rows carry {}".format(
+            path, len(names), raw.shape[1]))
+    cols = {}
+    for j, name in enumerate(names):
+        dtype = (SPECS[name].dtype if name in SPECS
+                 else TIMESTEP_EXTRAS[name]["dtype"])
+        col = raw[:, j]
+        if dtype == "int64":
+            if not np.array_equal(col, np.round(col)):
+                raise ValueError("{}: column {!r} holds a non-integer".format(
+                    path, name))
+            cols[name] = col.astype(np.int64)
+        else:
+            cols[name] = np.ascontiguousarray(col)
+    return header_line, cols, doc
+
+
+def _rows_in(a, b):
+    """Which rows of `a` are rows of `b`? (n, k) and (m, k) -> bool (n,)."""
+    rec = np.dtype([("f{}".format(i), np.float64) for i in range(a.shape[1])])
+    ka = np.ascontiguousarray(a, dtype=np.float64).view(rec).ravel()
+    kb = np.sort(np.ascontiguousarray(b, dtype=np.float64).view(rec).ravel())
+    if not kb.size:
+        return np.zeros(len(ka), dtype=bool)
+    i = np.minimum(np.searchsorted(kb, ka), len(kb) - 1)
+    return kb[i] == ka
+
+
+def flight_tie(collision, timestep):
+    """Do these two streams come from one flight? -> list of problems.
+
+    `collision` and `timestep` are column dicts at one width (both parsed
+    from text, or both read from Parquet). A time row flagged `collided`
+    sampled a step HS1 ended with a collision, and its velocity is the one
+    that step flew with -- the very velocity the recording's row for that
+    collision holds, at the same printed TOF. So every such row must be a
+    collision row, and a flight with collisions must leave some: two files
+    from different flights fail on the first row (lab record, task 134).
+    """
+    if "collided" not in timestep:
+        return ["the time stream carries no 'collided' column, so nothing "
+                "ties it to a recording"]
+    on = timestep["collided"] == 1
+    keys = ("tof", "vx", "vy", "vz")
+    if not len(collision["tof"]):
+        return [] if not on.any() else [
+            "the time stream marks collisions and the recording has none"]
+    if not on.any():
+        return ["no time row falls on a collision, so nothing ties the time "
+                "stream to the recording's {} collisions".format(
+                    len(collision["tof"]))]
+    hit = _rows_in(np.column_stack([timestep[k][on] for k in keys]),
+                   np.column_stack([collision[k] for k in keys]))
+    if hit.all():
+        return []
+    j = int(np.flatnonzero(on)[np.flatnonzero(~hit)[0]])
+    return ["{} of {} time rows on a collision have no collision row with "
+            "their TOF and velocity (first: time row {}, TOF {:g} us): the "
+            "two files are not one flight".format(
+                int((~hit).sum()), int(on.sum()), j, timestep["tof"][j])]
+
+
+def from_simion_pair(recording, time_stream, dst, *, timestep_dst=None,
+                     flight_id=None, condition=None, workbench=None,
+                     profile="full",
+                     significant_digits=SIMION_SIGNIFICANT_DIGITS, **kw):
+    """Convert one flight's recording and time stream. -> (dst, timestep_dst).
+
+    `recording` is SIMION's export (one row per collision), `time_stream` the
+    text the program wrote beside it. `dst` is the collision file;
+    `timestep_dst` defaults to its stem plus `.timestep.parquet` in the same
+    directory, which the tie requires. `flight_id` defaults to the stem of
+    `dst`. `condition` is the flight's block, what the collision file would
+    carry alone; `tie` writes both files' blocks from it, with `dt_us` and
+    `sample_rule` taken from the time stream's own line.
+
+    Refused before anything is written unless the texts are one flight: the
+    recording's line names a time stream at the same `dt_us`, both lines
+    carry the same HS1 settings, and `flight_tie` holds; and unless the time
+    stream follows its sampling rule (`verify` checks the same on the file).
+    """
+    if not dst.endswith(".parquet"):
+        raise ValueError("dst must end in .parquet; got " + dst)
+    stem = os.path.basename(dst)[:-len(".parquet")]
+    if timestep_dst is None:
+        timestep_dst = os.path.join(os.path.dirname(dst),
+                                    stem + ".timestep.parquet")
+    if (os.path.dirname(os.path.abspath(timestep_dst))
+            != os.path.dirname(os.path.abspath(dst))):
+        raise ValueError("the two files of a flight share a directory; got "
+                         "{} and {}".format(dst, timestep_dst))
+    header_c, cols_c = read_simion_text(recording)
+    header_t, cols_t, tdoc = read_time_stream_text(time_stream)
+    rdoc = program_line(recording)
+    tcond = tdoc.get("condition") or {}
+    dt_us, rule = tcond.get("dt_us"), tcond.get("sample_rule")
+    problems = []
+    if rdoc is None:
+        problems.append("the recording has no {!r} line; only "
+                        "pyrometer_hs1.lua v3 or later writes a time stream"
+                        .format(PROGRAM_LINE))
+    elif not rdoc.get("time_stream"):
+        problems.append("the recording's program wrote no time stream for "
+                        "its flight")
+    elif rdoc["time_stream"].get("dt_us") != dt_us:
+        problems.append("the recording names a time stream at dt_us {!r}, "
+                        "this one is at {!r}".format(
+                            rdoc["time_stream"].get("dt_us"), dt_us))
+    if rdoc is not None and rdoc.get("hs1") != tdoc.get("hs1"):
+        problems.append("the two files' HS1 settings differ")
+    if tcond.get("row_is") != "timestep":
+        problems.append("the time stream's line declares row_is {!r}".format(
+            tcond.get("row_is")))
+    problems += flight_tie(cols_c, cols_t)
+    if problems:
+        raise PairMismatch("{} and {} are not one flight's pair: {}".format(
+            os.path.basename(recording), os.path.basename(time_stream),
+            "; ".join(problems)))
+    rule_report = _check_ticks(time_stream, cols_t, dt_us)
+    printed = np.array([float("%g" % t) for t in cols_t["tof_full"]])
+    if not np.array_equal(printed, cols_t["tof"]):
+        raise ValueError("{}: TOF and tof_full disagree as printed on {} "
+                         "rows".format(time_stream,
+                                       int((printed != cols_t["tof"]).sum())))
+
+    fid = flight_id or stem
+    ccond, tcond_out = tie(condition, flight_id=fid,
+                           collision=os.path.basename(dst),
+                           timestep=os.path.basename(timestep_dst),
+                           dt_us=dt_us, sample_rule=rule)
+    tprov = source_provenance(time_stream, header_line=header_t)
+    tprov["time_stream"] = rule_report
+    written = []
+    try:
+        write(dst, cols_c, profile=profile, condition=ccond,
+              workbench=workbench,
+              provenance=source_provenance(recording, header_line=header_c),
+              significant_digits=significant_digits, **kw)
+        written.append(dst)
+        write(timestep_dst, cols_t, profile=profile, condition=tcond_out,
+              workbench=workbench, provenance=tprov, extras=TIMESTEP_EXTRAS,
+              significant_digits=significant_digits, **kw)
+        written.append(timestep_dst)
+    except BaseException:
+        # Half a pair names a companion that is not there; leave neither.
+        for p in written:
+            os.remove(p)
+        raise
+    return dst, timestep_dst
+
+
+def verify_pair(path, recording=None, time_stream=None):
+    """Check a flight's pair. -> {"collision": report, "timestep": report}.
+
+    `path` is either file. Checks the tie (`pair`), each file against its
+    text when given (`verify`, which for the time stream includes its
+    sampling rule), and `flight_tie` on the stored rows. Raises on any
+    failure.
+    """
+    cpath, tpath = pair(path)
+    if tpath is None:
+        raise PairMismatch(os.path.basename(path) + " names no companion")
+    out = {"collision": verify(cpath, src=recording),
+           "timestep": verify(tpath, src=time_stream)}
+    keys = ["tof", "vx", "vy", "vz"]
+    problems = flight_tie(read(cpath, keys, rows="collision"),
+                          read(tpath, keys + ["collided"], rows="timestep"))
+    if problems:
+        raise PairMismatch("{}: {}".format(os.path.basename(cpath),
+                                           "; ".join(problems)))
+    return out
+
+
+def _check_ticks(dst, cols, dt_us=None):
     """A time stream covers its ticks once each, in order. -> summary.
 
     Every row covers `ticks >= 1` ticks starting at `tick`, so per ion the
     next row starts where this one ended: `tick[i+1] == tick[i] + ticks[i]`.
     A gap is a lost row, an overlap a double-counted one, and either moves
-    the time average.
+    the time average. With `dt_us` and the `tof_full` column, also the
+    sampling rule itself: the stream starts at tick 0, no row precedes its
+    first tick (`tick * dt_us <= tof_full`), and a row covers every tick up
+    to the one its step ended past (`tick + ticks - 1 == max(tick,
+    floor(tof_full / dt_us))`).
     """
     tick, ticks = cols["tick"], cols["ticks"]
     if np.any(ticks < 1) or np.any(tick < 0):
@@ -951,8 +1207,37 @@ def _check_ticks(dst, cols):
                 "{}..{}, the next row starts at {} ({} such rows)".format(
                     dst, j, tick[j], tick[j] + ticks[j] - 1,
                     tick[idx[bad[0] + 1]], bad.size))
-    return {"ticks_total": int(ticks.sum()), "first_tick": int(tick.min()),
-            "max_ticks_per_row": int(ticks.max()) if len(ticks) else 0}
+    out = {"ticks_total": int(ticks.sum()), "first_tick": int(tick.min()),
+           "max_ticks_per_row": int(ticks.max()) if len(ticks) else 0}
+    t = cols.get("tof_full")
+    if dt_us is None or t is None or not len(tick):
+        return out
+    for idx in groups:
+        if tick[idx][0] != 0:
+            raise ValueError("{}: the time stream starts at tick {}, not 0"
+                             .format(dst, tick[idx][0]))
+    start = tick * dt_us
+    early = np.flatnonzero(t < start)
+    if early.size:
+        j = int(early[0])
+        raise ValueError("{}: row {} ends its step at {!r} us, before its "
+                         "tick {} at {!r} us ({} such rows)".format(
+                             dst, j, t[j], tick[j], start[j], early.size))
+    want = np.maximum(tick, np.floor(t / dt_us).astype(np.int64))
+    off = np.flatnonzero(tick + ticks - 1 != want)
+    if off.size:
+        j = int(off[0])
+        raise ValueError("{}: row {} covers ticks {}..{}, but its step ended "
+                         "at {!r} us, past tick {} ({} such rows)".format(
+                             dst, j, tick[j], tick[j] + ticks[j] - 1, t[j],
+                             want[j], off.size))
+    jitter = (t - start) / dt_us
+    out.update(rule_checked=True, dt_us=dt_us,
+               jitter_mean_dt=float(jitter.mean()),
+               jitter_max_dt=float(jitter.max()))
+    if "collided" in cols:
+        out["collided_fraction"] = float(np.mean(cols["collided"]))
+    return out
 
 
 def verify(dst, src=None):
@@ -966,7 +1251,9 @@ def verify(dst, src=None):
     not that the bits survive, but that the digits SIMION wrote do. Also
     re-hashes the source against the sha256 the file recorded. Without `src`,
     checks only what the file can check about itself -- for a timestep file
-    that includes covering every tick once, in order. Raises on any mismatch.
+    that includes covering every tick once, in order, and with `tof_full`
+    stored, the sampling rule (`_check_ticks`). A timestep file's `src` is
+    its time-stream text (`read_time_stream_text`). Raises on any mismatch.
     """
     cols, doc = read(dst, meta=True)
     n = len(cols["tof"])
@@ -977,8 +1264,10 @@ def verify(dst, src=None):
         raise ValueError(dst + ": tof is not ascending")
     out = {"path": dst, "n_rows": n, "columns": sorted(cols),
            "profile": doc.get("profile"), "source_checked": False}
-    if row_is(doc)[0] == "timestep":
-        out["ticks"] = _check_ticks(dst, cols)
+    timestep = row_is(doc)[0] == "timestep"
+    if timestep:
+        out["ticks"] = _check_ticks(dst, cols,
+                                    (doc.get("condition") or {}).get("dt_us"))
     if src is None:
         return out
 
@@ -988,7 +1277,10 @@ def verify(dst, src=None):
         raise ValueError(
             "{}: recorded source sha256 {} but {} hashes to {}".format(
                 dst, prov["source_sha256"], src, got))
-    header_line, ref = read_simion_text(src)
+    if timestep:
+        header_line, ref, _ = read_time_stream_text(src)
+    else:
+        header_line, ref = read_simion_text(src)
     if prov.get("source_header_line") not in (None, header_line):
         raise ValueError("{}: recorded SIMION header line differs from {}"
                          .format(dst, src))
@@ -1037,4 +1329,7 @@ __all__ = ["SCHEMA_VERSION", "SUPERSET", "SPECS", "REQUIRED", "PROFILES",
            "PairMismatch", "ColumnSpec", "decimal_preserved",
            "encoding_for", "metadata", "row_is", "require_rows", "companion",
            "tie", "pair", "read", "read_pair", "write", "read_simion_text",
-           "from_simion_text", "sha256_file", "source_provenance", "verify"]
+           "from_simion_text", "sha256_file", "source_provenance", "verify",
+           "PROGRAM_LINE", "TIME_STREAM_LINE", "program_line",
+           "read_time_stream_text", "flight_tie", "from_simion_pair",
+           "verify_pair"]

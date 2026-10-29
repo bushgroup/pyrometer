@@ -30,7 +30,7 @@ when it is absent.
 | `data/bradykinin-1plus-35Vguard.txt.gz` | the 1+ SIMION recording export, 3.2 MiB |
 | `data/bradykinin-1plus-35Vguard.condition.json` | as above, for the 1+ file |
 | `data/bradykinin-1plus-35Vguard.workbench.json` | as above, for the 1+ file |
-| `simion/pyrometer_hs1.lua` | the SIMION program that records a flight of your own: one row per collision, carrying the velocity before it, the gas it flew printed. `docs/simion-recording-guide.md` says how to use it. Both shipped exports were recorded through it, so each row holds the velocity before its collision (`recording_side` `pre` in their condition records; lab record, task 127) |
+| `simion/pyrometer_hs1.lua` | the SIMION program that records a flight of your own: one row per collision, carrying the velocity before it, the gas it flew printed, and since version 3 the flight's time stream in a file of its own. `docs/simion-recording-guide.md` says how to use it. Both shipped exports were recorded through version 2, so each row holds the velocity before its collision (`recording_side` `pre` in their condition records; lab record, task 127) and neither has a time stream |
 
 The JSON sidecars are **tracked, and they are the record.** The walkthrough
 also builds the condition and workbench blocks inline, field by field,

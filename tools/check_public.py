@@ -850,6 +850,202 @@ shutil.rmtree(_tmp, ignore_errors=True)
 
 
 print()
+print("--- the recording program's pair, as text: convert, tie, refuse " + "-" * 9)
+# examples/simion/pyrometer_hs1.lua v3 writes a flight twice: the recording
+# (one row per collision, pre-collision velocity) and pyrometer_ts.txt (one
+# row at the first step ending at or past each tick of dt). A synthetic
+# flight written the way the program writes it -- step by step, HS1's
+# collision at a step's end with probability 1/20 -- then converted through
+# the public path. The texts are what is tested: the reader that would
+# de-weight a time stream as collisions must refuse it, and two texts from
+# different flights must not become a pair.
+_tmp = tempfile.mkdtemp(prefix="pyrometer-text-pair-")
+with open(os.path.join(pyrometer.ROOT, "examples", "simion",
+                       "pyrometer_hs1.lua"), encoding="utf-8") as _fh:
+    _lua_v3 = _fh.read()
+
+
+def _lua_string(name):
+    """A Lua `local NAME = "..." .. "..."` constant, concatenated."""
+    m = re.search(r'(?s)local {} = (".*?")\n(?!\s*\.\.)'.format(name),
+                  _lua_v3)
+    return "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(1))) if m \
+        else None
+
+
+_TS_COLS = tuple(_lua_string("TS_COLUMNS").split(","))
+check_true("the program's time-stream columns are TIMESTEP_EXTRAS, its "
+           "sample rule traj.SAMPLE_RULE",
+           set(_TS_COLS) == set(traj.TIMESTEP_EXTRAS)
+           and _lua_string("SAMPLE_RULE") == traj.SAMPLE_RULE)
+check_true("the program opens its time stream with traj.TIME_STREAM_LINE "
+           "and prints traj.PROGRAM_LINE",
+           '"{}"'.format(traj.TIME_STREAM_LINE) in _lua_v3
+           and '"{}"'.format(traj.PROGRAM_LINE) in _lua_v3)
+_SIMION_HDR = ("Ion N", "TOF", "Mass", "Charge", "X", "Y", "Z", "Vx", "Vy",
+               "Vz", "E", "dE/dx", "dE/dy", "dE/dz")
+_HS1 = {"_gas_mass_amu": 28, "_temperature_k": 298.15, "_random_seed": 7}
+
+
+def _flight(stem, label, t_end=60.0, dt=0.05, hs1=_HS1, say_ts=True):
+    """Write `stem`.txt (the recording) and `stem`.ts.txt (the time
+    stream) as pyrometer_hs1.lua v3 does, for one synthetic flight."""
+    g = rng.stream("check-public text pair " + label)
+    rec = ["Begin Next Fly'm", "pyrometer_hs1: " + json.dumps(dict(
+        {"condition": {"m_da": 1060, "row_is": "collision",
+                       "recording_side": "pre"}, "hs1": hs1},
+        **({"time_stream": {"dt_us": dt, "file": "pyrometer_ts.txt"}}
+           if say_ts else {}))),
+        ",".join('"{}"'.format(h) for h in _SIMION_HDR)]
+    ts = ["pyrometer_hs1_ts: " + json.dumps(
+        {"condition": {"row_is": "timestep", "recording_side": "pre",
+                       "dt_us": dt, "sample_rule": traj.SAMPLE_RULE},
+         "hs1": hs1}),
+        ",".join('"{}"'.format(h) for h in _SIMION_HDR + _TS_COLS)]
+    t, k, v = 0.0, 0, g.normal(0.0, 0.3, 3)
+    first = True
+    while t < t_end:
+        # SIMION's first step at launch speed is long, then HS1 caps them.
+        t += 0.76 if first else g.uniform(0.002, 0.003)
+        first = False
+        hit = g.random() < 0.05
+        row = "1,{:g},1060,2,0,0,0,{:g},{:g},{:g},0,0,0,0".format(t, *v)
+        if hit:
+            rec.append(row)
+        if t >= k * dt:
+            last = max(k, int(np.floor(t / dt)))
+            ts.append(row + ",{},{},{},{!r}".format(k, last - k + 1,
+                                                     int(hit), t))
+            k = last + 1
+        if hit:
+            v = g.normal(0.0, 0.3, 3)
+    for name, lines in ((stem + ".txt", rec), (stem + ".ts.txt", ts)):
+        with open(os.path.join(_tmp, name), "w", encoding="utf-8",
+                  newline="\n") as fh:
+            fh.write("\n".join(lines) + "\n")
+    return os.path.join(_tmp, stem + ".txt"), os.path.join(_tmp,
+                                                          stem + ".ts.txt")
+
+
+_ra, _sa = _flight("flight-a", "a")
+_rb, _sb = _flight("flight-b", "b")
+_msg = _mismatch(lambda: traj.read_simion_text(_sa))
+check_true("read_simion_text refuses a time stream's text, naming it",
+           _msg is not None and "flight-a.ts.txt" in _msg)
+check_true("batch.read_window and from_simion_text refuse it too",
+           _mismatch(lambda: _batch.read_window(_sa, 0.0, 60.0)) is not None
+           and _mismatch(lambda: traj.from_simion_text(
+               _sa, os.path.join(_tmp, "ts-alone.parquet"))) is not None)
+_pc = os.path.join(_tmp, "flight-a.parquet")
+_pc2, _pt = traj.from_simion_pair(
+    _ra, _sa, _pc, condition={"ion": "bradykinin", "guard_V": 35},
+    workbench={"axes": "synthetic"})
+_vp = traj.verify_pair(_pt, recording=_ra, time_stream=_sa)
+_tkr = _vp["timestep"]["ticks"]
+check_true("a recording and its time stream convert to a tied pair that "
+           "verifies against both texts",
+           _pc2 == _pc and os.path.basename(_pt) == "flight-a.timestep.parquet"
+           and traj.pair(_pc) == (_pc, _pt)
+           and _vp["collision"]["source_checked"]
+           and _vp["timestep"]["source_checked"] and _tkr["rule_checked"])
+_fl = _data.open_flight(_pc)
+_hdr_t, _txt_t, _ = traj.read_time_stream_text(_sa)
+check_true("the time stream covers every tick from 0 to the flight's end, "
+           "the long first step as many",
+           _tkr["first_tick"] == 0
+           and _tkr["ticks_total"] == int(np.floor(
+               _txt_t["tof_full"][-1] / 0.05)) + 1
+           and _txt_t["ticks"][0] == 16 and _tkr["max_ticks_per_row"] == 16)
+check_true("open_flight reads both, flight_id the stem, time rows at "
+           "their own weights",
+           _fl.flight_id == "flight-a" and _fl.timestep is not None
+           and np.array_equal(_fl.timestep[2], _txt_t["ticks"]))
+_names_before = set(os.listdir(_tmp))
+_pm_txt = {
+    "two flights' texts": lambda: traj.from_simion_pair(
+        _ra, _sb, os.path.join(_tmp, "mixed.parquet")),
+    "a recording whose program wrote no time stream": lambda:
+        traj.from_simion_pair(*_flight("no-ts", "c", say_ts=False),
+                              os.path.join(_tmp, "no-ts.parquet")),
+    "different HS1 settings": lambda: traj.from_simion_pair(
+        _ra, _flight("other-hs1", "a", hs1=dict(_HS1, _random_seed=8))[1],
+        os.path.join(_tmp, "hs1.parquet")),
+}
+for _k, _f in _pm_txt.items():
+    check_true("from_simion_pair refuses {} (PairMismatch)".format(_k),
+               _refuses(_f, traj.PairMismatch))
+check_true("a refused pair leaves no file behind",
+           not any(n.endswith(".parquet")
+                   for n in set(os.listdir(_tmp)) - _names_before))
+
+
+def _edited(src, name, edit):
+    """`src` with the data row at line `edit[0]` replaced by `edit[1](row)`."""
+    with open(src, encoding="utf-8") as fh:
+        lines = fh.read().splitlines()
+    i, fn = edit
+    lines[i:i + 1] = fn(lines[i])
+    dst = os.path.join(_tmp, name)
+    with open(dst, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write("\n".join(lines) + "\n")
+    return dst
+
+
+def _bump_ticks(row):
+    f = row.split(",")
+    f[15] = str(int(f[15]) + 1)
+    return [",".join(f)]
+
+
+check_true("from_simion_pair refuses a time stream missing a row",
+           _refuses(lambda: traj.from_simion_pair(
+               _ra, _edited(_sa, "lost.ts.txt", (40, lambda r: [])),
+               os.path.join(_tmp, "lost.parquet"))))
+check_true("...and one whose row covers a tick its step did not reach",
+           _refuses(lambda: traj.from_simion_pair(
+               _ra, _edited(_sa, "over.ts.txt", (len(_txt_t["tof"]) + 1,
+                                                  _bump_ticks)),
+               os.path.join(_tmp, "over.parquet"))))
+import contextlib as _ctx
+import importlib.util as _ilu
+import io as _io
+_spec = _ilu.spec_from_file_location(
+    "simion_to_parquet", os.path.join(pyrometer.ROOT, "tools",
+                                      "simion_to_parquet.py"))
+_s2p = _ilu.module_from_spec(_spec)
+_spec.loader.exec_module(_s2p)
+
+
+def _s2p_run(*argv):
+    out = _io.StringIO()
+    with _ctx.redirect_stdout(out), _ctx.redirect_stderr(out):
+        rc = _s2p.main(list(argv))
+    return rc, out.getvalue()
+
+
+_d2 = tempfile.mkdtemp(dir=_tmp)
+for _f in (_rb, _sb):
+    shutil.copy(_f, _d2)
+_rc1, _out1 = _s2p_run(_d2, "--glob", "*.txt")
+check_true("the converter finds <stem>.ts.txt beside its recording, skips "
+           "it as a source, and writes the pair",
+           _rc1 == 0 and "1 file(s) OK" in _out1
+           and "tied to its recording" in _out1
+           and sorted(n for n in os.listdir(_d2) if n.endswith(".parquet"))
+           == ["flight-b.parquet", "flight-b.timestep.parquet"])
+_rc2, _out2 = _s2p_run(os.path.join(_d2, "flight-b.txt"), "--verify-only")
+os.remove(os.path.join(_d2, "flight-b.ts.txt"))
+_rc3, _out3 = _s2p_run(os.path.join(_d2, "flight-b.txt"), "--overwrite")
+_rc4, _ = _s2p_run(os.path.join(_d2, "flight-b.txt"), "--overwrite",
+                   "--no-time-stream")
+check_true("--verify-only re-checks the pair; a recording whose time "
+           "stream is missing is refused unless --no-time-stream",
+           _rc2 == 0 and _rc3 == 1 and "--time-stream" in _out3
+           and _rc4 == 0)
+shutil.rmtree(_tmp, ignore_errors=True)
+
+
+print()
 print("--- UIMF format: a data-free round trip " + "-" * 33)
 # Build a UIMF file from a seeded synthetic spectrum and read it back through
 # pyrometer.uimf. No instrument data involved: the point is that the *decode*
