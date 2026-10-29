@@ -605,8 +605,13 @@ print("--- what a row is: collision consumers refuse a timestep file " + "-" * 1
 # before the field existed), `_ts` declares timestep.
 from pyrometer import batch as _batch, benchmark as _bench, data as _data
 _ts = os.path.join(_tmp, "synthetic_25Vgact.timestep.parquet")
-traj.write(_ts, _ref, condition=dict(_cond, row_is="timestep", dt_us=0.05),
-           significant_digits=traj.SIMION_SIGNIFICANT_DIGITS)
+_tsx = {k: traj.TIMESTEP_EXTRAS[k] for k in traj.TIMESTEP_REQUIRED}
+traj.write(_ts, dict(_ref, tick=np.arange(_n, dtype=np.int64),
+                     ticks=np.ones(_n, dtype=np.int64)),
+           condition=traj.tie(_cond, flight_id="check-public",
+                              collision=os.path.basename(_dst),
+                              timestep=os.path.basename(_ts), dt_us=0.05)[1],
+           extras=_tsx, significant_digits=traj.SIMION_SIGNIFICANT_DIGITS)
 check_true("row_is resolves: declared collision, absent -> collision "
            "(said so), declared timestep",
            traj.row_is(_doc) == ("collision", True)
@@ -686,6 +691,161 @@ def _with_row_is(src, dst, value):
 check_true("read refuses a file declaring a row_is it does not know",
            _refuses(lambda: traj.read(_with_row_is(
                _dst, os.path.join(_tmp, "bad-row-is.parquet"), "sample"))))
+
+print()
+print("--- a flight's pair: the collision file and its time stream " + "-" * 12)
+# A timestep file is the companion of the collision file from the same flight:
+# one flight_id on both, each naming the other, every other condition field
+# shared (lab record, tasks 134 and 136). A synthetic flight: `_ref`'s
+# collision rows and a time stream on ticks of dt, some rows covering two.
+_pd = os.path.join(_tmp, "pair")
+os.makedirs(_pd)
+_dt = 0.05
+_ticks = np.where(g.uniform(size=2000) < 0.1, 2, 1).astype(np.int64)
+_tick = np.concatenate([[0], np.cumsum(_ticks)[:-1]]).astype(np.int64)
+_tcols = {"ion_n": np.ones(_ticks.size, dtype=np.int64),
+          "tof": (_tick + _ticks) * _dt,
+          **{k: np.round(g.normal(0.0, 1.0, _ticks.size), 4)
+             for k in ("vx", "vy", "vz")},
+          "tick": _tick, "ticks": _ticks}
+_cn, _tn = "flight.collision.parquet", "flight.timestep.parquet"
+_cc, _tc = traj.tie(dict(_cond, recording_side="pre"), flight_id="cp-1",
+                    collision=_cn, timestep=_tn, dt_us=_dt)
+_cp, _tp = os.path.join(_pd, _cn), os.path.join(_pd, _tn)
+traj.write(_cp, _ref, condition=_cc, workbench=_wb)
+traj.write(_tp, _tcols, condition=_tc, workbench=_wb, extras=_tsx)
+check_true("tie: one flight_id, each names the other, the rest is the "
+           "flight's",
+           _cc["flight_id"] == _tc["flight_id"] == "cp-1"
+           and _cc["companion"] == _tn and _tc["companion"] == _cn
+           and _tc["row_is"] == "timestep" and _tc["dt_us"] == _dt
+           and _tc["sample_rule"] == traj.SAMPLE_RULE
+           and {k: v for k, v in _cc.items() if k not in traj.PAIR_OWN}
+           == {k: v for k, v in _tc.items() if k not in traj.PAIR_OWN})
+check_true("pair() finds both files from either one",
+           traj.pair(_cp) == traj.pair(_tp)
+           and os.path.samefile(traj.pair(_tp)[0], _cp)
+           and os.path.samefile(traj.pair(_cp)[1], _tp))
+check_true("a collision file without a companion is legal, and unmarked",
+           traj.pair(_dst) == (_dst, None)
+           and "companion" not in _doc["condition"]
+           and _data.open_flight(_dst).timestep is None)
+check_true("verify: the time stream covers every tick once, in order",
+           traj.verify(_tp)["ticks"]["ticks_total"] == int(_ticks.sum()))
+
+_fl = _data.open_flight(_tp)
+_tv, _tt, _tk = _fl.timestep
+_back_t = traj.read(_tp)
+check_true("open_flight: the collision side is open_trajectory's triple",
+           all(np.array_equal(a, b) for a, b in
+               zip(_fl.collision, _data.open_trajectory(_cp))))
+check_true("open_flight: the time stream in m/s, with its int64 ticks",
+           np.array_equal(_tv[:, 1], _back_t["vy"] * 1.0e3)
+           and np.array_equal(_tt, _back_t["tof"])
+           and _tk.dtype == np.int64 and np.array_equal(_tk, _ticks)
+           and _fl.flight_id == "cp-1")
+_lo, _hi = 20.0, 60.0
+_fw = _data.open_flight(_cp, tof_range=(_lo, _hi))
+_mc = (_fl.collision[1] >= _lo) & (_fl.collision[1] < _hi)
+_mt = (_tt >= _lo) & (_tt < _hi)
+check_true("tof_range applies to both streams ({} + {} rows)".format(
+    int(_mc.sum()), int(_mt.sum())),
+    np.array_equal(_fw.collision[0], _fl.collision[0][_mc])
+    and np.array_equal(_fw.timestep[0], _tv[_mt])
+    and np.array_equal(_fw.timestep[2], _tk[_mt]))
+_data.DATASETS["check-public flight"] = _data.Dataset(
+    "check-public flight", _tp, 1060.56, 150, 2, None, root="data-project")
+try:
+    _fk = _data.dataset("check-public flight").load_flight()
+finally:
+    del _data.DATASETS["check-public flight"]
+check_true("Dataset.load_flight opens the pair by its registry key",
+           _fk.paths == _fl.paths and np.array_equal(_fk.timestep[2], _tk))
+
+# What write refuses: a time stream that does not say what it is.
+_wx = os.path.join(_tmp, "x.parquet")
+for _k in traj.TIMESTEP_CONDITION:
+    check_true("write refuses a timestep file without {}".format(_k),
+               _refuses(lambda: traj.write(
+                   _wx, _tcols, extras=_tsx,
+                   condition={k: v for k, v in _tc.items() if k != _k})))
+check_true("write refuses a timestep file without its ticks column",
+           _refuses(lambda: traj.write(
+               _wx, {k: v for k, v in _tcols.items() if k != "ticks"},
+               extras=_tsx, condition=_tc)))
+check_true("write refuses ticks declared as a float",
+           _refuses(lambda: traj.write(
+               _wx, dict(_tcols, ticks=_ticks.astype(np.float64)),
+               condition=_tc, extras=dict(_tsx, ticks=dict(
+                   _tsx["ticks"], dtype="float64")))))
+check_true("write refuses a companion given as a path",
+           _refuses(lambda: traj.write(
+               _wx, _ref, condition=dict(_cc, companion="../" + _tn))))
+check_true("write refuses a companion without its flight_id",
+           _refuses(lambda: traj.write(
+               _wx, _ref, condition={k: v for k, v in _cc.items()
+                                     if k != "flight_id"})))
+
+
+def _with_condition(src, dst, **changes):
+    """`src` with its condition block changed past `write`; None deletes."""
+    import pyarrow.parquet as pq
+    t = pq.read_table(src)
+    meta = json.loads(t.schema.metadata[traj.METADATA_KEY])
+    for k, v in changes.items():
+        if v is None:
+            meta["condition"].pop(k, None)
+        else:
+            meta["condition"][k] = v
+    pq.write_table(t.replace_schema_metadata(
+        {traj.METADATA_KEY: json.dumps(meta).encode("utf-8")}), dst)
+    return dst
+
+
+check_true("read refuses a timestep file whose dt_us went missing",
+           _refuses(lambda: traj.read(_with_condition(
+               _tp, os.path.join(_tmp, "no-dt.parquet"), dt_us=None))))
+
+
+def _pair_error(cond_c=None, cond_t=None, drop=None):
+    """The PairMismatch message from a copy of the pair, changed; else None."""
+    d = tempfile.mkdtemp(dir=_tmp)
+    c, t = os.path.join(d, _cn), os.path.join(d, _tn)
+    _with_condition(_cp, c, **(cond_c or {}))
+    _with_condition(_tp, t, **(cond_t or {}))
+    if drop:
+        os.remove(t if drop == "timestep" else c)
+    try:
+        traj.pair(c if drop != "collision" else t)
+    except traj.PairMismatch as e:
+        return str(e)
+    return None
+
+
+_pm = {
+    "the named companion is missing": (_pair_error(drop="timestep"), _tn),
+    "the time stream's collision file is missing":
+        (_pair_error(drop="collision"), _cn),
+    "flight_id disagrees": (_pair_error(cond_t={"flight_id": "cp-2"}),
+                            "flight_id"),
+    "the companion does not name it back":
+        (_pair_error(cond_t={"companion": "other.parquet"}), "other.parquet"),
+    "recording_side disagrees":
+        (_pair_error(cond_t={"recording_side": "post"}), "recording_side"),
+    "a shared condition field disagrees":
+        (_pair_error(cond_t={"guard_V": 30}), "guard_V"),
+}
+for _k, (_msg, _word) in _pm.items():
+    check_true("pair() refuses when {}, saying so".format(_k),
+               _msg is not None and _word in _msg)
+check_true("open_flight refuses a missing companion (PairMismatch)",
+           _refuses(lambda: _data.open_flight(_with_condition(
+               _cp, os.path.join(_tmp, "lone.parquet"))), traj.PairMismatch))
+_gap = os.path.join(_tmp, "gap.parquet")
+traj.write(_gap, dict(_tcols, tick=_tick + (np.arange(_tick.size) >= 1000)),
+           condition=_tc, extras=_tsx)
+check_true("verify refuses a time stream that skips a tick",
+           _refuses(lambda: traj.verify(_gap)))
 shutil.rmtree(_tmp, ignore_errors=True)
 
 

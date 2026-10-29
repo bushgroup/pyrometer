@@ -8,6 +8,7 @@ Provisional values are flagged: see PROVISIONAL below and task 09.
 
 import json
 import os
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -80,6 +81,13 @@ class Dataset:
             self.fname, root=self.root, tof_range=tof_range,
             consumer=consumer or "pyrometer.data.dataset({!r}).load".format(
                 self.key))
+
+    def load_flight(self, tof_range=None, consumer=None):
+        """Both streams of this condition's flight, as `open_flight`."""
+        return load_flight(
+            self.fname, root=self.root, tof_range=tof_range,
+            consumer=consumer or
+            "pyrometer.data.dataset({!r}).load_flight".format(self.key))
 
     def heat_capacity(self):
         return HeatCapacity(self.natoms, self.hc_profile)
@@ -798,6 +806,57 @@ def load_trajectory(fname, root=None, tof_range=None,
     """
     return open_trajectory(_resolve_path(fname, root=root),
                            tof_range=tof_range, consumer=consumer)
+
+
+@dataclass(frozen=True)
+class Flight:
+    """Both streams of one SIMION flight, as `open_flight` reads them.
+
+    `collision` is `open_trajectory`'s triple (v_ion m/s (N,3), tof us,
+    ion_n). `timestep` is (v_ion m/s (M,3), tof us, ticks), or None when the
+    collision file names no companion -- every file of record, so far.
+    `ticks` (int64) is each time row's weight: the time average of a
+    quantity is `sum(ticks * q) / sum(ticks)`, a plain mean with no
+    `physics.ambient_weights`. `flight_id` is the shared identifier (None
+    for a lone collision file that carries none); `paths` the two files.
+    """
+    collision: tuple
+    timestep: tuple | None
+    flight_id: str | None
+    paths: tuple
+
+
+def open_flight(path, tof_range=None, consumer="pyrometer.data.open_flight"):
+    """Load both files of a flight **at a path you have**. -> `Flight`.
+
+    `path` may be the collision file or its `row_is: timestep` companion; the
+    tie between them is checked first (`traj.pair`), and a named companion
+    that is missing, or one whose `flight_id`, `recording_side` or condition
+    disagrees, raises `traj.PairMismatch`. A collision file without a
+    companion is legal: `Flight.timestep` is None, and a consumer that wants
+    the ambient pool falls back to de-weighting the collision rows and says
+    so. `tof_range` applies to both streams. Velocities are m/s on both
+    sides, as `open_trajectory`.
+    """
+    cpath, tpath = traj.pair(path)
+    collision = open_trajectory(cpath, tof_range=tof_range, consumer=consumer)
+    if tpath is None:
+        fid = (traj.metadata(cpath).get("condition") or {}).get("flight_id")
+        return Flight(collision, None, fid, (cpath, None))
+    cols, doc = traj.read(tpath, columns=("vx", "vy", "vz", "tof", "ticks"),
+                          tof_range=tof_range, meta=True, rows="timestep",
+                          consumer=consumer)
+    v_ion = np.column_stack((cols["vx"], cols["vy"], cols["vz"])) * 1.0e3
+    return Flight(collision, (v_ion, cols["tof"], cols["ticks"]),
+                  doc["condition"]["flight_id"], (cpath, tpath))
+
+
+def load_flight(fname, root=None, tof_range=None,
+                consumer="pyrometer.data.load_flight"):
+    """`open_flight` for a condition in one of the project's own trees,
+    resolved as `load_trajectory` resolves it."""
+    return open_flight(_resolve_path(fname, root=root), tof_range=tof_range,
+                       consumer=consumer)
 
 
 # ---------------------------------------------------------------------------

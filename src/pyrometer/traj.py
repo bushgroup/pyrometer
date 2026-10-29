@@ -21,6 +21,15 @@ What is stored
   `timestep` (`ROW_IS`), absent meaning `collision`. Every estimator assumes
   collision rows, so the package's readers refuse a `timestep` file
   (`require_rows`); `read` itself refuses only when asked.
+* **A flight's pair**: a `timestep` file is never alone. It is the companion
+  of the collision file from the same flight, in the same directory; both
+  condition blocks carry one `flight_id` and each names the other's basename
+  as `companion`, and they agree on every other field but their own
+  (`PAIR_OWN`). A timestep file also states its interval `dt_us` and its
+  `sample_rule`, and carries the declared extras `tick` and `ticks`
+  (`TIMESTEP_EXTRAS`). A collision file without a companion is legal and
+  carries no marker: the absent field is the statement. `pair` checks the
+  tie, `read_pair` reads both (lab record, tasks 134 and 136).
 
 Native values, converted on read
 --------------------------------
@@ -106,9 +115,57 @@ ROW_IS = ("collision", "timestep")
 #: before the field existed records one row per collision.
 ROW_IS_DEFAULT = "collision"
 
+#: What a `timestep` file's condition block must carry beyond what every file
+#: does. `dt_us`: the sampling interval, us of flight time. `sample_rule`:
+#: which step each row samples and which side of its exchange the velocity is
+#: on. `flight_id`: the flight both files of the pair came from.
+#: `companion`: the collision file's basename.
+TIMESTEP_CONDITION = ("dt_us", "sample_rule", "flight_id", "companion")
+
+#: Condition fields that belong to one file of a pair rather than to the
+#: flight. The two condition blocks agree on every other field, `flight_id`
+#: and `recording_side` among them.
+PAIR_OWN = ("fname", "row_is", "companion", "dt_us", "sample_rule")
+
+#: The sampling rule of the lab's wrapper (lab record, task 134): a tick lands
+#: in a step with probability proportional to the step's length, so the rows,
+#: each weighted by the ticks its step covered, are the time average. The
+#: velocity is the one the step flew with; the post-exchange side would read
+#: low by the collided fraction of the pre/post term.
+SAMPLE_RULE = ("first time step ending at or past each tick; the velocity "
+               "the step flew with, before HS1's exchange at its end")
+
+#: The declared extras of a `timestep` file. `tick` and `ticks` are required
+#: (`TIMESTEP_REQUIRED`): `ticks` is each row's weight in the time average,
+#: and `tick[i+1] == tick[i] + ticks[i]` is what `verify` checks the stream
+#: against. `collided` and `tof_full` are optional.
+TIMESTEP_EXTRAS = {
+    "tick": {"unit": "1", "dtype": "int64", "source": "the recording program",
+             "description": "Index k of the first tick k*dt_us this row "
+                            "samples."},
+    "ticks": {"unit": "1", "dtype": "int64", "source": "the recording program",
+              "description": "Ticks the sampled step covered (the row's "
+                             "weight in the time average; 1 when dt_us "
+                             "exceeds every step)."},
+    "collided": {"unit": "1", "dtype": "int64",
+                 "source": "the recording program",
+                 "description": "1 if HS1 collided at the end of the sampled "
+                                "step (the row's velocity is the one before "
+                                "that exchange)."},
+    "tof_full": {"unit": "us", "dtype": "float64",
+                 "source": "the recording program",
+                 "description": "Time of flight at the end of the sampled "
+                                "step, %.17g."},
+}
+TIMESTEP_REQUIRED = ("tick", "ticks")
+
 
 class StreamMismatch(ValueError):
     """A file whose rows are not the stream its consumer assumes."""
+
+
+class PairMismatch(ValueError):
+    """A companion that is missing, or two files that are not one flight."""
 
 
 class ColumnSpec:
@@ -387,6 +444,143 @@ def require_rows(doc, rows, consumer, path=None):
             why))
 
 
+def companion(doc):
+    """The basename of the file's companion, or None if it names none."""
+    return (doc.get("condition") or {}).get("companion")
+
+
+def _check_condition(doc):
+    """The condition-block rules `write` and `read` both enforce. -> row_is.
+
+    Checks `doc`'s condition block and, for a timestep file, the declared
+    metadata of its required extras; `_validate` adds the physical types.
+    """
+    rows, _ = row_is(doc)
+    cond = doc.get("condition") or {}
+    comp = cond.get("companion")
+    if comp is not None:
+        if (not isinstance(comp, str) or not comp or "/" in comp
+                or "\\" in comp):
+            raise ValueError(
+                "companion must be the companion file's basename -- the two "
+                "files of a flight share a directory; got {!r}".format(comp))
+        fid = cond.get("flight_id")
+        if not isinstance(fid, str) or not fid:
+            raise ValueError(
+                "a file naming a companion must carry the flight_id both "
+                "files share; got {!r}".format(fid))
+    if rows != "timestep":
+        return rows
+    missing = [k for k in TIMESTEP_CONDITION if cond.get(k) in (None, "")]
+    if missing:
+        raise ValueError(
+            "a timestep file's condition block must carry {}; missing {}. A "
+            "time stream is the companion of the collision file from the same "
+            "flight (pyrometer.traj.tie writes both blocks)".format(
+                ", ".join(TIMESTEP_CONDITION), ", ".join(missing)))
+    dt = cond["dt_us"]
+    if (isinstance(dt, bool) or not isinstance(dt, (int, float))
+            or not np.isfinite(dt) or dt <= 0):
+        raise ValueError("dt_us must be a positive number of microseconds; "
+                         "got {!r}".format(dt))
+    if not isinstance(cond["sample_rule"], str):
+        raise ValueError("sample_rule must be a sentence; got {!r}".format(
+            cond["sample_rule"]))
+    cols = doc.get("columns") or {}
+    for n in TIMESTEP_REQUIRED:
+        spec = cols.get(n)
+        if spec is None:
+            raise ValueError(
+                "a timestep file must carry the column {!r} (declared as in "
+                "pyrometer.traj.TIMESTEP_EXTRAS)".format(n))
+        if spec.get("dtype") != "int64" or spec.get("unit") != "1":
+            raise ValueError(
+                "timestep column {!r} declares dtype {!r}, unit {!r}; the "
+                "format pins int64, '1'".format(n, spec.get("dtype"),
+                                                spec.get("unit")))
+    return rows
+
+
+def tie(condition, *, flight_id, collision, timestep, dt_us,
+        sample_rule=SAMPLE_RULE):
+    """The condition blocks of one flight's pair. -> (collision, timestep).
+
+    `condition` is the flight's block, what its collision file would carry
+    alone; `collision` and `timestep` are the two files' basenames. Each block
+    gets its own `fname` and `row_is`, the shared `flight_id`, and the other
+    file as `companion`; the timestep block adds `dt_us` and `sample_rule`.
+    Every other field is the flight's and is copied to both unchanged.
+    """
+    base = {k: v for k, v in (condition or {}).items() if k not in PAIR_OWN}
+    base["flight_id"] = flight_id
+    return (dict(base, fname=collision, row_is="collision",
+                 companion=timestep),
+            dict(base, fname=timestep, row_is="timestep", companion=collision,
+                 dt_us=dt_us, sample_rule=sample_rule))
+
+
+def _pair_problems(path, doc, other, odoc):
+    """What stops two files being one flight's pair, as sentences."""
+    a, b = doc.get("condition") or {}, odoc.get("condition") or {}
+    name, oname = os.path.basename(path), os.path.basename(other)
+    out = []
+    if {row_is(doc)[0], row_is(odoc)[0]} != set(ROW_IS):
+        out.append("both are {} files; a pair is one collision and one "
+                   "timestep".format(row_is(doc)[0]))
+    if companion(odoc) != name:
+        out.append("{} names {!r} as its companion, not {}".format(
+            oname, companion(odoc), name))
+    if a.get("flight_id") != b.get("flight_id"):
+        out.append("flight_id {!r} against {!r}".format(
+            a.get("flight_id"), b.get("flight_id")))
+    if a.get("recording_side") != b.get("recording_side"):
+        out.append("recording_side {!r} against {!r}: both streams must be on "
+                   "one side of the collision".format(
+                       a.get("recording_side"), b.get("recording_side")))
+    differ = sorted(k for k in set(a) | set(b)
+                    if k not in PAIR_OWN + ("flight_id", "recording_side")
+                    and a.get(k) != b.get(k))
+    if differ:
+        out.append("their condition blocks differ in {}".format(
+            ", ".join(differ)))
+    if (doc.get("workbench") or {}) != (odoc.get("workbench") or {}):
+        out.append("their workbench blocks differ")
+    return out
+
+
+def pair(path):
+    """The two files of `path`'s flight. -> (collision_path, timestep_path).
+
+    `path` may be either file. `timestep_path` is None for a collision file
+    that names no companion. Raises `PairMismatch` when the named companion is
+    not beside the file, or when the two are not one flight: they must be one
+    collision and one timestep file, name each other, and share `flight_id`,
+    `recording_side`, the workbench and every condition field outside
+    `PAIR_OWN`.
+    """
+    doc = metadata(path)
+    rows = _check_condition(doc)
+    comp = companion(doc)
+    if comp is None:
+        return path, None
+    other = os.path.join(os.path.dirname(path), comp)
+    if not os.path.exists(other):
+        raise PairMismatch(
+            "{} names its companion {!r}, which is not beside it in {}. The "
+            "two files of a flight travel together; copy the companion in, "
+            "or read the {} file alone".format(
+                os.path.basename(path), comp,
+                os.path.dirname(os.path.abspath(path)), rows))
+    odoc = metadata(other)
+    _check_condition(odoc)
+    problems = _pair_problems(path, doc, other, odoc)
+    if problems:
+        raise PairMismatch("{} and its companion {} are not one flight: {}"
+                           .format(os.path.basename(path), comp,
+                                   "; ".join(problems)))
+    return (path, other) if rows == "collision" else (other, path)
+
+
 # ---------------------------------------------------------------------------
 # write
 # ---------------------------------------------------------------------------
@@ -410,9 +604,11 @@ def write(path, columns, *, profile="full", condition=None, workbench=None,
     Anything outside `SUPERSET` must be declared in `extras` as
     {name: {"unit", "dtype", "description", "source"}}. `condition`,
     `workbench` and `provenance` are free-form JSON-able dicts stored verbatim;
-    `source_provenance` builds the usual `provenance`. The one field of
-    `condition` checked here is `row_is`, which must be absent or one of
-    `ROW_IS`: the readers refuse anything else.
+    `source_provenance` builds the usual `provenance`. What `condition` must
+    say is checked here as `read` checks it: `row_is` absent or one of
+    `ROW_IS`; a `companion` with its `flight_id`; and for a timestep file
+    `TIMESTEP_CONDITION` and the columns `TIMESTEP_REQUIRED` (`tie` builds
+    the two blocks of a pair, `TIMESTEP_EXTRAS` declares the columns).
 
     Float columns are cast to `dtype` (default `DEFAULT_FLOAT_DTYPE`), so a
     float64 array in gives a float32 archive out. **Declare
@@ -423,7 +619,6 @@ def write(path, columns, *, profile="full", condition=None, workbench=None,
     for a source whose precision is genuinely unknown.
     """
     extras = dict(extras or {})
-    row_is({"condition": condition})
     keep = PROFILES[profile] if profile in PROFILES else None
     if profile not in PROFILES:
         raise ValueError("unknown profile {!r}; have {}".format(
@@ -444,6 +639,8 @@ def write(path, columns, *, profile="full", condition=None, workbench=None,
             "column(s) {} are outside the fixed superset and must be declared "
             "in extras= with unit, dtype, description and source"
             .format(", ".join(undeclared)))
+    _check_condition({"condition": condition,
+                      "columns": _column_metadata(names, extras)})
 
     n_rows = len(columns[names[0]])
     fields, arrays = [], []
@@ -537,7 +734,13 @@ def _validate(doc, schema):
         raise ValueError(
             "trajectory schema_version {!r}; this pyrometer.traj understands "
             "up to {}".format(ver, SCHEMA_VERSION))
-    row_is(doc)
+    if _check_condition(doc) == "timestep":
+        for n in TIMESTEP_REQUIRED:
+            if n not in schema.names or schema.field(n).type != pa.int64():
+                raise ValueError(
+                    "timestep column {!r} declares int64 but is {}".format(
+                        n, schema.field(n).type if n in schema.names
+                        else "absent"))
     have = set(schema.names)
     missing = [n for n in REQUIRED if n not in have]
     if missing:
@@ -631,6 +834,26 @@ def read(path, columns=None, tof_range=None, meta=False, rows=None,
     return (out, doc) if meta else out
 
 
+def read_pair(path, columns=None, timestep_columns=None, tof_range=None,
+              meta=False, consumer="pyrometer.traj.read_pair"):
+    """Read both files of `path`'s flight. -> (collision, timestep).
+
+    `path` may be either file; the tie is checked first (`pair`). Each side is
+    `read`'s dict -- or (dict, doc) with `meta` -- read with `rows=` its own
+    stream, and the same `tof_range` applies to both: a row is in the window
+    by its own `tof`, as a collision row is. `timestep` is None for a
+    collision file that names no companion. `columns` selects the collision
+    file's columns and `timestep_columns` the time stream's.
+    """
+    cpath, tpath = pair(path)
+    c = read(cpath, columns, tof_range, meta=meta, rows="collision",
+             consumer=consumer)
+    t = None if tpath is None else read(
+        tpath, timestep_columns, tof_range, meta=meta, rows="timestep",
+        consumer=consumer)
+    return c, t
+
+
 # ---------------------------------------------------------------------------
 # SIMION text -> Parquet
 # ---------------------------------------------------------------------------
@@ -704,6 +927,34 @@ def from_simion_text(src, dst, *, profile="full", condition=None,
                  significant_digits=significant_digits, **kw)
 
 
+def _check_ticks(dst, cols):
+    """A time stream covers its ticks once each, in order. -> summary.
+
+    Every row covers `ticks >= 1` ticks starting at `tick`, so per ion the
+    next row starts where this one ended: `tick[i+1] == tick[i] + ticks[i]`.
+    A gap is a lost row, an overlap a double-counted one, and either moves
+    the time average.
+    """
+    tick, ticks = cols["tick"], cols["ticks"]
+    if np.any(ticks < 1) or np.any(tick < 0):
+        raise ValueError(dst + ": a timestep row covers fewer than one tick, "
+                         "or starts at a negative one")
+    ion = cols.get("ion_n")
+    groups = [np.arange(len(tick))] if ion is None else [
+        np.flatnonzero(ion == i) for i in np.unique(ion)]
+    for idx in groups:
+        bad = np.flatnonzero(tick[idx][1:] != tick[idx][:-1] + ticks[idx][:-1])
+        if bad.size:
+            j = idx[bad[0]]
+            raise ValueError(
+                "{}: the time stream skips or repeats ticks: row {} covers "
+                "{}..{}, the next row starts at {} ({} such rows)".format(
+                    dst, j, tick[j], tick[j] + ticks[j] - 1,
+                    tick[idx[bad[0] + 1]], bad.size))
+    return {"ticks_total": int(ticks.sum()), "first_tick": int(tick.min()),
+            "max_ticks_per_row": int(ticks.max()) if len(ticks) else 0}
+
+
 def verify(dst, src=None):
     """Check a converted file against its source. -> report dict.
 
@@ -714,7 +965,8 @@ def verify(dst, src=None):
     is checked separately and unconditionally, which is the stronger claim:
     not that the bits survive, but that the digits SIMION wrote do. Also
     re-hashes the source against the sha256 the file recorded. Without `src`,
-    checks only what the file can check about itself. Raises on any mismatch.
+    checks only what the file can check about itself -- for a timestep file
+    that includes covering every tick once, in order. Raises on any mismatch.
     """
     cols, doc = read(dst, meta=True)
     n = len(cols["tof"])
@@ -725,6 +977,8 @@ def verify(dst, src=None):
         raise ValueError(dst + ": tof is not ascending")
     out = {"path": dst, "n_rows": n, "columns": sorted(cols),
            "profile": doc.get("profile"), "source_checked": False}
+    if row_is(doc)[0] == "timestep":
+        out["ticks"] = _check_ticks(dst, cols)
     if src is None:
         return out
 
@@ -778,7 +1032,9 @@ __all__ = ["SCHEMA_VERSION", "SUPERSET", "SPECS", "REQUIRED", "PROFILES",
            "PERMITTED_DTYPES", "DEFAULT_FLOAT_DTYPE", "ROW_GROUP_US",
            "COMPRESSION", "COMPRESSION_LEVEL", "SIMION_TO_CANONICAL",
            "SIMION_SIGNIFICANT_DIGITS", "ROW_IS", "ROW_IS_DEFAULT",
-           "StreamMismatch", "ColumnSpec", "decimal_preserved",
-           "encoding_for", "metadata", "row_is", "require_rows", "read",
-           "write", "read_simion_text",
+           "TIMESTEP_CONDITION", "PAIR_OWN", "SAMPLE_RULE",
+           "TIMESTEP_EXTRAS", "TIMESTEP_REQUIRED", "StreamMismatch",
+           "PairMismatch", "ColumnSpec", "decimal_preserved",
+           "encoding_for", "metadata", "row_is", "require_rows", "companion",
+           "tie", "pair", "read", "read_pair", "write", "read_simion_text",
            "from_simion_text", "sha256_file", "source_provenance", "verify"]

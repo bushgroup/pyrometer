@@ -376,15 +376,21 @@ time stream is already an ambient pool, its plain mean being the time average th
 reweighting reconstructs from the recorded pool, so it must never be reweighted. Treated as
 collisions, it reads `T_amb_E` and `T_u` low by tens of kelvin or more, with nothing to show it
 (lab record, task 134). A time stream is written as a companion file beside the collision file of
-the same flight, never in place of it, and no file of record is one yet. A condition block with no
-`row_is` is `collision`. Every reader in the package that hands rows to an estimator reads
-collision rows and refuses a `timestep` file, naming the file and the reader.
+the same flight, never in place of it, and no file of record is one yet. The two files carry one
+`flight_id` and each names the other as its `companion`, and a timestep file also states its
+interval `dt_us` and carries each row's weight `ticks`, the number of intervals the row stands
+for. The time average of a quantity is then its `ticks`-weighted plain mean. A condition block
+with no `row_is` is `collision`, and one with no `companion` has none. Every reader in the package
+that hands rows to an estimator reads collision rows and refuses a `timestep` file, naming the
+file and the reader. The pair is opened together, from either file, with the tie checked.
 
 **Not to be confused with** a row written into the recording itself at fixed times, which the
 [recording guide](simion-recording-guide.md) forbids: the time stream is a file of its own.
 
 **Where it enters:** `pyrometer.traj.row_is`, `pyrometer.traj.require_rows`,
-`pyrometer.traj.StreamMismatch`, `pyrometer.data.open_trajectory`.
+`pyrometer.traj.StreamMismatch`, `pyrometer.data.open_trajectory`; for the pair,
+`pyrometer.traj.tie`, `pyrometer.traj.pair`, `pyrometer.traj.PairMismatch` and
+`pyrometer.data.open_flight`.
 
 ### Importance weights
 *Also:* effective sample size
