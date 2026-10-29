@@ -818,12 +818,21 @@ class Flight:
     `ticks` (int64) is each time row's weight: the time average of a
     quantity is `sum(ticks * q) / sum(ticks)`, a plain mean with no
     `physics.ambient_weights`. `flight_id` is the shared identifier (None
-    for a lone collision file that carries none); `paths` the two files.
+    for a lone collision file that carries none); `paths` the two files;
+    `dt_us` the time stream's declared interval (None without one), which
+    the ordered replay needs to drive from it
+    (`pyrometer.timeseries.ordered_width_report`).
+
+    Every consumer that reads an ambient quantity takes `timestep` as its
+    `timestep=` argument and reads the time stream when it is not None,
+    de-weighting the collision rows otherwise, and says which in its
+    record's `ambient_path` (`physics.AMBIENT_PATHS`; lab record, task 138).
     """
     collision: tuple
     timestep: tuple | None
     flight_id: str | None
     paths: tuple
+    dt_us: float | None = None
 
 
 def open_flight(path, tof_range=None, consumer="pyrometer.data.open_flight"):
@@ -848,7 +857,8 @@ def open_flight(path, tof_range=None, consumer="pyrometer.data.open_flight"):
                           consumer=consumer)
     v_ion = np.column_stack((cols["vx"], cols["vy"], cols["vz"])) * 1.0e3
     return Flight(collision, (v_ion, cols["tof"], cols["ticks"]),
-                  doc["condition"]["flight_id"], (cpath, tpath))
+                  doc["condition"]["flight_id"], (cpath, tpath),
+                  float(doc["condition"]["dt_us"]))
 
 
 def load_flight(fname, root=None, tof_range=None,

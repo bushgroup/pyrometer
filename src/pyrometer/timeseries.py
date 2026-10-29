@@ -38,6 +38,18 @@ own pre-registered gates (lab record, tasks 58, 59). Three channels:
   of the ambient re-weighting exists -- the records refuse temperature keys
   with the explanation (see `OrderedRecord`).
 
+**Which stream the ambient legs read** (lab record, tasks 134 and 138). A
+flight may carry a `row_is: timestep` companion beside its collision file
+(`pyrometer.data.open_flight`). Every entry point here takes it as
+`timestep=(v, tof, ticks)`: `window_report`'s per-window driver and
+`T_amb_E`, `segment_gate`'s and `window_gates`'s bimodality, and the ordered
+replay's drive then read the time stream -- a plain `ticks`-weighted mean,
+updates at the file's own rate -- and the de-weighted collision rows
+otherwise, which is every file of record without a companion. The event
+floor (`min_events`) and the event rate stay on the collision rows on both
+paths, and every record says which path it took in `ambient_path`
+(`physics.AMBIENT_PATHS` has the sentence a reader needs).
+
 Structural caveats a caller must know (all measured, lab record, task 18):
 
 * **This estimator cannot show an equilibration lag.** Each window's MC runs
@@ -121,9 +133,9 @@ GATE_BIMODALITY_MAX = sc.BIMODALITY_LICENCE_MAX
 GATE_MIN_SPAN_US = sc.BIMODALITY_MIN_SPAN_US
 
 
-def segment_gate(v_ion, rng, *, bimodality_max=GATE_BIMODALITY_MAX,
+def segment_gate(v_ion, rng, *, bimodality_max=None,
                  drive_axis=1, T_gas=T_GAS, mg_da=MG_DA, span_us=None,
-                 min_span_us=GATE_MIN_SPAN_US):
+                 min_span_us=GATE_MIN_SPAN_US, ticks=None):
     """The width-trust verdict for a whole segmented condition.
 
     `sc.bimodality` of the ambient-resampled `drive_axis` component of the
@@ -131,6 +143,14 @@ def segment_gate(v_ion, rng, *, bimodality_max=GATE_BIMODALITY_MAX,
     `sc.license_condition`'s bimodality leg, computed at the scale it was
     calibrated at; `window_report` evaluates it once and stamps every window
     of the segment with the result.
+
+    `ticks` (lab record, task 138): given, `v_ion` is the segment's **time
+    stream** and `ticks` its row weights; the statistic is then read on
+    that sample directly, no resample, and judged against the time stream's
+    own ceiling, `sc.BIMODALITY_LICENCE_MAX_TIME`, which is not the
+    resample's (`sc.bimodality_ceiling`; the comment above that constant
+    says why). `bimodality_max` overrides the path's ceiling when given.
+    The verdict carries `ambient_path`.
 
     `span_us`, if given, is the segment's duration, and a segment shorter
     than `min_span_us` is returned **undetermined** (`passed` False,
@@ -174,13 +194,22 @@ def segment_gate(v_ion, rng, *, bimodality_max=GATE_BIMODALITY_MAX,
     same quantity).
     """
     v_ion = np.asarray(v_ion)
-    v_amb, _ = physics.ambient_pool(v_ion, rng, T_gas=T_gas, mg=mg_da * DA)
-    bim = float(sc.bimodality(v_amb[:, drive_axis]))
+    if ticks is None:
+        path = physics.AMBIENT_PATH_DEWEIGHTED
+        v_amb, _ = physics.ambient_pool(v_ion, rng, T_gas=T_gas,
+                                        mg=mg_da * DA)
+        bim = float(sc.bimodality(v_amb[:, drive_axis]))
+    else:
+        path = physics.AMBIENT_PATH_TIME
+        bim = float(sc.bimodality(v_ion[:, drive_axis], ticks=ticks))
+    if bimodality_max is None:
+        bimodality_max = sc.bimodality_ceiling(path)
     undetermined = bool(span_us is not None
                         and float(span_us) < float(min_span_us) - 1e-6)
     return {"n_events": int(v_ion.shape[0]),
             "bimodality_ambient": bim,
             "bimodality_max": float(bimodality_max),
+            "ambient_path": path,
             "drive_axis": int(drive_axis),
             "span_us": None if span_us is None else float(span_us),
             "min_span_us": float(min_span_us),
@@ -189,13 +218,20 @@ def segment_gate(v_ion, rng, *, bimodality_max=GATE_BIMODALITY_MAX,
 
 
 def window_gates(v_w, rng, segment, *, min_events=MIN_EVENTS, drive_axis=1,
-                 T_gas=T_GAS, mg_da=MG_DA):
+                 T_gas=T_GAS, mg_da=MG_DA, timestep_w=None):
     """Evaluate one window's quality gates. -> (gates, v_amb, diag)
 
     `segment` is the condition-level verdict from `segment_gate`. It is
     required, and it is the only thing the bimodality gate consults: the
     width-trust decision cannot be made from one window's events at all (see
     `segment_gate` for the measurement that settled that).
+
+    `timestep_w` (lab record, task 138): the window's rows of the flight's
+    time stream, `(v, ticks)`, when the flight has one. The event floor is
+    still taken on the window's recorded events `v_w`; the ambient pool is
+    then the time rows at their `ticks` -- returned as `v_amb` with
+    `diag["ticks"]`, no resample -- and the diagnostic bimodality is read on
+    them. `diag["ambient_path"]` says which.
 
     Gates, in order:
 
@@ -239,8 +275,28 @@ def window_gates(v_w, rng, segment, *, min_events=MIN_EVENTS, drive_axis=1,
         gates["failed"].append("min_events")
         gates["passed"] = False
         return gates, None, None
-    v_amb, diag = physics.ambient_pool(v_w, rng, T_gas=T_gas, mg=mg_da * DA)
-    gates["bimodality_ambient"] = float(sc.bimodality(v_amb[:, drive_axis]))
+    if timestep_w is None:
+        v_amb, diag = physics.ambient_pool(v_w, rng, T_gas=T_gas,
+                                           mg=mg_da * DA)
+        diag["ambient_path"] = physics.AMBIENT_PATH_DEWEIGHTED
+        gates["bimodality_ambient"] = float(sc.bimodality(
+            v_amb[:, drive_axis]))
+    else:
+        v_amb, tk = timestep_w
+        v_amb = np.asarray(v_amb)
+        tk = np.asarray(tk, dtype=float)
+        if v_amb.shape[0] == 0:
+            raise ValueError("the window holds recorded events but no time "
+                             "rows; the two streams do not cover the same "
+                             "span")
+        diag = {"n_in": int(v_amb.shape[0]), "n_out": int(v_amb.shape[0]),
+                "ess": physics.effective_sample_size(tk),
+                "ess_frac": physics.effective_sample_size(tk) / tk.size,
+                "w_min": float(tk.min()), "w_max": float(tk.max()),
+                "v2_ratio": 1.0, "ticks": tk,
+                "ambient_path": physics.AMBIENT_PATH_TIME}
+        gates["bimodality_ambient"] = float(sc.bimodality(
+            v_amb[:, drive_axis], ticks=tk))
     if segment.get("undetermined", False):
         gates["failed"].append("segment_span")
     elif not segment["passed"]:
@@ -282,7 +338,7 @@ def resolve_tier(case, tier="auto"):
 
 
 def _masked_record(t0, t1, window_us, gates, gate_mode, case, resolved,
-                   T_gas, m_da, mg_da):
+                   T_gas, m_da, mg_da, ambient_path):
     """A NaN record with the full key set, so a masked trace stays plottable."""
     rec = mc.apply_tier(float("nan"), case=case, resolved=resolved,
                         T_gas=T_gas)
@@ -291,6 +347,7 @@ def _masked_record(t0, t1, window_us, gates, gate_mode, case, resolved,
         "t0_us": float(t0), "t1_us": float(t1),
         "window_us": float(window_us),
         "n_events": gates["n_events"],
+        "n_ambient_rows": 0,
         "ambient_ess_frac": float("nan"),
         "u_mean": float("nan"), "sigma_u": float("nan"),
         "sig_ratio": float("nan"), "sigma_T": float("nan"),
@@ -300,6 +357,7 @@ def _masked_record(t0, t1, window_us, gates, gate_mode, case, resolved,
         "error_kind": None, "error": None, "error_settings": None,
         "m_da": m_da, "mg_da": mg_da,
         "T_amb_E": float("nan"),
+        "ambient_path": ambient_path,
         "bimodality_ambient": gates["bimodality_ambient"],
         "gates": {"passed": gates["passed"], "failed": list(gates["failed"]),
                   "mode": gate_mode, "thresholds": gates["thresholds"]},
@@ -307,13 +365,21 @@ def _masked_record(t0, t1, window_us, gates, gate_mode, case, resolved,
     return rec
 
 
+def _slice_timestep(timestep, lo, hi):
+    """The time rows of `timestep` with `lo <= tof < hi`. -> (v, tof, ticks)."""
+    v_t, tof_t, ticks = timestep
+    tof_t = np.asarray(tof_t, dtype=float)
+    m = (tof_t >= lo) & (tof_t < hi)
+    return np.asarray(v_t)[m], tof_t[m], np.asarray(ticks)[m]
+
+
 def window_report(v_ion, tof, m_da, hc, case=None, label=None,
                   window_us=WINDOW_US, tier="auto", gate_mode="mask",
-                  min_events=MIN_EVENTS, bimodality_max=GATE_BIMODALITY_MAX,
+                  min_events=MIN_EVENTS, bimodality_max=None,
                   segment=None, drive_axis=1, n_ens=MC_N_ENS,
                   n_steps=MC_N_STEPS, mg_da=MG_DA, T_gas=T_GAS,
                   n_shards=WINDOW_N_SHARDS, n_blocks=WINDOW_N_BLOCKS,
-                  workers=1):
+                  workers=1, timestep=None):
     """Windowed, tier-stamped time series of the internal energy/temperature.
 
     `v_ion`/`tof` are the recorded events of **one segmented condition**
@@ -335,6 +401,16 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
     axis. See the module docstring for what this estimator structurally
     cannot show (equilibration lag) and does not report (per-window shape
     statistics).
+
+    `timestep` (lab record, task 138): the flight's time stream over the
+    same segment, `(v, tof, ticks)` as `pyrometer.data.Flight.timestep`
+    carries it. Given, every ambient leg reads it -- the segment gate, each
+    window's driver (`mc.recorded_pool_many` on the window's time rows at
+    their `ticks`, blocks of time) and its `T_amb_E` -- and the de-weighted
+    recorded events otherwise. The windows are still cut on `tof`, the
+    `min_events` floor is still the window's recorded-event count, and every
+    record carries `ambient_path`. `bimodality_max` defaults to the path's
+    own ceiling (`sc.bimodality_ceiling`).
 
     `gate_mode="mask"` (default): a window failing a gate gets NaN values in
     the channel that gate distrusts, plus `gates["failed"]` naming what
@@ -386,14 +462,25 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
     mi = m_da * DA
     mg = mg_da * DA
     mu = mi * mg / (mi + mg)
+    ambient_path = (physics.AMBIENT_PATH_DEWEIGHTED if timestep is None
+                    else physics.AMBIENT_PATH_TIME)
+    if bimodality_max is None:
+        bimodality_max = sc.bimodality_ceiling(ambient_path)
 
     resolved = resolve_tier(case, tier)
     t0, t1 = float(tof.min()), float(tof.max())
     if segment is None:
-        segment = segment_gate(
-            v_ion, stream("timeseries:{}:segment".format(label)),
-            bimodality_max=bimodality_max, drive_axis=drive_axis,
-            T_gas=T_gas, mg_da=mg_da, span_us=t1 - t0)
+        if timestep is None:
+            segment = segment_gate(
+                v_ion, stream("timeseries:{}:segment".format(label)),
+                bimodality_max=bimodality_max, drive_axis=drive_axis,
+                T_gas=T_gas, mg_da=mg_da, span_us=t1 - t0)
+        else:
+            v_ts, _, tk_s = _slice_timestep(timestep, t0, t1 + 1e-6)
+            segment = segment_gate(
+                v_ts, stream("timeseries:{}:segment".format(label)),
+                bimodality_max=bimodality_max, drive_axis=drive_axis,
+                T_gas=T_gas, mg_da=mg_da, span_us=t1 - t0, ticks=tk_s)
 
     n_win = max(1, int((t1 - t0) / float(window_us)))
     edges = np.linspace(t0, t1 + 1e-6, n_win + 1)
@@ -406,22 +493,29 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
         m = (tof >= edges[k]) & (tof < edges[k + 1])
         v_w = v_ion[m]
         rk = stream("timeseries:{}:{}".format(label, k))
+        if timestep is None:
+            ts_w = None
+        else:
+            v_tw, _, tk_w = _slice_timestep(timestep, edges[k], edges[k + 1])
+            ts_w = (v_tw, tk_w)
         gates, v_amb, diag = window_gates(
             v_w, rk, segment, min_events=min_events, drive_axis=drive_axis,
-            T_gas=T_gas, mg_da=mg_da)
-        wins.append((k, v_w, gates, diag))
+            T_gas=T_gas, mg_da=mg_da, timestep_w=ts_w)
+        wins.append((k, v_w, gates, diag, ts_w))
     live = [w for w in wins if "min_events" not in w[2]["failed"]]
     shards = mc.recorded_pool_many(
-        [w[1] for w in live], hc,
+        [w[1] if w[4] is None else w[4][0] for w in live], hc,
         ["timeseries:{}:{}:mc".format(label, w[0]) for w in live],
         n_ens=n_ens, n_steps=n_steps, n_shards=n_shards, n_blocks=n_blocks,
-        workers=workers, mg_da=mg_da, T_gas=T_gas) if live else []
+        workers=workers, mg_da=mg_da, T_gas=T_gas,
+        ticks=[None if w[4] is None else w[4][1] for w in live]) \
+        if live else []
     by_k = {w[0]: u for w, u in zip(live, shards)}
-    for k, v_w, gates, diag in wins:
+    for k, v_w, gates, diag, ts_w in wins:
         if "min_events" in gates["failed"]:
             rows.append(_masked_record(edges[k], edges[k + 1], window_us,
                                        gates, gate_mode, case, resolved,
-                                       T_gas, m_da, mg_da))
+                                       T_gas, m_da, mg_da, ambient_path))
             n_masked += 1
             continue
 
@@ -433,7 +527,7 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
                     label, k), case=case, resolved=resolved,
                 n_steps=n_steps, n_blocks=n_blocks,
                 span_us=float(edges[k + 1] - edges[k]), mg_da=mg_da,
-                T_gas=T_gas)
+                T_gas=T_gas, ambient_path=ambient_path)
         else:
             rec = mc.tiered_report(u, hc, m_da, case=case, mg_da=mg_da,
                                    T_gas=T_gas, resolved=resolved)
@@ -442,13 +536,19 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
                        T_u_ci95_tier2=float("nan"),
                        T_u_sd_within=float("nan"),
                        T_u_ci95_within=float("nan"), error_kind=None,
-                       error=None, error_settings=None)
+                       error=None, error_settings=None,
+                       ambient_path=ambient_path)
         sig_ratio, sigma_T = rec["sig_ratio"], rec["sigma_T"]
 
         # the tier-1 pool-level channel, at the licence's own estimator:
-        # ambient-weighted <v^2> of the recorded window, not the resample.
-        w = physics.ambient_weights(v_w, T_gas, mg)
-        v2_amb = float(np.average(np.einsum("ij,ij->i", v_w, v_w), weights=w))
+        # the ambient mean on the window's own path -- the time rows at
+        # their ticks, or the ambient-weighted recorded window (never the
+        # resample).
+        v_src, w, _ = physics.ambient_source(
+            v_w, None if ts_w is None else (ts_w[0], None, ts_w[1]),
+            T_gas=T_gas, mg=mg)
+        v2_amb = float(np.average(np.einsum("ij,ij->i", v_src, v_src),
+                                  weights=w))
         T_amb_E = mu * (v2_amb + 3.0 * KB * T_gas / mg) / (3.0 * KB)
 
         rec.update({
@@ -456,6 +556,7 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
             "t0_us": float(edges[k]), "t1_us": float(edges[k + 1]),
             "window_us": float(window_us),
             "n_events": gates["n_events"],
+            "n_ambient_rows": int(v_src.shape[0]),
             "ambient_ess_frac": float(diag["ess_frac"]),
             "u_mean": float(u.mean()), "sigma_u": float(u.std(ddof=1)),
             "sig_ratio": float(sig_ratio), "sigma_T": float(sigma_T),
@@ -480,6 +581,7 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
         "settings": {"window_us": float(window_us), "n_ens": int(n_ens),
                      "n_steps": int(n_steps), "min_events": int(min_events),
                      "bimodality_max": float(bimodality_max),
+                     "ambient_path": ambient_path,
                      "gate_mode": gate_mode, "drive_axis": int(drive_axis),
                      "mg_da": float(mg_da), "T_gas": float(T_gas),
                      "label": label, "n_shards": int(n_shards),
@@ -565,8 +667,52 @@ _ORDERED_T_REFUSAL = (
     "stationary anchors). The mean is published as u_mean_replay (J/ion, "
     "named for what it is); the width ratio survives the bias because it is "
     "referenced to canonical at the replay's own mean (measured 0.98-1.02 on "
-    "stationary nulls). For a reported temperature use window_report."
+    "stationary nulls). For a reported temperature use window_report. On a "
+    "flight's time stream (timestep=...) the replay drives at the file's own "
+    "rate on the time-sampled velocity, so the rate-weighted bias is absent "
+    "from its mean -- but the channel still reports no temperature: that "
+    "number is window_report's or mc.recorded_pool_report's, stamped with "
+    "its tier, and this channel's record stays a width and a trace."
 )
+
+
+def _time_stream_updates(v_t, tof_t, ticks, nu_per_us, dt_us, rng):
+    """The replay's update sequence from a time stream (lab record, task 134,
+    M4; task 138). -> (v_seq, t_seq, n_per_row).
+
+    Row `i` of the time stream stands for `ticks[i]` ticks of `dt_us` and
+    carries the velocity the ion flew with; the IonSPA update fires at the
+    file's own constant rate `nu_per_us` (the collision file's row count over
+    its span), so the row drives `N_i ~ Poisson(nu_per_us * dt_us * ticks_i)`
+    updates on that velocity, at times uniform in its interval. Pooled
+    time-uniformly this is the single ion's time distribution -- task 125's
+    finding-4 convention read off the record instead of re-simulated, and
+    it reproduces that instrument at every pilot condition.
+    """
+    v_t = np.asarray(v_t, dtype=float)
+    tof_t = np.asarray(tof_t, dtype=float)
+    ticks = np.asarray(ticks, dtype=float)
+    lam = float(nu_per_us) * float(dt_us) * ticks
+    n = rng.poisson(lam)
+    v_seq = np.repeat(v_t, n, axis=0)
+    row = np.repeat(np.arange(v_t.shape[0]), n)
+    off = rng.random(int(n.sum())) * (float(dt_us) * ticks[row])
+    # sort the offsets within each row so the sequence is chronological
+    order = np.lexsort((off, row))
+    t_seq = (tof_t[row] + off)[order]
+    v_seq = v_seq[order]
+    return np.ascontiguousarray(v_seq), t_seq, n
+
+
+def _infer_dt_us(tof_t, ticks):
+    """`dt` of a time stream from its own rows: the span over the ticks
+    between its first and last row. Pass the declared `dt_us`
+    (`pyrometer.data.Flight.dt_us`) when you have it."""
+    tof_t = np.asarray(tof_t, dtype=float)
+    ticks = np.asarray(ticks, dtype=float)
+    if tof_t.shape[0] < 2:
+        raise ValueError("a time stream of one row has no dt; pass dt_us")
+    return float((tof_t[-1] - tof_t[0]) / ticks[:-1].sum())
 
 
 def _is_temperature_key(key):
@@ -797,8 +943,24 @@ def ordered_width_report(v_ion, tof, m_da, hc, period_us, *, label=None,
                          min_cycles=ORDERED_MIN_CYCLES,
                          record_every_us=ORDERED_RECORD_US, drive_axis=1,
                          segment=None, mg_da=MG_DA, T_gas=T_GAS,
-                         n_shards=ORDERED_N_SHARDS, workers=1):
+                         n_shards=ORDERED_N_SHARDS, workers=1, timestep=None,
+                         dt_us=None):
     """The phase-locked internal-energy width at a stated programmed period.
+
+    **On a flight's time stream** (`timestep=(v, tof, ticks)` over the same
+    window, `dt_us` its declared interval -- `pyrometer.data.Flight.dt_us`
+    -- inferred from the rows if not given; lab record, tasks 134 and 138):
+    the replay drives from the time-sampled velocity at the collision file's
+    own rate (`_time_stream_updates`) instead of one update per recorded
+    event. That drive is rate-unbiased, and the record gains
+    `sig_ratio_pooled`, the time-uniform pooled width over the whole-cycle
+    window at the raw mean -- task 125's ordered-width convention
+    (`sc.ORDERED_WIDTHS`) read off the record, which reproduces that
+    instrument inside its uncertainty at every pilot condition. On the
+    collision stream the same pooled quantity is `sig_ratio_pooled_naive`,
+    quarantined, and reads 0.05-0.13 wider: the rate-weighted drive. The fold
+    runs on both paths unchanged; `drive_path` says which drove the replay.
+    The temperature refusal stands on both (`OrderedRecord`).
 
     Replays the recorded events of **one segmented condition** in
     chronological order (`_ordered_replay`), burns in
@@ -881,20 +1043,29 @@ def ordered_width_report(v_ion, tof, m_da, hc, period_us, *, label=None,
     t1 = t0 + n_cyc * period
 
     if segment is None:
-        segment = segment_gate(
-            v_ion, stream("timeseries:ordered:{}:segment".format(label)),
-            drive_axis=drive_axis, T_gas=T_gas, mg_da=mg_da,
-            span_us=t_last - t_first)
+        if timestep is None:
+            segment = segment_gate(
+                v_ion, stream("timeseries:ordered:{}:segment".format(label)),
+                drive_axis=drive_axis, T_gas=T_gas, mg_da=mg_da,
+                span_us=t_last - t_first)
+        else:
+            segment = segment_gate(
+                np.asarray(timestep[0]),
+                stream("timeseries:ordered:{}:segment".format(label)),
+                drive_axis=drive_axis, T_gas=T_gas, mg_da=mg_da,
+                span_us=t_last - t_first, ticks=timestep[2])
 
+    drive = _replay_input(v_ord, tof_ord, timestep, dt_us, label)
     acc = _PhaseAccum(t_first, period, n_phase_bins, t0, t1)
     S1, S2, n = _replay_moments(
-        v_ord, hc, "timeseries:ordered:{}:replay".format(label), int(n_ens),
-        mg_da * DA, T_gas, int(n_shards), workers)
+        drive["v"], hc, "timeseries:ordered:{}:replay".format(label),
+        int(n_ens), mg_da * DA, T_gas, int(n_shards), workers)
+    t_upd = drive["t"]
     trace_t, trace_u = [], []
     last = -np.inf
     n_pooled = 0
-    for i in range(tof_ord.shape[0]):
-        t = float(tof_ord[i])
+    for i in range(t_upd.shape[0]):
+        t = float(t_upd[i])
         n_pooled += acc.add_moments(t, S1[i], S2[i], n)
         if t - last >= float(record_every_us):
             trace_t.append(t)
@@ -910,13 +1081,15 @@ def ordered_width_report(v_ion, tof, m_da, hc, period_us, *, label=None,
              if m.any() else float("nan"))
     idx = np.arange(acc.n_bins)[dec["ok"]]
 
-    return OrderedRecord({
+    rec = OrderedRecord({
         "channel": "ordered",
+        "drive_path": drive["path"],
         "period_us": period,
         "n_phase_bins": int(n_phase_bins),
         "n_cycles": int(n_cyc),
         "pool_window_us": [t0, t1],
         "n_events_replayed": int(v_ord.shape[0]),
+        "n_updates": int(t_upd.shape[0]),
         "n_events_pooled": int(n_pooled),
         "n_ens": int(n_ens),
         "u_mean_replay": u_bar,
@@ -940,17 +1113,68 @@ def ordered_width_report(v_ion, tof, m_da, hc, period_us, *, label=None,
                      "record_every_us": float(record_every_us),
                      "drive_axis": int(drive_axis),
                      "n_shards": int(n_shards),
+                     "nu_file_per_us": drive["nu_per_us"],
+                     "dt_us": drive["dt_us"],
                      "rng_labels":
-                         "timeseries:ordered:{}:{{segment,replay:shard<k>}}"
-                         .format(label)},
+                         "timeseries:ordered:{}:{{segment,replay:shard<k>"
+                         "{}}}".format(label, ",updates"
+                                       if timestep is not None else "")},
     })
+    if timestep is not None:
+        # the time-uniform pooled width over the whole-cycle window: the
+        # state after each row's last update, weighted by the row's ticks
+        # (rows before the first update carry no state and are skipped)
+        n_row = drive["n_per_row"]
+        tof_t = drive["tof_t"]
+        tk = drive["ticks"]
+        last_i = np.cumsum(n_row) - 1
+        on = (tof_t >= t0) & (tof_t < t1) & (last_i >= 0)
+        wsum = float(tk[on].sum())
+        m1 = float(np.sum(tk[on] * S1[last_i[on]] / n) / wsum)
+        m2 = float(np.sum(tk[on] * S2[last_i[on]] / n) / wsum)
+        var = max(m2 - m1 * m1, 0.0)
+        sig_B_pooled = float(hc.sigma_canonical(hc.TfromU(m1)))
+        rec["u_mean_pooled"] = m1
+        rec["sig_ratio_pooled"] = float(np.sqrt(var) / sig_B_pooled)
+        rec["n_time_rows_pooled"] = int(on.sum())
+    return rec
+
+
+def _replay_input(v_ord, tof_ord, timestep, dt_us, label):
+    """What the replay is driven with: the recorded events in order, or the
+    time stream's Poisson update sequence at the file's own rate."""
+    if timestep is None:
+        return {"path": physics.AMBIENT_PATH_DEWEIGHTED, "v": v_ord,
+                "t": tof_ord, "nu_per_us": None, "dt_us": None}
+    v_t, tof_t, ticks = timestep
+    v_t = np.asarray(v_t, dtype=float)
+    tof_t = np.asarray(tof_t, dtype=float)
+    ticks = np.asarray(ticks, dtype=float)
+    if v_t.shape[0] == 0:
+        raise ValueError("the time stream holds no rows in this window")
+    span = float(tof_ord[-1]) - float(tof_ord[0])
+    if not span > 0.0:
+        raise ValueError("the recorded events span no time; the file's rate "
+                         "cannot be read off them")
+    nu_per_us = v_ord.shape[0] / span
+    dt = _infer_dt_us(tof_t, ticks) if dt_us is None else float(dt_us)
+    v_seq, t_seq, n_row = _time_stream_updates(
+        v_t, tof_t, ticks, nu_per_us,
+        dt, stream("timeseries:ordered:{}:updates".format(label)))
+    return {"path": physics.AMBIENT_PATH_TIME, "v": v_seq, "t": t_seq,
+            "nu_per_us": float(nu_per_us), "dt_us": dt, "n_per_row": n_row,
+            "tof_t": tof_t, "ticks": ticks}
 
 
 def ordered_trace(v_ion, tof, m_da, hc, *, label=None,
                   n_ens=ORDERED_TRACE_N_ENS, record_every_us=1.0,
                   mg_da=MG_DA, T_gas=T_GAS, n_shards=ORDERED_N_SHARDS,
-                  workers=1):
+                  workers=1, timestep=None, dt_us=None):
     """The unfolded chronological replay trace, for lag work and plotting.
+
+    `timestep` / `dt_us` as in `ordered_width_report`: given, the replay
+    drives from the flight's time stream at the file's own rate, and the
+    trace is recorded at the update times; `drive_path` says which.
 
     One ensemble through the recorded sequence (`_ordered_replay`), recorded
     every `record_every_us`: `t_us`, `u_mean`, `u_sd_ens` (numpy arrays,
@@ -973,13 +1197,15 @@ def ordered_trace(v_ion, tof, m_da, hc, *, label=None,
     label = label if label is not None else "ordered"
     order = np.argsort(tof, kind="stable")
     v_ord, tof_ord = v_ion[order], tof[order]
+    drive = _replay_input(v_ord, tof_ord, timestep, dt_us, label)
     S1, S2, n = _replay_moments(
-        v_ord, hc, "timeseries:ordered:{}:trace".format(label), int(n_ens),
-        mg_da * DA, T_gas, int(n_shards), workers)
+        drive["v"], hc, "timeseries:ordered:{}:trace".format(label),
+        int(n_ens), mg_da * DA, T_gas, int(n_shards), workers)
+    t_upd = drive["t"]
     trace_t, trace_u, trace_sd = [], [], []
     last = -np.inf
-    for i in range(tof_ord.shape[0]):
-        t = float(tof_ord[i])
+    for i in range(t_upd.shape[0]):
+        t = float(t_upd[i])
         if t - last >= float(record_every_us):
             m = float(S1[i]) / n
             trace_t.append(t)
@@ -989,17 +1215,23 @@ def ordered_trace(v_ion, tof, m_da, hc, *, label=None,
             last = t
     return OrderedRecord({
         "channel": "ordered",
+        "drive_path": drive["path"],
         "t_us": np.array(trace_t),
         "u_mean": np.array(trace_u),
         "u_sd_ens": np.array(trace_sd),
         "n_events_replayed": int(v_ord.shape[0]),
+        "n_updates": int(t_upd.shape[0]),
         "n_ens": int(n_ens),
         "settings": {"label": label, "m_da": float(m_da),
                      "mg_da": float(mg_da), "T_gas": float(T_gas),
                      "record_every_us": float(record_every_us),
                      "n_shards": int(n_shards),
+                     "nu_file_per_us": drive["nu_per_us"],
+                     "dt_us": drive["dt_us"],
                      "rng_labels":
-                         "timeseries:ordered:{}:trace:shard<k>".format(label)},
+                         "timeseries:ordered:{}:{{trace:shard<k>{}}}".format(
+                             label, ",updates" if timestep is not None
+                             else "")},
     })
 
 

@@ -362,7 +362,9 @@ this distribution, and every temperature this project reports is driven from it.
 
 **Not to be confused with** "ambient" meaning the laboratory or bath-gas temperature.
 
-**Where it enters:** `pyrometer.physics.ambient_weights`, `pyrometer.physics.ambient_pool`.
+**Where it enters:** `pyrometer.physics.ambient_weights`, `pyrometer.physics.ambient_pool`, and
+`pyrometer.physics.ambient_source`, which hands a consumer the pool and its weights on whichever
+of the two [ambient paths](reported-quantities.md#ambient-path-ambient_path) the flight allows.
 
 ### Time stream, `row_is`
 *Also:* timestep file, companion file, collision stream
@@ -385,7 +387,10 @@ interval `dt_us` and carries each row's weight `ticks`, the number of intervals 
 for. The time average of a quantity is then its `ticks`-weighted plain mean. A condition block
 with no `row_is` is `collision`, and one with no `companion` has none. Every reader in the package
 that hands rows to an estimator reads collision rows and refuses a `timestep` file, naming the
-file and the reader. The pair is opened together, from either file, with the tie checked.
+file and the reader. The pair is opened together, from either file, with the tie checked, and
+each consumer of an ambient quantity takes the time stream as its `timestep=` argument, reads it
+when it is there and reweights the collision rows otherwise, naming the path it took
+([ambient path](reported-quantities.md#ambient-path-ambient_path)).
 
 **Not to be confused with** a row written into the recording itself at fixed times, which the
 [recording guide](simion-recording-guide.md) forbids: the time stream is a file of its own.

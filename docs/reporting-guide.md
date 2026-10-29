@@ -23,13 +23,22 @@ read off the trajectory file.
    pooling. Segment first ([segmentation](glossary.md#segmentation)). `pyrometer.metric.detect_pooling`
    warns on a pooled file, but it misses sequences whose activated plateau is a small fraction of
    the file, so a clean result is not proof.
-2. **One recorded row is one collision, carrying the velocity before it.** The ambient
-   reweighting that every reported number starts from inverts exactly that recording rule, and
-   a file written at fixed time steps, or thinned on export, breaks it silently. A row written
-   after the collision, which is what SIMION's own marker recording of the stock hard-sphere
-   program holds, carries a known bias instead: 5 to 6 % of the excess over the gas temperature
-   low at 1060 Da ([recorded pool](glossary.md#recorded-pool)). The file's condition block says
-   which side it holds (`recording_side`).
+2. **The ambient pool was reached on a known path, and the number says which.** Every reported
+   number starts from the ambient pool, the ion's velocities as a clock sampling uniformly in
+   time sees them, and a flight gives it two ways. A flight with a
+   [time stream](glossary.md#time-stream-row_is) beside its recording gives it directly: the
+   plain `ticks`-weighted mean over the sampled velocities. A flight without one gives it by
+   reweighting the recorded collisions, which inverts the recording rule exactly, provided one
+   recorded row is one collision carrying the velocity before it: a recording written at fixed
+   time steps, or thinned on export, breaks that rule silently, and a row written after the
+   collision, which is what SIMION's own marker recording of the stock hard-sphere program
+   holds, carries a known bias instead, 5 to 6 % of the excess over the gas temperature low at
+   1060 Da ([recorded pool](glossary.md#recorded-pool)). The file's condition block says which
+   side it holds (`recording_side`) and whether it has a companion. Every record this package
+   returns names the path it took in `ambient_path`, and the sentence that goes with each is
+   `pyrometer.physics.AMBIENT_PATHS`; one table or fit reads one path, and the path is stated
+   once beside it ([ambient path](reported-quantities.md#ambient-path-ambient_path)). The two paths give the
+   same numbers (lab record, task 134); what differs is what a reader must be told.
 
 ## What to quote, in order
 
@@ -133,12 +142,15 @@ as a verdict.
 
 **The recording bias is removed, never reported.** A trajectory file writes a row when a collision
 happens, so fast ions are over-represented on the ion side only. Every reported number starts from
-the pool reweighted to ambient (`pyrometer.physics.ambient_pool`), which removes that weighting
-exactly for any velocity distribution. Left in, it reaches +307 K (`pyrometer.physics.CORRECTION_TIERS[0].leaves`)
+the ambient pool: the flight's time stream where it has one, which carries no such weighting, or
+else the recorded pool reweighted to ambient (`pyrometer.physics.ambient_pool`), which removes that
+weighting exactly for any velocity distribution. Left in, it reaches +307 K (`pyrometer.physics.CORRECTION_TIERS[0].leaves`)
 at the hardest real condition measured, an order of magnitude past every other error term, and it
 is correlated with shape, so no single offset corrects a number that carries it. The one place it
 appears is beside the continuity column `T_lsq`, as that column's stated bias, because the column
-exists to be compared with published values that carry it too.
+exists to be compared with published values that carry it too. The shape diagnostics, the
+collision-ensemble quantities and `T_lsq` stay on the recorded pool whichever path the ambient
+numbers took: their Maxwellian null is built on that pool.
 
 ## A worked example
 

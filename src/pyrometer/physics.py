@@ -528,6 +528,82 @@ def ambient_pool(v_ion, rng, n=None, T_gas=T_GAS, mg=MG, lam=0.0):
 
 
 # ---------------------------------------------------------------------------
+# Which stream an ambient quantity reads (lab record, task 134, decided
+# 2026-10-28; task 138 moved the consumers).
+#
+# A flight may carry two files: the collision stream (one row per HS1
+# collision, the pre-collision velocity) and a `row_is: timestep` companion
+# (the velocity sampled every `dt` of flight time, each row weighted by its
+# `ticks`). The ambient -- time-averaged -- distribution of the ion is reached
+# from either: the time stream is already a time average, its plain
+# `ticks`-weighted mean; the collision stream becomes one under
+# `ambient_weights`, which inverts the recording rule exactly. Paired over 54
+# flights the two agree in `T_amb_E` to 0.03 % of its value, and everything
+# driven from the pool follows (`T_u` 1.08 : 1). So the choice is not about
+# accuracy: it is about what a reader must be told. Files of record without a
+# companion keep the de-weighting path; a file with one reads the time
+# stream. **Every number states which path it took** (`ambient_path`), and
+# `AMBIENT_PATHS` is the sentence that travels with it.
+#
+# What stays on the collision stream whatever the file carries: the
+# collision ensemble (`T_coll_E`, `dT_coll`'s collision leg), the event rate
+# (a row count), the shape statistics (`pyrometer.metric`, whose Maxwellian
+# null *is* the recorded pool), the continuity column `T_lsq`, and
+# `recoil_correct`.
+# ---------------------------------------------------------------------------
+
+AMBIENT_PATH_TIME = "time stream"
+AMBIENT_PATH_DEWEIGHTED = "de-weighted collision stream"
+
+#: What a reader of a number must be told, per path.
+AMBIENT_PATHS = {
+    AMBIENT_PATH_TIME: (
+        "the ambient mean is a plain mean over the flight's time stream, the "
+        "velocity sampled every dt of flight time (each row weighted by the "
+        "ticks it stands for); the sample is the velocity the step flew with, "
+        "which makes it the time average (a tick lands in a step with "
+        "probability proportional to the step's length), and no reweighting "
+        "is applied"),
+    AMBIENT_PATH_DEWEIGHTED: (
+        "the ambient mean is the collision stream de-weighted by 1/nu(|v|), "
+        "the inverse of the hard-sphere recording rate (`ambient_weights`), "
+        "exact for any velocity distribution given one row per collision "
+        "carrying the pre-collision velocity; the weight carries the flown "
+        "gas (T_gas, m_g) and costs a few per cent of effective sample size"),
+}
+
+
+def ambient_source(v_ion, timestep=None, T_gas=T_GAS, mg=MG):
+    """The pool an ambient quantity is a weighted mean over. -> (v, w, path).
+
+    `v_ion` is the collision stream's velocities (m/s, (N, 3)); `timestep`
+    is the flight's time stream as `pyrometer.data.Flight.timestep` carries
+    it, `(v (M, 3) m/s, tof us, ticks)`, or None for a file without a
+    companion. With a time stream the pool is its rows and the weights its
+    `ticks` (`path` = `AMBIENT_PATH_TIME`); without one the pool is the
+    collision rows under `ambient_weights` (`AMBIENT_PATH_DEWEIGHTED`). Any
+    ambient mean is then `np.average(q, weights=w)` on either path, and a
+    row sampler for the exogenous MC takes `w` as `pyrometer.mc.simulate`'s
+    `weights`. The two paths are the same number to 0.03 % of `T_amb_E`
+    (lab record, task 134); a consumer reports `path` so a reader knows
+    which sentence of `AMBIENT_PATHS` applies.
+    """
+    if timestep is None:
+        v = np.asarray(v_ion)
+        return v, ambient_weights(v, T_gas, mg), AMBIENT_PATH_DEWEIGHTED
+    v_t, _, ticks = timestep
+    v_t = np.asarray(v_t)
+    ticks = np.asarray(ticks, dtype=float)
+    if v_t.ndim != 2 or v_t.shape[1] != 3 or ticks.shape != (v_t.shape[0],):
+        raise ValueError("timestep must be (v (M, 3), tof (M,), ticks (M,))")
+    if v_t.shape[0] == 0:
+        raise ValueError("the time stream holds no rows in this window")
+    if not np.all(ticks >= 1.0):
+        raise ValueError("every time row stands for at least one tick")
+    return v_t, ticks, AMBIENT_PATH_TIME
+
+
+# ---------------------------------------------------------------------------
 # ...and its closed form, so the size of the bias is knowable without a pool.
 #
 # For a Maxwellian ion at translational temperature T_tr, with per-component

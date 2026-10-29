@@ -1263,6 +1263,23 @@ def measured_cases():
 # above the canonical band by 2 sigma). The reported temperatures and the
 # corrections above do not move with any of this: the ordering shifts the
 # mean by 0.3-0.8 % of the excess.
+#
+# `time_stream` (lab record, task 138): on the five conditions of the task 134
+# pilot, the same quantity read off a flight's time stream by
+# `timeseries.ordered_width_report(timestep=...)` -- the exogenous update
+# fired at the file's own rate on the time-sampled velocity, 256 replicas
+# sharing one ion's drive, pooled time-uniformly over the 6300-9500 us
+# plateau -- as the mean over the pilot's flights with its across-flight SE.
+# It reproduces the task 125 instrument inside that instrument's uncertainty
+# at every accepted condition (1.713 against 1.695 +/- 0.125 at 15 V, 1.943
+# against 1.939 +/- 0.201 at 35 V, 2.099 against 2.069 +/- 0.25 at 50 V,
+# 1.548 against 1.546 +/- 0.206 for ubiquitin at 25 V), and at 70 V, where
+# task 125 holds only a floor, reads 2.570 against its 2.575 reading. The
+# collision stream driven one update per recorded row
+# (`collision_one_update_per_row`) reads 0.04-0.12 wider: the rate-weighted
+# drive. Where a record has no `time_stream`, no pilot flight exists at the
+# condition; the time stream is the natural input to this quantity, and a
+# file of record with a companion would carry its own reading.
 ORDERED_WIDTH_SOURCE = ("lab record, task 125 (ordered width in the file's own "
                         "field), results.json")
 ORDERED_WIDTH_NOTE = ("sigma_u/sigma_B under each ion's own time-ordered driving, "
@@ -1271,9 +1288,9 @@ ORDERED_WIDTH_NOTE = ("sigma_u/sigma_B under each ion's own time-ordered driving
                       "sig_ratio is the i.i.d. width, 1.00 by construction")
 ORDERED_WIDTHS = {
     "BK-sweep-05V": {"width": 1.435, "unc": 0.063, "iid": 1.001, "shuffled": 1.0, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
-    "BK-sweep-15V": {"width": 1.695, "unc": 0.125, "iid": 1.007, "shuffled": 1.0, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "BK-sweep-15V": {"width": 1.695, "unc": 0.125, "iid": 1.007, "shuffled": 1.0, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "time_stream": {"width": 1.713, "unc": 0.006, "n_flights": 18, "collision_one_update_per_row": 1.837, "source": "lab record, task 138"}},
     "BK-sweep-25V": {"width": 1.84, "unc": 0.172, "iid": 0.995, "shuffled": 0.995, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
-    "BK-sweep-35V": {"width": 1.939, "unc": 0.201, "iid": 0.996, "shuffled": 0.992, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "BK-sweep-35V": {"width": 1.939, "unc": 0.201, "iid": 0.996, "shuffled": 0.992, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "time_stream": {"width": 1.943, "unc": 0.008, "n_flights": 24, "collision_one_update_per_row": 2.065, "source": "lab record, task 138"}},
     "BK-sweep-43V": {"width": 2.001, "unc": 0.222, "iid": 0.995, "shuffled": 0.987, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
     "BK-sweep-44V": {"width": 2.009, "unc": 0.225, "iid": 1.001, "shuffled": 0.986, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
     "BK-sweep-45V": {"width": 2.021, "unc": 0.231, "iid": 0.988, "shuffled": 0.987, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
@@ -1281,7 +1298,7 @@ ORDERED_WIDTHS = {
     "BK-sweep-47V": {"width": 2.034, "unc": 0.24, "iid": 0.987, "shuffled": 0.986, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
     "BK-sweep-48V": {"width": 2.047, "unc": 0.242, "iid": 1.005, "shuffled": 0.985, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
     "BK-sweep-49V": {"width": 2.058, "unc": 0.129, "iid": 0.999, "shuffled": 0.984, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
-    "BK-sweep-50V": {"width": 2.069, "unc": 0.25, "iid": 0.998, "shuffled": 0.984, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
+    "BK-sweep-50V": {"width": 2.069, "unc": 0.25, "iid": 0.998, "shuffled": 0.984, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone', "time_stream": {"width": 2.099, "unc": 0.01, "n_flights": 4, "collision_one_update_per_row": 2.2, "source": "lab record, task 138"}},
     "BK-sweep-51V": {"width": 2.074, "unc": 0.145, "iid": 1.0, "shuffled": 0.985, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
     "BK-sweep-52V": {"width": 2.093, "unc": 0.166, "iid": 0.995, "shuffled": 0.983, "accepted": False, "verdict": 'indeterminate, no accepted surrogate', "role": 'onset zone', "floor": 1.83},
     "BK-sweep-53V": {"width": 2.105, "unc": 0.27, "iid": 0.991, "shuffled": 0.983, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
@@ -1289,13 +1306,13 @@ ORDERED_WIDTHS = {
     "BK-sweep-55V": {"width": 2.127, "unc": 0.215, "iid": 0.997, "shuffled": 0.981, "accepted": False, "verdict": 'indeterminate, no accepted surrogate', "role": 'exposed (tasks 54/56)', "floor": 1.843},
     "BK-sweep-60V": {"width": 2.22, "unc": 0.0, "iid": 0.996, "shuffled": 0.981, "accepted": False, "verdict": 'indeterminate, no accepted surrogate', "role": 'exposed (tasks 54/56)', "floor": 1.874},
     "BK-sweep-65V": {"width": 2.366, "unc": 0.001, "iid": 0.994, "shuffled": 0.978, "accepted": False, "verdict": 'indeterminate, no accepted surrogate', "role": 'onset zone', "floor": 1.911},
-    "BK-sweep-70V": {"width": 2.575, "unc": 0.001, "iid": 1.004, "shuffled": 0.975, "accepted": False, "verdict": 'indeterminate, no accepted surrogate', "role": 'exposed (tasks 54/56)', "floor": 1.964},
+    "BK-sweep-70V": {"width": 2.575, "unc": 0.001, "iid": 1.004, "shuffled": 0.975, "accepted": False, "verdict": 'indeterminate, no accepted surrogate', "role": 'exposed (tasks 54/56)', "floor": 1.964, "time_stream": {"width": 2.57, "unc": 0.032, "n_flights": 4, "collision_one_update_per_row": 2.608, "source": "lab record, task 138"}},
     "BK-sweep-hold0": {"width": 1.6, "unc": 0.108, "iid": 0.997, "shuffled": 1.0, "accepted": True, "verdict": 'inflated, measured', "role": 'resting condition'},
     "BK1-sweep-15V": {"width": 1.446, "unc": 0.096, "iid": 0.999, "shuffled": 1.001, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
     "BK1-sweep-35V": {"width": 2.003, "unc": 0.461, "iid": 0.992, "shuffled": 1.001, "accepted": False, "verdict": 'indeterminate, no accepted surrogate', "role": 'measured inflated (task 56)'},
     "BK1TW10-sweep-hold0": {"width": 1.443, "unc": 0.098, "iid": 1.004, "shuffled": 1.0, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
     "UBQ-sweep-10V": {"width": 1.33, "unc": 0.099, "iid": 0.996, "shuffled": 0.989, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
-    "UBQ-sweep-25V": {"width": 1.546, "unc": 0.206, "iid": 1.0, "shuffled": 0.999, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
+    "UBQ-sweep-25V": {"width": 1.546, "unc": 0.206, "iid": 1.0, "shuffled": 0.999, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)', "time_stream": {"width": 1.548, "unc": 0.002, "n_flights": 4, "collision_one_update_per_row": 1.632, "source": "lab record, task 138"}},
     "UBQ-sweep-40V": {"width": 1.94, "unc": 0.449, "iid": 0.992, "shuffled": 0.993, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
 }
 
@@ -1354,8 +1371,53 @@ BIMODALITY_MIN_SPAN_US = 3200.0  # the plateau length the ceiling was set on;
 DWELL_TAUS_US = (0.9, 2.0, 8.0, 20.0, 50.0)
 DWELL_MIN_US = 8.0               # windows the internal energy can follow
 
+# The ceiling above was set on the de-weighted collision stream -- the
+# `physics.ambient_pool` resample of a plateau's recorded rows (lab record,
+# tasks 53, 57, 107). Read on a flight's time stream the same statistic is
+# not drop-in: it is the maximum of a 61-bin histogram over its centre, the
+# maximum is biased up by bin noise, and a time stream at dt = 0.05 us holds
+# a tenth of the rows the resample does (64 000 against 650 000 on a 3200 us
+# plateau). Paired on the task 134 pilot's 54 flights (lab record, task 138,
+# `explorations/138-consumers-on-the-time-stream/`) the time stream reads
+# higher by +0.005 +/- 0.002 where the resample saturates at 1.000 (30
+# flights), by +0.002 +/- 0.005 between 1.00 and 1.10 (16), and by
+# +0.038 +/- 0.016 on the four flights that read 1.10-1.30, the ceiling's
+# own level; a line through the offsets above saturation puts it at +0.033
+# at 1.2. A ceiling of 1.2 on the time stream would flip two of four 70 V
+# flights the resample passes; 1.23 -- 1.2 plus that offset, to the 0.01 --
+# is the smallest ceiling under which every one of the 54 flights' legs
+# agrees between the streams. The time stream's ceiling is therefore its own
+# constant and `bimodality_ceiling(path)` gives the one a reading is judged
+# against. It is calibrated for dt = 0.05 us on a 3200 us plateau, from four
+# flights at the level that matters, and a time stream read at a coarser dt
+# would need its own. No stored verdict moves: every verdict of record was
+# read on the de-weighting path and that path is unchanged.
+BIMODALITY_LICENCE_MAX_TIME = 1.23
+BIMODALITY_CEILING_BY_PATH = {
+    "de-weighted collision stream": BIMODALITY_LICENCE_MAX,
+    "time stream": BIMODALITY_LICENCE_MAX_TIME,
+}
+BIMODALITY_CEILING_SOURCE = {
+    "de-weighted collision stream": ("lab record, tasks 53 and 57: set on the "
+                                     "ambient resample of 3200 us plateaus"),
+    "time stream": ("lab record, task 138: the collision stream's ceiling plus "
+                    "the paired time-minus-resample offset measured at the "
+                    "ceiling's level on the task 134 pilot's flights"),
+}
 
-def bimodality(v_comp, n_bins=61):
+
+def bimodality_ceiling(path):
+    """The licence ceiling the bimodality statistic is judged against on
+    `path` (`physics.AMBIENT_PATH_TIME` or `AMBIENT_PATH_DEWEIGHTED`)."""
+    try:
+        return BIMODALITY_CEILING_BY_PATH[path]
+    except KeyError:
+        raise ValueError("no bimodality ceiling for ambient path {!r}; known: "
+                         "{}".format(path, sorted(BIMODALITY_CEILING_BY_PATH))
+                         ) from None
+
+
+def bimodality(v_comp, n_bins=61, ticks=None):
     """Side/centre density ratio of one velocity component.
 
     1.0 is a single-peaked (thermal) component; a coherent oscillation with
@@ -1364,17 +1426,52 @@ def bimodality(v_comp, n_bins=61):
     a real trajectory it is a function of the pool's duration in positional
     correlation times, not of its event count -- read it on a pool of at
     least `BIMODALITY_MIN_SPAN_US` (lab record, task 107).
+
+    `ticks` (lab record, task 138): the rows' weights when `v_comp` is one
+    component of a flight's time stream -- integer multiplicities, so the
+    statistic is read on the sample the rows stand for. Judge the reading
+    against `bimodality_ceiling(path)`: the time stream's ceiling is not the
+    resample's (the comment above `BIMODALITY_LICENCE_MAX_TIME`).
     """
+    v_comp = np.asarray(v_comp)
+    if ticks is not None:
+        ticks = np.asarray(ticks)
+        if ticks.shape != v_comp.shape or not np.all(ticks >= 1):
+            raise ValueError("ticks must be one multiplicity >= 1 per row")
+        v_comp = np.repeat(v_comp, ticks.astype(np.int64))
     lim = np.percentile(np.abs(v_comp), 99.9)
     h, _ = np.histogram(v_comp, bins=n_bins, range=(-lim, lim), density=True)
     centre = h[n_bins // 2]
     return float(h.max() / centre) if centre > 0 else float("inf")
 
 
+def _ambient_T_block(v, w, m_da, rng, n_blocks, n_boot):
+    """`T_amb_E` of a weighted pool and its contiguous-block bootstrap sd.
+
+    -> (T_amb_E, sd, v2_amb). Rows are one long trajectory, so blocks of
+    rows, never i.i.d. rows; on a time stream the blocks are blocks of time
+    (its rows are equally spaced), on a collision stream blocks of events.
+    """
+    mi = m_da * DA
+    mu = mi * MG / (mi + MG)
+    v2 = np.einsum("ij,ij->i", v, v)
+    v2_amb = float(np.average(v2, weights=w))
+    T_amb_E = mu * (v2_amb + 3.0 * KB * T_GAS / MG) / (3.0 * KB)
+    idx = np.array_split(np.arange(v2.size), n_blocks)
+    sw = np.array([w[i].sum() for i in idx])
+    swv = np.array([(w[i] * v2[i]).sum() for i in idx])
+    draws = np.empty(n_boot)
+    for b in range(n_boot):
+        pick = rng.integers(0, n_blocks, n_blocks)
+        v2m = swv[pick].sum() / sw[pick].sum()
+        draws[b] = mu * (v2m + 3.0 * KB * T_GAS / MG) / (3.0 * KB)
+    return float(T_amb_E), float(np.std(draws, ddof=1)), v2_amb
+
+
 def license_condition(v_ion, tof, m_da, rng, T_u_est=None, drive_axis=1,
                       omega_rad_s=None, n_ions=1, taus_us=DWELL_TAUS_US,
                       n_blocks=50, n_boot=400, metric_kwargs=None,
-                      span_us=None):
+                      span_us=None, timestep=None):
     """Decide whether a real condition may carry a tier-3 correction.
 
     `v_ion`/`tof` are the *recorded* pool of one segmented condition (segment
@@ -1394,44 +1491,49 @@ def license_condition(v_ion, tof, m_da, rng, T_u_est=None, drive_axis=1,
     and the returned `bimodality_undetermined` flag says so. The measured
     ratio is still reported for such a pool, as a diagnostic.
 
+    `timestep` (lab record, task 138): the flight's time stream over the
+    same window, `(v, tof, ticks)` as `pyrometer.data.Flight.timestep`
+    carries it, or None for a file without a companion. The ambient legs --
+    the target `T_amb_E` with its sd, and the bimodality leg -- read the
+    time stream when it is given (a plain `ticks`-weighted mean; the leg
+    against `BIMODALITY_LICENCE_MAX_TIME`) and the de-weighted collision rows
+    otherwise (`physics.ambient_weights`; the leg against
+    `BIMODALITY_LICENCE_MAX`, on the `physics.ambient_pool` resample, as
+    every verdict of record was read). The record says which in
+    `ambient_path`, and `gates["max_bimodality"]` is the ceiling that path
+    was judged against. The shape statistics, `Q_het`, the event rate and
+    the placement stay on the recorded pool on both paths.
+
     Returns a dict with the licence verdict, its reasons, the drive-matching
     target (`T_amb_E` with its contiguous-block bootstrap sd) and the
     placement. The shape statistics are taken on the recorded pool, where the
     metric's Maxwellian null cancels the recording bias; the temperature
-    target is taken on the ambient-weighted pool, where it must be.
+    target is taken on the ambient pool, where it must be.
     """
     from . import metric, physics
     v_ion = np.asarray(v_ion)
     tof = np.asarray(tof)
     mi = m_da * DA
-    mu = mi * MG / (mi + MG)
 
     rec = metric.assess(v_ion, m_da, rng, tof=tof, **(metric_kwargs or {}))
     verdict = metric.classify(rec)
     spectrum = metric.heterogeneity_spectrum(v_ion, tof, taus_us)
 
-    w = physics.ambient_weights(v_ion)
-    v2 = np.einsum("ij,ij->i", v_ion, v_ion)
-    v2_amb = float(np.average(v2, weights=w))
-    T_amb_E = mu * (v2_amb + 3.0 * KB * T_GAS / MG) / (3.0 * KB)
-
-    # contiguous-block bootstrap of the weighted mean: rows are one long
-    # trajectory, so blocks, never i.i.d. rows.
-    idx = np.array_split(np.arange(v2.size), n_blocks)
-    sw = np.array([w[i].sum() for i in idx])
-    swv = np.array([(w[i] * v2[i]).sum() for i in idx])
-    draws = np.empty(n_boot)
-    for b in range(n_boot):
-        pick = rng.integers(0, n_blocks, n_blocks)
-        v2m = swv[pick].sum() / sw[pick].sum()
-        draws[b] = mu * (v2m + 3.0 * KB * T_GAS / MG) / (3.0 * KB)
-    sd_T_amb_E = float(np.std(draws, ddof=1))
-
-    v_amb, diag = physics.ambient_pool(v_ion, rng)
+    v_pool, w, path = physics.ambient_source(v_ion, timestep)
+    T_amb_E, sd_T_amb_E, v2_amb = _ambient_T_block(v_pool, w, m_da, rng,
+                                                    n_blocks, n_boot)
+    ceiling = bimodality_ceiling(path)
     bim_rec = bimodality(v_ion[:, drive_axis])
-    bim_amb = bimodality(v_amb[:, drive_axis])
+    if timestep is None:
+        v_amb, diag = physics.ambient_pool(v_ion, rng)
+        bim_amb = bimodality(v_amb[:, drive_axis])
+        ess_frac = diag["ess_frac"]
+    else:
+        bim_amb = bimodality(v_pool[:, drive_axis], ticks=w)
+        ess_frac = physics.effective_sample_size(w) / w.size
 
     # placement, from the condition's own recorded event rate
+    v2 = np.einsum("ij,ij->i", v_ion, v_ion)
     span_s = ((float(tof[-1]) - float(tof[0])) if span_us is None
               else float(span_us)) * 1e-6
     nu_coll = v_ion.shape[0] / span_s / max(int(n_ions), 1) if span_s > 0 \
@@ -1455,8 +1557,7 @@ def license_condition(v_ion, tof, m_da, rng, T_u_est=None, drive_axis=1,
         "mechanism_not_mixture": verdict != "mixture",
         "Q_het_below_licence": bool(q_longest <= Q_HET_LICENCE_MAX),
         "Q_het_decays_over_dwell_windows": q_decays,
-        "no_bimodal_driven_component":
-            bool(bim_amb <= BIMODALITY_LICENCE_MAX),
+        "no_bimodal_driven_component": bool(bim_amb <= ceiling),
         "pool_spans_calibration_duration": spans_floor,
     }
     return {
@@ -1466,7 +1567,9 @@ def license_condition(v_ion, tof, m_da, rng, T_u_est=None, drive_axis=1,
         "Q_het_spectrum": spectrum, "Q_het_dwell_max": q_dwell_max,
         "Q_het_longest_window": q_longest,
         "T_amb_E": float(T_amb_E), "sd_T_amb_E": sd_T_amb_E,
-        "v2_amb": v2_amb, "ess_frac": diag["ess_frac"],
+        "v2_amb": v2_amb, "ess_frac": float(ess_frac),
+        "ambient_path": path,
+        "n_ambient_rows": int(v_pool.shape[0]),
         "bimodality_recorded": bim_rec, "bimodality_ambient": bim_amb,
         "bimodality_undetermined": not spans_floor,
         "drive_axis": int(drive_axis),
@@ -1475,12 +1578,12 @@ def license_condition(v_ion, tof, m_da, rng, T_u_est=None, drive_axis=1,
         "omega_over_nu_drag": ratio,
         "Z_K": rec["Z_K"], "excess_K": rec["excess_K"],
         "gates": {"max_Q_het": Q_HET_LICENCE_MAX,
-                  "max_bimodality": BIMODALITY_LICENCE_MAX,
+                  "max_bimodality": ceiling,
                   "min_span_us": BIMODALITY_MIN_SPAN_US},
     }
 
 
-def nu_ref_from_rate(nu_coll_s, v_ion, T_gas=T_GAS):
+def nu_ref_from_rate(nu_coll_s, v_ion, T_gas=T_GAS, weights=None):
     """The `nu_ref` that puts `run()`'s clock on a condition's own rate.
 
     `run()` sets hazard(v) = C * mean_rel_speed(|v|) with C = nu_ref / mrs0
@@ -1491,12 +1594,17 @@ def nu_ref_from_rate(nu_coll_s, v_ion, T_gas=T_GAS):
 
     with the ambient mean taken under `physics.ambient_weights` on the
     recorded pool `v_ion` (which makes it the harmonic mean of the recorded
-    per-event rates -- exactly the inversion of the recording rule).
-    `nu_coll_s` is events per second **per ion**.
+    per-event rates -- exactly the inversion of the recording rule), or,
+    given `weights`, as a plain weighted mean over `v_ion`: pass a flight's
+    time stream as `v_ion` with its `ticks` as `weights` and the ambient
+    mean is the time average read directly (lab record, task 138). The rate
+    `nu_coll_s` is events per second **per ion**, from the collision file's
+    row count on either path.
     """
     from . import physics
     v_ion = np.asarray(v_ion)
-    w = physics.ambient_weights(v_ion, T_gas)
+    w = (physics.ambient_weights(v_ion, T_gas) if weights is None
+         else np.asarray(weights, dtype=float))
     speed = np.linalg.norm(v_ion, axis=1)
     mrs_amb = float(np.average(mean_rel_speed(speed, T_gas), weights=w))
     mrs0 = float(mean_rel_speed(1e-9, T_gas))
@@ -1504,7 +1612,8 @@ def nu_ref_from_rate(nu_coll_s, v_ion, T_gas=T_GAS):
 
 
 def condition_clock(case_key, n_ions=1, span_us=None,
-                    omega_over_nu_drag=None, omega_rad_s=None, T_u_est=None):
+                    omega_over_nu_drag=None, omega_rad_s=None, T_u_est=None,
+                    timestep="auto"):
     """Clock and drive placement matching `run()` to a named benchmark case.
 
     Loads `benchmark.case(case_key).pool()` and measures the condition's own
@@ -1522,12 +1631,23 @@ def condition_clock(case_key, n_ions=1, span_us=None,
     `omega_over_nu_drag`; otherwise the ratio auto-fills from this case's
     stored measurement (`correction(case_key).omega_over_nu_drag`) where one
     exists, and both come back `None` for a case with neither.
+
+    `timestep` (lab record, task 138): `"auto"` reads the case's time stream
+    (`benchmark.Case.timestep`) when its file has a companion, so the
+    ambient means -- `T_amb_E` and `<mean_rel_speed>_amb` in `nu_ref` -- are
+    the time average read directly; a file without one, every file of
+    record so far, de-weights the recorded pool. Pass a `(v, tof, ticks)`
+    triple to use that stream, or None to force the de-weighting path. The
+    rate is the collision file's row count either way, and `ambient_path`
+    says which path the means took.
     """
     from . import benchmark, physics
     c = benchmark.case(case_key)
     v_ion, tof, m_da = c.pool()
     v_ion = np.asarray(v_ion)
     tof = np.asarray(tof, dtype=float)
+    if isinstance(timestep, str) and timestep == "auto":
+        timestep = c.timestep()
     mi = m_da * DA
     mu = mi * MG / (mi + MG)
 
@@ -1538,17 +1658,17 @@ def condition_clock(case_key, n_ions=1, span_us=None,
         else float("nan")
 
     # drag placement, license_condition's block verbatim
-    w = physics.ambient_weights(v_ion)
-    v2 = np.einsum("ij,ij->i", v_ion, v_ion)
-    v2_amb = float(np.average(v2, weights=w))
+    v_pool, w, path = physics.ambient_source(v_ion, timestep)
+    v2_amb = float(np.average(np.einsum("ij,ij->i", v_pool, v_pool),
+                              weights=w))
     T_amb_E = mu * (v2_amb + 3.0 * KB * T_GAS / MG) / (3.0 * KB)
-    speed = np.sqrt(v2)
+    speed = np.linalg.norm(v_ion, axis=1)
     T_pa = T_amb_E if T_u_est is None else float(T_u_est)
     ma = pseudoatom_mass_n2(np.full(speed.shape, T_pa), speed) * DA
     gamma = float(np.mean(2.0 * ma * MG / ((ma + MG) * mi)))
     nu_drag = gamma * nu_coll
 
-    nu_ref = nu_ref_from_rate(nu_coll, v_ion)
+    nu_ref = nu_ref_from_rate(nu_coll, v_pool, weights=w)
 
     if omega_rad_s is not None:
         ratio = float(omega_rad_s) / nu_drag
@@ -1564,7 +1684,7 @@ def condition_clock(case_key, n_ions=1, span_us=None,
             "n_events": int(v_ion.shape[0]), "span_us": float(span),
             "nu_coll_s": float(nu_coll), "gamma_drag": gamma,
             "nu_drag_s": float(nu_drag), "nu_ref": float(nu_ref),
-            "T_amb_E": float(T_amb_E),
+            "T_amb_E": float(T_amb_E), "ambient_path": path,
             "omega_over_nu_drag": ratio, "omega_rad_s": omega_rad_s}
 
 
@@ -1938,9 +2058,15 @@ def measure_correction(case, licence, hc, m_da, T_u_real, stream_fn,
         licence={"verdict": licence["verdict"],
                  "Q_het_dwell_max": licence["Q_het_dwell_max"],
                  "Q_het_longest_window": licence["Q_het_longest_window"],
-                 "bimodality_ambient": licence["bimodality_ambient"]})
+                 "bimodality_ambient": licence["bimodality_ambient"],
+                 # which stream the target and the bimodality leg were read
+                 # on (lab record, task 138); absent on entries measured
+                 # before the field existed, all read on the de-weighted
+                 # collision stream
+                 "ambient_path": licence.get("ambient_path")})
     detail = {
         "case": case, "T_target": T_target, "sd_target": sd_target,
+        "ambient_path": licence.get("ambient_path"),
         "ratio_primary": ratio_primary, "nu_coll_model_s": nu_coll_m,
         "gamma_drag_model": gamma_m, "nu_drag_model_s": nu_drag_m,
         "f_primary_seeds": f_seeds.tolist(), "sd_seed": sd_seed,

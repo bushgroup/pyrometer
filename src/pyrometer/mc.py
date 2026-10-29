@@ -52,7 +52,10 @@ def simulate(v_ion, mi_kg, hc, rng, n_ens=10000, n_steps=20000, T0=T_GAS,
     instead of uniformly -- pass `physics.ambient_weights(v_ion)` to drive
     from the ambient distribution of a *recorded* pool directly, which is
     `physics.ambient_pool` followed by a uniform draw without the resample's
-    own noise. `trace_moments=True` appends a fifth return value, the
+    own noise; or pass a flight's time stream as `v_ion` with its `ticks` as
+    `weights`, and the driver is the time average read directly
+    (`physics.ambient_source` hands back the pair for either path; lab
+    record, task 138). `trace_moments=True` appends a fifth return value, the
     ensemble sums `{"s1": sum u, "s2": sum u^2, "n": n_ens}` at every
     recorded step, which is what lets shards' traces merge exactly
     (`simulate_sharded`). Neither changes the default path, which draws in
@@ -516,11 +519,18 @@ def combined_error(u_shards, hc, m_da, mg_da=MG_DA, span_us=None,
             "ci95_within_K": float(student_t.ppf(0.975, dof_w)) * sd_w}
 
 
-def _recorded_spec(v_ion, n_blocks, mg, T_gas):
-    """A recorded pool's row-sampler spec: its ambient weights, bootstrapped
-    over `n_blocks` contiguous blocks (or not at all, `n_blocks=None`)."""
+def _recorded_spec(v_ion, n_blocks, mg, T_gas, ticks=None):
+    """A pool's row-sampler spec, bootstrapped over `n_blocks` contiguous
+    blocks (or not at all, `n_blocks=None`): a recorded pool's ambient
+    weights, or, given `ticks`, a time stream's own row weights (lab record,
+    task 138) -- on a time stream the blocks are blocks of time."""
     from . import physics
-    w = physics.ambient_weights(v_ion, T_gas, mg)
+    if ticks is None:
+        w = physics.ambient_weights(v_ion, T_gas, mg)
+    else:
+        w = np.asarray(ticks, dtype=float)
+        if w.shape != (v_ion.shape[0],) or not np.all(w >= 1.0):
+            raise ValueError("ticks must be one weight >= 1 per time row")
     if not n_blocks:
         starts = np.array([0, v_ion.shape[0]])
         return ("weighted", _alias_tables(w, starts), starts)
@@ -532,7 +542,7 @@ def _recorded_spec(v_ion, n_blocks, mg, T_gas):
 
 def recorded_pool_many(pools, hc, labels, *, n_ens=10000, n_steps=16000,
                        n_shards=None, n_blocks=N_BLOCKS, workers=1,
-                       mg_da=MG_DA, T_gas=T_GAS, T0=T_GAS):
+                       mg_da=MG_DA, T_gas=T_GAS, T0=T_GAS, ticks=None):
     """`recorded_pool_shards` for several recorded pools on one set of workers.
 
     -> one list of per-shard final ensembles per pool, in `pools` order. The
@@ -541,6 +551,10 @@ def recorded_pool_many(pools, hc, labels, *, n_ens=10000, n_steps=16000,
     or files keeps every process busy. The numbers do not depend on
     `workers`: a pool's shard `k` always draws from
     `rng.stream(shard.shard_label(labels[i], k))`.
+
+    `ticks`: one entry per pool, None for a recorded pool or the time
+    stream's `ticks` for a pool that is a time stream (see
+    `recorded_pool_report`).
     """
     from . import shard
     n_shards = shard.N_SHARDS if n_shards is None else int(n_shards)
@@ -548,6 +562,9 @@ def recorded_pool_many(pools, hc, labels, *, n_ens=10000, n_steps=16000,
     labels = list(labels)
     if len(labels) != len(pools):
         raise ValueError("one label per pool")
+    ticks = [None] * len(pools) if ticks is None else list(ticks)
+    if len(ticks) != len(pools):
+        raise ValueError("one ticks entry (or None) per pool")
     mg = mg_da * DA
     sizes = shard.sizes(n_ens, n_shards)
     if hasattr(workers, "map"):
@@ -558,8 +575,8 @@ def recorded_pool_many(pools, hc, labels, *, n_ens=10000, n_steps=16000,
     groups = [g.tolist() for g in np.array_split(np.arange(n_shards),
                                                    per_pool)]
     jobs, owner = [], []
-    for i, (v, lab) in enumerate(zip(pools, labels)):
-        spec = _recorded_spec(v, n_blocks, mg, T_gas)
+    for i, (v, lab, tk) in enumerate(zip(pools, labels, ticks)):
+        spec = _recorded_spec(v, n_blocks, mg, T_gas, ticks=tk)
         for g in groups:
             jobs.append((v, spec, [sizes[k] for k in g],
                          [shard.shard_label(lab, k) for k in g], hc, n_steps,
@@ -574,7 +591,7 @@ def recorded_pool_many(pools, hc, labels, *, n_ens=10000, n_steps=16000,
 
 def recorded_pool_shards(v_ion, hc, label, *, n_ens=10000, n_steps=16000,
                          n_shards=None, n_blocks=N_BLOCKS, workers=1,
-                         mg_da=MG_DA, T_gas=T_GAS, T0=T_GAS):
+                         mg_da=MG_DA, T_gas=T_GAS, T0=T_GAS, ticks=None):
     """The per-shard final ensembles `recorded_pool_report` is built from.
 
     Exposed, with `recorded_pool_many` for several pools at once, so a driver
@@ -584,18 +601,24 @@ def recorded_pool_shards(v_ion, hc, label, *, n_ens=10000, n_steps=16000,
     return recorded_pool_many(
         [v_ion], hc, [label], n_ens=n_ens, n_steps=n_steps,
         n_shards=n_shards, n_blocks=n_blocks, workers=workers, mg_da=mg_da,
-        T_gas=T_gas, T0=T0)[0]
+        T_gas=T_gas, T0=T0, ticks=[ticks])[0]
 
 
 def recorded_pool_record(u_shards, hc, m_da, *, label=None, case=None,
                          tier="auto", resolved=None, n_steps=None,
                          n_blocks=N_BLOCKS, span_us=None, mg_da=MG_DA,
-                         T_gas=T_GAS):
+                         T_gas=T_GAS, ambient_path=None):
     """`tiered_report` on the pooled shards, with `combined_error` attached
-    (between-recording when `span_us` is given, see `recorded_pool_report`)."""
+    (between-recording when `span_us` is given, see `recorded_pool_report`).
+    `ambient_path` names the stream the shards drove from
+    (`physics.AMBIENT_PATH_TIME` / `AMBIENT_PATH_DEWEIGHTED`); it defaults
+    to the de-weighted collision stream, the only path before task 138."""
+    from . import physics
     u = np.concatenate(u_shards)
     rec = tiered_report(u, hc, m_da, case=case, tier=tier, mg_da=mg_da,
                         T_gas=T_gas, resolved=resolved)
+    rec["ambient_path"] = (physics.AMBIENT_PATH_DEWEIGHTED
+                          if ambient_path is None else ambient_path)
     err = combined_error(u_shards, hc, m_da, mg_da, span_us=span_us,
                          n_blocks=n_blocks)
     scale = 1.0 / (1.0 + rec["correction_f"]) if rec["tier"] >= 3 else 1.0
@@ -620,7 +643,7 @@ def recorded_pool_record(u_shards, hc, m_da, *, label=None, case=None,
 def recorded_pool_report(v_ion, m_da, hc, label, *, n_ens=10000,
                          n_steps=16000, n_shards=None, n_blocks=N_BLOCKS,
                          span_us=None, workers=1, case=None, tier="auto",
-                         resolved=None, mg_da=MG_DA, T_gas=T_GAS):
+                         resolved=None, mg_da=MG_DA, T_gas=T_GAS, ticks=None):
     """`T_u` of a recorded pool with its combined recording + MC error bar.
 
     `v_ion` is the **recorded** pool of one segmented condition, in recorded
@@ -633,6 +656,15 @@ def recorded_pool_report(v_ion, m_da, hc, label, *, n_ens=10000,
     stamped through `tiered_report`; `combined_error` supplies the error bar.
     Pass `n_blocks=None` to drive every shard from the original pool
     instead: no recording term, the MC-only reference.
+
+    **Or the flight's time stream** (lab record, task 138): pass the time
+    stream's velocities as `v_ion` and its `ticks` as `ticks`, and every
+    shard drives from the time average directly -- rows drawn in proportion
+    to their `ticks`, no `physics.ambient_weights` -- with the bootstrap's
+    contiguous blocks now blocks of time. The record's `ambient_path` says
+    which stream drove it (`physics.AMBIENT_PATHS` has the sentence a reader
+    needs); the two paths give the same `T_u` to the paired scatter of the
+    recording itself (`T_u` follows its ambient pool 1.08 : 1, task 134).
 
     Keys added to `tiered_report`'s record:
 
@@ -665,13 +697,17 @@ def recorded_pool_report(v_ion, m_da, hc, label, *, n_ens=10000,
     condition that differs from the one intended. The calibration is
     measured to 640 us recordings; longer ones set `between_extrapolated`.
     """
+    from . import physics
     u_shards = recorded_pool_shards(
         v_ion, hc, label, n_ens=n_ens, n_steps=n_steps, n_shards=n_shards,
-        n_blocks=n_blocks, workers=workers, mg_da=mg_da, T_gas=T_gas)
-    return recorded_pool_record(u_shards, hc, m_da, label=label, case=case,
-                                tier=tier, resolved=resolved, n_steps=n_steps,
-                                n_blocks=n_blocks, span_us=span_us,
-                                mg_da=mg_da, T_gas=T_gas)
+        n_blocks=n_blocks, workers=workers, mg_da=mg_da, T_gas=T_gas,
+        ticks=ticks)
+    return recorded_pool_record(
+        u_shards, hc, m_da, label=label, case=case, tier=tier,
+        resolved=resolved, n_steps=n_steps, n_blocks=n_blocks,
+        span_us=span_us, mg_da=mg_da, T_gas=T_gas,
+        ambient_path=(physics.AMBIENT_PATH_DEWEIGHTED if ticks is None
+                      else physics.AMBIENT_PATH_TIME))
 
 
 # ---------------------------------------------------------------------------

@@ -150,21 +150,55 @@ def mixture_ambient(n, mi, T_target, cv, rng, n_episodes=200):
 # ---------------------------------------------------------------------------
 
 class Case:
-    """One benchmark condition.  `pool()` -> (v_ion, tof, m_da)."""
+    """One benchmark condition.  `pool()` -> (v_ion, tof, m_da).
 
-    def __init__(self, key, kind, m_da, role, note, maker):
+    `pool()` is the **recorded** (collision) pool on every case, real or
+    synthetic: the benchmark is where the shape metric's Maxwellian null is
+    built, and that null is the recorded pool (lab record, task 138, which
+    decided the synthetic cases stay collision-only). `timestep()` is the
+    real case's time stream over the same window when its file of record
+    carries a companion, else None -- every file of record, so far; a
+    synthetic case has none (its ambient generator *is* a time pool;
+    `time_stream` turns one into the triple a consumer takes).
+    """
+
+    def __init__(self, key, kind, m_da, role, note, maker, timestep=None):
         self.key = key
         self.kind = kind          # "real" | "synthetic"
         self.m_da = m_da
         self.role = role          # "control" | "mild" | "moderate" | "extreme"
         self.note = note
         self._maker = maker
+        # `_real`'s maker carries its own time-stream reader; a synthetic
+        # maker carries none
+        self._timestep = (timestep if timestep is not None
+                          else getattr(maker, "timestep", None))
 
     def pool(self):
         return self._maker()
 
+    def timestep(self):
+        """The flight's time stream, `(v m/s, tof us, ticks)`, or None."""
+        return None if self._timestep is None else self._timestep()
+
     def __repr__(self):
         return "<Case {} {} {}>".format(self.key, self.kind, self.role)
+
+
+def time_stream(v_amb, dt_us=DT_US, t0_us=0.0):
+    """A synthetic time stream from an ambient pool. -> (v, tof, ticks).
+
+    Rows equally spaced by `dt_us` from `t0_us`, one tick each: what a
+    flight's companion file would hold for an ion whose velocity at the
+    sample times is `v_amb`. The matching recorded pool is `record(v_amb,
+    rng)`, so the two streams of one synthetic flight come from one ambient
+    draw and a consumer's two paths can be checked against each other with
+    no data (`tools/check_public.py`).
+    """
+    v_amb = np.asarray(v_amb, dtype=float)
+    n = v_amb.shape[0]
+    return (v_amb, t0_us + np.arange(n, dtype=float) * float(dt_us),
+            np.ones(n, dtype=np.int64))
 
 
 def _real(dataset_key, window=None):
@@ -189,6 +223,19 @@ def _real(dataset_key, window=None):
                       "file. See pyrometer.metric.detect_pooling / task 18.".format(
                           dataset_key, rec["Z_pool"], rec["n_windows"]))
         return v, tof, d.m_da
+    make.timestep = _real_timestep(dataset_key, window)
+    return make
+
+
+def _real_timestep(dataset_key, window=None):
+    """`Case.timestep` for a real case: the companion's rows over the
+    case's window, read through `data.Dataset.load_flight`."""
+    def make():
+        d = _data.dataset(dataset_key)
+        fl = d.load_flight(
+            tof_range=window,
+            consumer="pyrometer.benchmark case {!r}".format(dataset_key))
+        return fl.timestep
     return make
 
 

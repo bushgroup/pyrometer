@@ -12,14 +12,18 @@ The recipe, per file:
 1. Read the file -- a SIMION text export (`.txt`/`.txt.gz`, via
    `traj.read_simion_text`, velocities km/s -> m/s exactly as
    `data.open_trajectory` converts them, nothing written beside the source)
-   or a converted `.parquet` (`data.open_trajectory`, which refuses a
-   `row_is: timestep` file: the recipe reads collision rows). Keep only the
+   or a converted `.parquet` (`data.open_flight`: the collision rows, which
+   a `row_is: timestep` file is refused as, plus the flight's time stream
+   when the file names a companion). Keep only the
    events inside the CLOCK window, half-open `[lo, hi)` in microseconds like every
    `tof_range` in the package. The window is **not universal** -- it is a
    property of the flight programme, and it is a required parameter here for
    that reason. Fewer than `MIN_EVENTS` events in it is an error row.
-2. Re-weight the recorded pool to the ambient one (`physics.ambient_weights`).
-   Not optional: the recorded pool over-represents fast ions.
+2. Reach the ambient pool: the flight's time stream at its `ticks` when
+   the file has one, else the recorded pool re-weighted
+   (`physics.ambient_weights`). Not optional: the recorded pool
+   over-represents fast ions. The row's `ambient_path` says which (lab
+   record, task 138).
 3. Drive the IonSPA collision update from it (heat capacity
    `data.HeatCapacity(natoms, "peptide")`), at the worked example's sizes, as
    `n_shards` ensemble shards, each on its own contiguous-block bootstrap
@@ -32,8 +36,9 @@ The recipe, per file:
    `tier="auto"`). A file outside the package's registry has no store key, so
    `mc.resolve_tier` resolves it to **tier 2** by construction, and the row
    carries the tier-2 systematic rather than a correction.
-5. Decide the width licence (`sc.license_condition`, on the recorded pool),
-   which also gives `T_amb_E` with its contiguous-block bootstrap sd.
+5. Decide the width licence (`sc.license_condition`: the shape statistics on
+   the recorded pool, the ambient legs on the same path as step 2), which
+   also gives `T_amb_E` with its contiguous-block bootstrap sd.
 
 A failed licence still gets a `T_u`: the licence gates width claims
 (`sigma_T`, and anything built on a canonical internal width), not the mean.
@@ -89,6 +94,11 @@ Columns of the CSV, in order (`COLUMNS`):
   shape_verdict     `metric.classify` on the recorded pool (boltzmann /
                       coherent / mixture)
   n_events          events inside the CLOCK window
+  ambient_path      which stream the ambient legs read: `time stream` or
+                      `de-weighted collision stream`
+                      (`physics.AMBIENT_PATHS` is the sentence that must
+                      travel with the number)
+  n_time_rows       time-stream rows inside the window (0 without one)
   m_da, natoms,     the shared parameters the row was computed under
   clock_lo_us, clock_hi_us, n_ions, drive_axis, gas, hc_profile, n_ens,
   n_steps, n_shards, n_blocks
@@ -157,7 +167,8 @@ COLUMNS = (("file", "path", "sha256", "status", "error",
             "T_u_K", "T_u_sd_K", "T_u_ci95_K", "T_u_sd_rec_K", "T_u_sd_mc_K",
             "tier", "tier_name", "dT_sys_lo_K", "dT_sys_hi_K",
             "sigma_T_spread_K", "T_amb_E_K", "T_amb_E_sd_K",
-            "licensed", "failing_gates", "shape_verdict", "n_events")
+            "licensed", "failing_gates", "shape_verdict", "n_events",
+            "ambient_path", "n_time_rows")
            + PARAMS + ("seed_label", "commit", "elapsed_s", "finished_utc"))
 
 from .shard import THREAD_VARS as _THREAD_VARS                  # noqa: E402
@@ -220,13 +231,31 @@ def read_window(path, clock_lo_us, clock_hi_us):
     Collision rows only: a Parquet file declaring `row_is: timestep` is
     refused (`traj.StreamMismatch`), which `run_queue` turns into an error
     row. A text export carries no condition block, so it is taken as what
-    SIMION's recording writes, one row per collision."""
+    SIMION's recording writes, one row per collision. `read_flight_window`
+    is the same read with the flight's time stream beside it."""
+    return read_flight_window(path, clock_lo_us, clock_hi_us)[:3]
+
+
+def read_flight_window(path, clock_lo_us, clock_hi_us):
+    """`read_window` plus the flight's time stream over the same window.
+
+    -> (v_ion, tof, condition, timestep): `timestep` is `(v m/s, tof us,
+    ticks)` when a Parquet file names a companion (`data.open_flight`,
+    which checks the pair's tie and refuses a broken one), else None -- a
+    text export, or a collision file without one. The recipe's ambient
+    legs read the time stream when it is there (lab record, task 138)."""
     from . import data, traj
     if path.endswith(".parquet"):
-        v_ion, tof, _ = data.open_trajectory(
-            path, tof_range=(clock_lo_us, clock_hi_us),
-            consumer="pyrometer.batch")
-        return v_ion, tof, traj.metadata(path).get("condition") or None
+        # the stream refusal comes first, before the pair is looked for: a
+        # timestep file handed to the queue is a StreamMismatch, not a
+        # question about its companion
+        traj.require_rows(traj.metadata(path), "collision", "pyrometer.batch",
+                          path)
+        fl = data.open_flight(path, tof_range=(clock_lo_us, clock_hi_us),
+                              consumer="pyrometer.batch")
+        v_ion, tof, _ = fl.collision
+        return (v_ion, tof, traj.metadata(fl.paths[0]).get("condition")
+                or None, fl.timestep)
     if not (path.endswith(".txt") or path.endswith(".txt.gz")):
         raise ValueError("not a .txt, .txt.gz or .parquet trajectory")
     _, cols = traj.read_simion_text(path)
@@ -238,7 +267,7 @@ def read_window(path, clock_lo_us, clock_hi_us):
     # km/s as SIMION exports it -> m/s, the conversion open_trajectory makes
     v_ion = np.column_stack((cols["vx"][keep], cols["vy"][keep],
                              cols["vz"][keep])) * 1.0e3
-    return v_ion, np.ascontiguousarray(tof[keep]), None
+    return v_ion, np.ascontiguousarray(tof[keep]), None, None
 
 
 def estimate_file(path, *, m_da, natoms, clock_lo_us, clock_hi_us, n_ions=1,
@@ -266,7 +295,7 @@ def estimate_file(path, *, m_da, natoms, clock_lo_us, clock_hi_us, n_ions=1,
     row = dict(file=base, path=path, sha256=_sha256(path), **params,
                seed_label=label, commit=commit_id or commit())
 
-    v_ion, tof, cond = read_window(path, clock_lo_us, clock_hi_us)
+    v_ion, tof, cond, ts = read_flight_window(path, clock_lo_us, clock_hi_us)
     if cond and cond.get("gas") not in (None, gas):
         raise ValueError("the file's own condition block says gas {!r}; "
                          "this queue runs N2 only".format(cond["gas"]))
@@ -277,13 +306,18 @@ def estimate_file(path, *, m_da, natoms, clock_lo_us, clock_hi_us, n_ions=1,
                                                 MIN_EVENTS))
 
     hc = data.HeatCapacity(int(natoms), hc_profile)
-    rec = mc.recorded_pool_report(v_ion, m_da, hc, label + ":mc",
+    # the driver: the time stream at its ticks when the flight has one, the
+    # de-weighted recorded window otherwise (the record says which)
+    v_pool = v_ion if ts is None else ts[0]
+    rec = mc.recorded_pool_report(v_pool, m_da, hc, label + ":mc",
                                   n_ens=n_ens, n_steps=n_steps,
                                   n_shards=n_shards, n_blocks=n_blocks,
-                                  case=None, tier="auto")
+                                  case=None, tier="auto",
+                                  ticks=None if ts is None else ts[2])
 
     lic = sc.license_condition(v_ion, tof, m_da, rng.stream(label + ":licence"),
-                               drive_axis=drive_axis, n_ions=n_ions)
+                               drive_axis=drive_axis, n_ions=n_ions,
+                               timestep=ts)
     sys_k = rec.get("systematic_K") or (None, None)
     row.update(
         status="ok", error="",
@@ -298,6 +332,8 @@ def estimate_file(path, *, m_da, natoms, clock_lo_us, clock_hi_us, n_ions=1,
         licensed="yes" if lic["licensed"] else "no",
         failing_gates=_failing(lic),
         shape_verdict=lic["verdict"], n_events=n,
+        ambient_path=rec["ambient_path"],
+        n_time_rows=0 if ts is None else int(ts[0].shape[0]),
         elapsed_s=time.perf_counter() - t0)
     return row
 

@@ -397,7 +397,10 @@ you will quote before choosing a length.
 
 The verified collision file is the input to `examples/trajectory-walkthrough.ipynb`, whose
 section 9 lists what to change to run it on your own export, and to the [reporting
-guide](reporting-guide.md), which says what to quote for it and in what order. The package's
-estimators read the collision file and reach the time average through the ambient reweighting;
-`pyrometer.data.open_flight` hands back the time stream beside it, whose `ticks`-weighted mean is
-that time average read directly.
+guide](reporting-guide.md), which says what to quote for it and in what order.
+`pyrometer.data.open_flight` hands back the time stream beside the collision rows, and every
+consumer of an ambient quantity in the package takes it as `timestep=`: given it, the ambient
+means are the time average read directly, its `ticks`-weighted plain mean; without it they reach
+the same average by reweighting the collision rows. Each record says which path it took in
+`ambient_path` ([ambient path](reported-quantities.md#ambient-path-ambient_path)). The collision rows carry the
+event rate, the collision ensemble and the shape diagnostics on either path.

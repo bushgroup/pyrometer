@@ -761,6 +761,82 @@ finally:
     del _data.DATASETS["check-public flight"]
 check_true("Dataset.load_flight opens the pair by its registry key",
            _fk.paths == _fl.paths and np.array_equal(_fk.timestep[2], _tk))
+check_true("Flight carries the time stream's declared dt",
+           _fl.dt_us == _dt and _data.open_flight(_dst).dt_us is None)
+
+print()
+print("--- which stream an ambient quantity reads (data-free part) " + "-" * 12)
+# Every ambient consumer takes the time stream when a flight has one and
+# de-weights the collision rows otherwise, and says which (lab record, task
+# 138). The pair above is the fixture; the collision rows are `_ref`'s.
+from pyrometer import sc as _sc, timeseries as _tsm
+_vc_fx = _data.open_trajectory(_cp)[0]
+_src_d = physics.ambient_source(_vc_fx, None)
+_src_t = physics.ambient_source(_vc_fx, _fl.timestep)
+check_true("ambient_source: the de-weighted collision rows without a time "
+           "stream, the time rows at their ticks with one, each path named",
+           _src_d[2] == physics.AMBIENT_PATH_DEWEIGHTED
+           and np.array_equal(_src_d[1], physics.ambient_weights(_vc_fx))
+           and _src_t[2] == physics.AMBIENT_PATH_TIME
+           and np.array_equal(_src_t[0], _tv)
+           and np.array_equal(_src_t[1], _tk.astype(float)))
+check_true("ambient_source refuses a time row of zero ticks",
+           _refuses(lambda: physics.ambient_source(
+               _vc_fx, (_tv, _tt, np.zeros_like(_tk)))))
+check_true("AMBIENT_PATHS states a sentence per path, and the bimodality "
+           "ceilings are keyed by the same two paths",
+           set(physics.AMBIENT_PATHS) == {physics.AMBIENT_PATH_TIME,
+                                          physics.AMBIENT_PATH_DEWEIGHTED}
+           == set(_sc.BIMODALITY_CEILING_BY_PATH)
+           and all(len(s) > 80 for s in physics.AMBIENT_PATHS.values()))
+check_true("bimodality_ceiling: 1.2 on the de-weighted stream, the time "
+           "stream's own above it, an unknown path refused",
+           _sc.bimodality_ceiling(physics.AMBIENT_PATH_DEWEIGHTED)
+           == _sc.BIMODALITY_LICENCE_MAX == 1.2
+           and _sc.bimodality_ceiling(physics.AMBIENT_PATH_TIME)
+           == _sc.BIMODALITY_LICENCE_MAX_TIME > _sc.BIMODALITY_LICENCE_MAX
+           and _refuses(lambda: _sc.bimodality_ceiling("resample")))
+_vy_fx = _tv[:, 1]
+check_true("bimodality(ticks=) is the statistic on the rows repeated by "
+           "their ticks, and refuses ticks below 1",
+           _sc.bimodality(_vy_fx, ticks=_tk)
+           == _sc.bimodality(np.repeat(_vy_fx, _tk))
+           and _refuses(lambda: _sc.bimodality(_vy_fx,
+                                               ticks=_tk - 1)))
+_sg_d = _tsm.segment_gate(_vc_fx, rng.stream("check-public-sg-path"),
+                          drive_axis=0)
+_sg_t = _tsm.segment_gate(_tv, rng.stream("check-public-sg-path"),
+                          drive_axis=0, ticks=_tk)
+check_true("segment_gate names its path and judges each against its own "
+           "ceiling; the time path reads the ticks-weighted statistic",
+           _sg_d["ambient_path"] == physics.AMBIENT_PATH_DEWEIGHTED
+           and _sg_d["bimodality_max"] == _sc.BIMODALITY_LICENCE_MAX
+           and _sg_t["ambient_path"] == physics.AMBIENT_PATH_TIME
+           and _sg_t["bimodality_max"] == _sc.BIMODALITY_LICENCE_MAX_TIME
+           and _sg_t["bimodality_ambient"]
+           == _sc.bimodality(_tv[:, 0], ticks=_tk))
+_nu_fx = 1.0e8
+check_true("nu_ref_from_rate: explicit ambient weights reproduce the "
+           "de-weighting path to the bit, ticks give the time path",
+           _sc.nu_ref_from_rate(_nu_fx, _vc_fx)
+           == _sc.nu_ref_from_rate(_nu_fx, _vc_fx,
+                                   weights=physics.ambient_weights(_vc_fx))
+           and np.isfinite(_sc.nu_ref_from_rate(_nu_fx, _tv, weights=_tk)))
+_gw_d = _tsm.window_gates(_vc_fx, rng.stream("check-public-wg-path"),
+                          _sg_d, min_events=10, drive_axis=0)
+_gw_t = _tsm.window_gates(_vc_fx, rng.stream("check-public-wg-path"),
+                          _sg_t, min_events=10, drive_axis=0,
+                          timestep_w=(_tv, _tk))
+check_true("window_gates: the event floor on the recorded rows, the pool "
+           "on the path, the time path's diagnostics at ESS of its ticks",
+           _gw_d[2]["ambient_path"] == physics.AMBIENT_PATH_DEWEIGHTED
+           and _gw_t[2]["ambient_path"] == physics.AMBIENT_PATH_TIME
+           and _gw_t[0]["n_events"] == _gw_d[0]["n_events"] == _vc_fx.shape[0]
+           and np.array_equal(_gw_t[1], _tv)
+           and abs(_gw_t[2]["ess_frac"]
+                   - physics.effective_sample_size(_tk) / _tk.size) < 1e-12)
+check_true("the batch CSV carries ambient_path and n_time_rows",
+           "ambient_path" in _batch.COLUMNS and "n_time_rows" in _batch.COLUMNS)
 
 # What write refuses: a time stream that does not say what it is.
 _wx = os.path.join(_tmp, "x.parquet")
@@ -1923,6 +1999,190 @@ else:
                len(trc["t_us"]) == len(trc["u_mean"]) == len(trc["u_sd_ens"])
                and bool(np.all(np.diff(trc["t_us"]) > 0))
                and bool(np.all(trc["u_mean"] > 0.0)))
+
+    print()
+    print("--- the consumers on a flight's pair: both paths, paired "
+          + "-" * 16)
+    # One synthetic flight: an ambient thermal draw is the time stream
+    # (`benchmark.time_stream`), and HS1's recording of the same draw is the
+    # collision stream (`benchmark.record`). Each consumer is run both ways
+    # and must give the same number to sampling noise, name its path, and
+    # keep every collision-stream quantity unmoved (lab record, task 138).
+    g = rng.stream("check-public-two-streams")
+    _va2 = benchmark.thermal_ambient(60_000, MI, 485.0, g)
+    _vr2, _tr2 = benchmark.record(_va2, g)
+    _span2 = float(_tr2[-1] - _tr2[0])
+    _dt2 = _span2 / _va2.shape[0]
+    _ts2 = benchmark.time_stream(_va2, dt_us=_dt2, t0_us=float(_tr2[0]))
+    # the same named stream for both calls: the shape statistics draw from
+    # it, and the point of the check is that they do not move with the path
+    _lic_d = sc.license_condition(_vr2, _tr2, M_DA,
+                                  rng.stream("check-public-two-streams-lic"),
+                                  drive_axis=0,
+                                  span_us=sc.BIMODALITY_MIN_SPAN_US,
+                                  metric_kwargs=dict(n_blocks=10, n_boot=30,
+                                                     n_gas=2, n_null=3))
+    _lic_t = sc.license_condition(_vr2, _tr2, M_DA,
+                                  rng.stream("check-public-two-streams-lic"),
+                                  drive_axis=0,
+                                  span_us=sc.BIMODALITY_MIN_SPAN_US,
+                                  metric_kwargs=dict(n_blocks=10, n_boot=30,
+                                                     n_gas=2, n_null=3),
+                                  timestep=_ts2)
+    check_true("license_condition names its path and the ceiling it judged "
+               "against",
+               _lic_d["ambient_path"] == physics.AMBIENT_PATH_DEWEIGHTED
+               and _lic_d["gates"]["max_bimodality"]
+               == sc.BIMODALITY_LICENCE_MAX
+               and _lic_t["ambient_path"] == physics.AMBIENT_PATH_TIME
+               and _lic_t["gates"]["max_bimodality"]
+               == sc.BIMODALITY_LICENCE_MAX_TIME
+               and _lic_t["n_ambient_rows"] == _va2.shape[0]
+               and abs(_lic_t["ess_frac"] - 1.0) < 1e-12)
+    check("  T_amb_E, time stream vs de-weighted", _lic_t["T_amb_E"],
+          _lic_d["T_amb_E"], 4.0, "K")
+    check("  T_amb_E on the time stream is the draw's own", _lic_t["T_amb_E"],
+          485.0, 4.0, "K")
+    check_true("  the rate, placement and shape statistics did not move",
+               _lic_t["nu_coll_s"] == _lic_d["nu_coll_s"]
+               and _lic_t["Z_K"] == _lic_d["Z_K"]
+               and _lic_t["excess_K"] == _lic_d["excess_K"]
+               and _lic_t["n_events"] == _lic_d["n_events"] == _vr2.shape[0]
+               and _lic_t["Q_het_spectrum"] == _lic_d["Q_het_spectrum"])
+    _rp_d = mc.recorded_pool_report(_vr2, M_DA, hc, "check-public-rp-d",
+                                    n_ens=800, n_steps=2500, n_shards=4,
+                                    n_blocks=10, span_us=_span2)
+    _rp_t = mc.recorded_pool_report(_ts2[0], M_DA, hc, "check-public-rp-t",
+                                    n_ens=800, n_steps=2500, n_shards=4,
+                                    n_blocks=10, span_us=_span2,
+                                    ticks=_ts2[2])
+    check_true("recorded_pool_report stamps the path it drove from",
+               _rp_d["ambient_path"] == physics.AMBIENT_PATH_DEWEIGHTED
+               and _rp_t["ambient_path"] == physics.AMBIENT_PATH_TIME)
+    check("  T_u, time stream vs de-weighted", _rp_t["T_u"], _rp_d["T_u"],
+          8.0, "K")
+    _tk2 = np.ones(12, dtype=np.int64)
+    _tk2[3] = 3
+    _spec_t = mc._recorded_spec(_va2[:12], None, pyrometer.MG, T_GAS,
+                                ticks=_tk2)
+    check("  a time-stream sampler draws rows in proportion to their ticks",
+          float(np.max(np.abs(mc._Weighted(_spec_t[1], _spec_t[2]).pmf()
+                              - _tk2 / _tk2.sum()))), 0.0, 1e-15)
+    check_true("  ...and refuses ticks below 1",
+               _refuses(lambda: mc._recorded_spec(
+                   _va2[:12], None, pyrometer.MG, T_GAS, ticks=_tk2 - 1)))
+    _w3 = _span2 / 3.0 * (1.0 - 1e-9)
+    _wr_d = timeseries.window_report(_vr2, _tr2, M_DA, hc, window_us=_w3,
+                                     drive_axis=0, n_ens=500, n_steps=2000,
+                                     n_shards=4, label="check-public-wr-d",
+                                     segment=_tsm.segment_gate(
+                                         _vr2, g, drive_axis=0))
+    _wr_t = timeseries.window_report(_vr2, _tr2, M_DA, hc, window_us=_w3,
+                                     drive_axis=0, n_ens=500, n_steps=2000,
+                                     n_shards=4, label="check-public-wr-t",
+                                     timestep=_ts2)
+    check_true("window_report: every window on the time path says so, the "
+               "segment verdict is the time stream's against its ceiling",
+               _wr_t["settings"]["ambient_path"] == physics.AMBIENT_PATH_TIME
+               and all(w["ambient_path"] == physics.AMBIENT_PATH_TIME
+                       for w in _wr_t["windows"])
+               and _wr_t["segment"]["ambient_path"]
+               == physics.AMBIENT_PATH_TIME
+               and _wr_t["segment"]["bimodality_max"]
+               == sc.BIMODALITY_LICENCE_MAX_TIME
+               and _wr_t["settings"]["bimodality_max"]
+               == sc.BIMODALITY_LICENCE_MAX_TIME
+               and all(w["ambient_path"] == physics.AMBIENT_PATH_DEWEIGHTED
+                       for w in _wr_d["windows"])
+               and all(w["n_ambient_rows"] > 0 and w["ambient_ess_frac"] == 1.0
+                       for w in _wr_t["windows"]))
+    for _i, (_a, _b) in enumerate(zip(_wr_d["windows"], _wr_t["windows"])):
+        check("  window {} T_u, time stream vs de-weighted".format(_i),
+              _b["T_u"], _a["T_u"], 8.0, "K")
+        check("  window {} T_amb_E".format(_i), _b["T_amb_E"], _a["T_amb_E"],
+              5.0, "K")
+    _ow_t = timeseries.ordered_width_report(
+        _vr2[:20_000], _tr2[:20_000], M_DA, hc, 10.0,
+        label="check-ordered-time", n_ens=48, n_phase_bins=10,
+        burn_cycles=3.0, burn_min_us=30.0, record_every_us=0.5,
+        drive_axis=0, timestep=timeseries._slice_timestep(
+            _ts2, _tr2[0], _tr2[19_999] + 1e-9), dt_us=_dt2)
+    check_true("ordered_width_report on the time stream: drive_path named, "
+               "updates at the file's rate, the pooled width reported",
+               _ow_t["drive_path"] == physics.AMBIENT_PATH_TIME
+               and abs(_ow_t["n_updates"] / 20_000 - 1.0) < 0.05
+               and _ow_t["settings"]["dt_us"] == _dt2
+               and _ow_t["settings"]["nu_file_per_us"] > 0.0
+               and _ow_t["n_time_rows_pooled"] > 0
+               and np.isfinite(_ow_t["sig_ratio_pooled"])
+               and rep["drive_path"] == physics.AMBIENT_PATH_DEWEIGHTED
+               and "sig_ratio_pooled" not in rep)
+    check("  sig_ratio_pooled is width-shaped on a stationary time stream",
+          _ow_t["sig_ratio_pooled"], 1.0, 0.35)
+    try:
+        _ow_t["T_u"]
+        check_true("  the temperature refusal stands on the time stream, "
+                   "saying why", False)
+    except KeyError as e:
+        check_true("  the temperature refusal stands on the time stream, "
+                   "saying why", "time stream" in str(e)
+                   and "re-weighting" in str(e))
+    _tr_t = timeseries.ordered_trace(
+        _vr2[:3000], _tr2[:3000], M_DA, hc, label="check-ordered-trace-t",
+        n_ens=16, record_every_us=0.5, dt_us=_dt2,
+        timestep=timeseries._slice_timestep(_ts2, _tr2[0],
+                                            _tr2[2999] + 1e-9))
+    check_true("ordered_trace on the time stream: named, chronological",
+               _tr_t["drive_path"] == physics.AMBIENT_PATH_TIME
+               and bool(np.all(np.diff(_tr_t["t_us"]) > 0))
+               and _tr_t["n_updates"] > 0)
+    _ck_s = sc.condition_clock("MB-485")
+    check_true("condition_clock: a synthetic case has no time stream and "
+               "says it de-weighted",
+               benchmark.case("MB-485").timestep() is None
+               and _ck_s["ambient_path"] == physics.AMBIENT_PATH_DEWEIGHTED
+               and _ck_s["nu_ref"] == _ck["nu_ref"])
+    # the batch recipe on a written pair: the row says it read the time
+    # stream; the text export earlier in this script says it de-weighted
+    _bp = tempfile.mkdtemp(prefix="pyrometer-batch-pair-")
+    try:
+        _bc, _bt = "pair.collision.parquet", "pair.timestep.parquet"
+        _ccb, _tcb = traj.tie({"m_da": M_DA, "recording_side": "pre"},
+                              flight_id="check-batch-pair", collision=_bc,
+                              timestep=_bt, dt_us=_dt2)
+        traj.write(os.path.join(_bp, _bc),
+                   {"tof": _tr2, "ion_n": np.ones(_tr2.size, dtype=np.int64),
+                    "vx": _vr2[:, 0] / 1e3, "vy": _vr2[:, 1] / 1e3,
+                    "vz": _vr2[:, 2] / 1e3}, condition=_ccb)
+        traj.write(os.path.join(_bp, _bt),
+                   {"tof": _ts2[1], "ion_n": np.ones(_ts2[1].size,
+                                                     dtype=np.int64),
+                    "vx": _ts2[0][:, 0] / 1e3, "vy": _ts2[0][:, 1] / 1e3,
+                    "vz": _ts2[0][:, 2] / 1e3,
+                    "tick": np.arange(_ts2[1].size, dtype=np.int64),
+                    "ticks": _ts2[2]}, condition=_tcb,
+                   extras={k: traj.TIMESTEP_EXTRAS[k]
+                           for k in traj.TIMESTEP_REQUIRED})
+        _row_p = _batch.estimate_file(
+            os.path.join(_bp, _bc), m_da=M_DA, natoms=150,
+            clock_lo_us=float(_tr2[0]), clock_hi_us=float(_tr2[-1]) + 1.0,
+            drive_axis=0, n_ens=400, n_steps=1500, n_shards=4, n_blocks=10)
+        _rv_p = _batch.read_flight_window(os.path.join(_bp, _bc),
+                                          float(_tr2[0]),
+                                          float(_tr2[-1]) + 1.0)
+        check_true("batch on a pair: the row reads the time stream and "
+                   "counts its rows; read_window still hands back the "
+                   "collision triple",
+                   _row_p["ambient_path"] == physics.AMBIENT_PATH_TIME
+                   and _row_p["n_time_rows"] == _va2.shape[0]
+                   and _rv_p[3] is not None
+                   and len(_batch.read_window(os.path.join(_bp, _bc),
+                                              float(_tr2[0]),
+                                              float(_tr2[-1]) + 1.0)) == 3)
+        check("  its T_u agrees with the de-weighted report", _row_p["T_u_K"],
+              _rp_d["T_u"], 8.0, "K")
+    finally:
+        shutil.rmtree(_bp, ignore_errors=True)
 
     print()
     print("--- ensemble shards: exact merges, and the error bar's limits "

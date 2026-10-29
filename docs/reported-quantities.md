@@ -69,9 +69,11 @@ unless a per-condition correction exists. Beside it goes the tier-2 systematic b
 at tier 3 the correction's own uncertainty, and `T_amb_E`. Its statistical uncertainty is the
 error bar in the next entry.
 
-**Valid when:** the pool is one segmented condition and each recorded row is one collision
-carrying the pre-collision velocity (`recording_side` `pre`), since the ambient reweighting
-inverts exactly that recording rule. On a post-collision file `T_u` reads low by the recording
+**Valid when:** the pool is one segmented condition and the ambient pool it drives from was
+reached on one of the two paths the record states (`ambient_path`, [ambient path](#ambient-path-ambient_path)
+below): the flight's time stream, or each recorded row being one collision carrying the
+pre-collision velocity (`recording_side` `pre`), since the ambient reweighting inverts exactly
+that recording rule. On a post-collision file the reweighted `T_u` reads low by the recording
 term, 5 to 6 % of the excess over the gas temperature at 1060 Da (lab record, task 127). The
 mean does not need the width licence. The systematic band that qualifies it was measured on coherent and Boltzmann-type
 driving and does not transfer unchanged to temperature mixtures or to DC drift (see the
@@ -202,16 +204,30 @@ replicated conditions, and at zero field it reads the gas temperature within 1.1
 exogenous estimator and a shuffled-ordering control read 0.98 to 1.01 on the same pools; the
 inflation is the ordering alone and shows no step at either licence boundary.
 
+The same quantity can be read off a flight's [time stream](glossary.md#time-stream-row_is) without
+re-simulating anything: the update fired at the file's own collision rate on the time-sampled
+velocity, replicas sharing the one ion's drive, pooled uniformly in time over the plateau
+(`pyrometer.timeseries.ordered_width_report` with the time stream, its `sig_ratio_pooled`). On the
+five conditions of the two-stream pilot that reading reproduces the instrument above inside its
+uncertainty, 1.713 against 1.695 ± 0.125 at 15 V, 1.943 against 1.939 ± 0.201 at 35 V, 2.099
+against 2.069 ± 0.25 at 50 V and 1.548 against 1.546 ± 0.206 for ubiquitin at 25 V, and the entry
+carries it as `time_stream` with its across-flight standard error. The collision stream driven one
+update per recorded row reads 0.04 to 0.12 wider, because that drive is rate-weighted; it is not
+the ordered width (lab record, tasks 134 and 138).
+
 **Not to be confused with** the i.i.d. width above, which the width licence certifies, or with
-`sig_ratio_folded`, which is phase-locked at a programmed period. The ordered mean sits 1 to 7 K
+`sig_ratio_folded`, which is phase-locked at a programmed period, or with the collision-stream
+replay's `sig_ratio_pooled_naive`. The ordered mean sits 1 to 7 K
 above the exogenous `T_u` (0.3 to 0.8 % of the excess), so no reported temperature moves with it.
 
 **Where it enters:** `pyrometer.sc.ORDERED_WIDTHS`, `pyrometer.sc.ordered_width`,
-`pyrometer.sc.ORDERED_WIDTH_NOTE`.
+`pyrometer.sc.ORDERED_WIDTH_NOTE`; on a flight with a time stream,
+`pyrometer.timeseries.ordered_width_report`.
 
 **Report as:** `width ± unc` beside the i.i.d. width wherever the condition has an accepted entry
 (20 of 27); where it has none, the entry's `floor` with its verdict. The uncertainty is the
-three-seed scatter in quadrature with the collision-rate, span and integrator rungs.
+three-seed scatter in quadrature with the collision-rate, span and integrator rungs. A
+time-stream reading is quoted as such, with its path stated.
 
 **Valid when:** the entry is `accepted`: at most 0.5 % of the model's ions reached an electrode in
 2 ms, the shuffled control is inside 1 ± 0.03, and the pooled-reference gates on shape and position
@@ -220,6 +236,50 @@ tone width agrees with the self-consistent stepper's to 5 %), and its board-norm
 10 % wider than the record's, 20 % at 70 V.
 
 ## Comparison columns
+
+### Ambient path, `ambient_path`
+*Also:* time-stream path, de-weighting path, reweighting path
+
+Which of the two records of a flight an ambient number was read from, stated with the number.
+
+Every ambient quantity, meaning `T_u`'s driver, `T_amb_E`, the bimodality gate and the ordered
+replay's drive, is a mean over the [ambient pool](glossary.md#ambient-pool), and a flight gives
+that pool two ways. On the **time stream** path the flight's companion file is read and the mean
+is a plain mean over the sampled velocities, each row weighted by the `ticks` it stands for; the
+sample is the velocity the step flew with, which makes it the time average, and nothing is
+reweighted. On the **de-weighted collision stream** path, the only path a flight without a
+companion allows and the path every file of record has taken so far, the recorded collisions are
+reweighted by the inverse of the hard-sphere recording rate, which inverts the recording rule
+exactly for any velocity distribution given one row per collision carrying the pre-collision
+velocity, at a cost of a few percent of effective sample size and with the flown gas inside the
+weight. The two are the same number: paired over 54 flights the time-stream `T_amb_E` minus the
+reweighted one is consistent with zero at every condition and never more than 0.03 % of `T_amb_E`
+in central value, and `T_u` follows its pool one for one (lab record, tasks 134 and 138). What
+differs is what a reader must be told, and that sentence is held per path in
+`pyrometer.physics.AMBIENT_PATHS`. Two things are path-dependent in their calibration rather than
+their value: the bimodality gate's ceiling, which is a different constant on each path (see the
+bimodality gate), and the ordered width, which the time stream gives as the pooled width of the
+replay and the collision stream gives only as a rate-weighted reading (see the ordered width).
+
+**Not to be confused with** the correction tier, which says what has been removed from a
+temperature; the path says where its pool came from, and a number carries both.
+
+**Where it enters:** `pyrometer.physics.ambient_source` chooses the pool; the `ambient_path`
+key of `pyrometer.sc.license_condition`, `pyrometer.mc.recorded_pool_report`,
+`pyrometer.timeseries.window_report` (per window and in its settings),
+`pyrometer.timeseries.segment_gate` and `pyrometer.sc.condition_clock`; `drive_path` on the
+ordered-replay records; the `ambient_path` and `n_time_rows` columns of `pyrometer.batch`.
+
+**Report as:** once per table or fit, in words: "ambient means on the time stream" or "ambient
+means by reweighting the recorded pool", with the corresponding sentence of
+`pyrometer.physics.AMBIENT_PATHS` where the method is described. A table mixes paths only with
+each row's path stated.
+
+**Valid when:** on the time stream, the companion is the same flight's (`pyrometer.traj.pair`
+checks the tie before anything is read) and its `dt` is small against the ion's motion, 0.05 µs
+in the project's own sets; on the de-weighting path, as for `T_amb_E`. The shape diagnostics,
+`dT_coll`'s collision leg, the event rate and `T_lsq` are not ambient quantities and stay on the
+collision stream on both paths.
 
 ### Ambient mean-energy temperature, `T_amb_E`
 *Also:* `T_amb_E_K`, `T_amb_E_sd_K`, comparability column
@@ -240,16 +300,21 @@ on the recorded pool, `T_pipe_E` in the code, which estimates no ensemble temper
 
 **Where it enters:** `pyrometer.physics.T_mean_energy`, `pyrometer.sc.T_amb_E_from_v2`, and
 `pyrometer.sc.license_condition`, which returns it with its contiguous-block bootstrap standard
-deviation; the `T_amb_E_K` and `T_amb_E_sd_K` columns of `pyrometer.batch`.
+deviation and the path it was read on; the `T_amb_E_K`, `T_amb_E_sd_K` and `ambient_path`
+columns of `pyrometer.batch`.
 
 **Report as:** kelvin, tier 1, always beside `T_u`, with its block-bootstrap standard deviation,
 which is a within-recording error and understates the scatter between independent recordings by
 about 1.3 times at 436 µs and 50 blocks (see the error bar of `T_u`, whose calibration it does
-not carry).
+not carry), and with its [ambient path](#ambient-path-ambient_path) stated once per table.
 
-**Valid when:** the pool has been reweighted to ambient, is one segmented condition, and its
-rows carry the pre-collision velocity (`recording_side` `pre`). On a post-collision recording,
-which is what SIMION's marker recording of the stock hard-sphere program writes, the same
+**Valid when:** the pool is one segmented condition and the ambient pool was reached on a
+stated path: a plain `ticks`-weighted mean over the flight's time stream, or the recorded pool
+reweighted to ambient, its rows carrying the pre-collision velocity (`recording_side` `pre`).
+The two paths give the same number: paired over 54 flights of two ions the time stream's value
+minus the reweighted value is consistent with zero at every condition and never more than
+0.03 % of `T_amb_E` in central value (lab record, task 134). On a post-collision recording,
+which is what SIMION's marker recording of the stock hard-sphere program writes, the reweighting
 operator returns a value low by the energy the ion has on average just lost to the gas: 5 to
 6 % of the excess over the gas temperature at 1060 Da and 0.7 % at 8600 Da, a closed-form
 property of the collision kernel and the masses, the same on coherent and Boltzmann-type
@@ -512,8 +577,9 @@ not hold for temperature mixtures or DC drift.
 
 The test a condition must pass before an internal-energy width near 1 counts as a width.
 
-`pyrometer.sc.license_condition` runs two gates on the recorded pool of one segmented condition,
-the heterogeneity gate and the bimodality gate below, and also refuses a pool whose shape verdict
+`pyrometer.sc.license_condition` runs two gates on one segmented condition, the heterogeneity gate
+on the recorded pool and the bimodality gate on the ambient pool reached on the flight's
+[ambient path](#ambient-path-ambient_path), and also refuses a pool whose shape verdict
 is `mixture`. A condition passing everything is certified, and its i.i.d. width stands as a width (its
 ordered width is a separate measurement, `pyrometer.sc.ORDERED_WIDTHS`; lab record, task 125). A
 condition failing a gate is exposed, and its width stands only as an estimator reading until a
@@ -578,12 +644,24 @@ The licence's second gate: the velocity component along the drive axis, on the a
 not be bimodal.
 
 The side-to-centre density ratio of the [driven component](glossary.md#drive) on the ambient pool
-must sit at or below 1.2 (`pyrometer.sc.BIMODALITY_LICENCE_MAX`). A thermal component reads 1, and
+must sit at or below its ceiling. A thermal component reads 1, and
 licensed real pools read 1.00 to 1.19 (lab record, task 70), whereas a deterministic oscillation
 that holds the ion near a fixed speed piles density at the turning points and reads well above the
-ceiling (lab record, task 53). It catches the channels the heterogeneity gate cannot see. The ratio
-is read off a weighted resample, so repeat evaluations on one pool agree to 0.02 (lab record,
-task 53).
+ceiling (lab record, task 53). It catches the channels the heterogeneity gate cannot see.
+
+The ceiling depends on the [ambient path](#ambient-path-ambient_path), because the statistic is
+the maximum of a 61-bin histogram over its centre and that maximum is biased upward by bin noise,
+which depends on how many rows the histogram was built from. On the de-weighting path the ratio is
+read off a weighted resample of the recorded pool, repeat evaluations on one pool agree to 0.02
+(lab record, task 53), and the ceiling is 1.2 (`pyrometer.sc.BIMODALITY_LICENCE_MAX`), the value
+every verdict of record was judged against. On the time stream, which at its 0.05 µs interval
+holds a tenth of the rows of a 3200 µs plateau's recording, the same statistic reads higher: on
+54 paired flights of the two calibrants, by 0.005 where the resample reads exactly 1 and by about
+0.03 at the ceiling's own level, where a ceiling of 1.2 would have refused two 70 V flights the
+resample passes. The time stream's ceiling is therefore 1.23 (`pyrometer.sc.BIMODALITY_LICENCE_MAX_TIME`),
+the collision stream's plus that offset, under which the two streams' verdicts agree on every one
+of the 54 flights (lab record, task 138). `pyrometer.sc.bimodality_ceiling` gives the ceiling for a
+path, and every licence record states the one it applied.
 
 The ratio is a property of the pool's duration, not of its event count. The micromotion amplitude
 follows where the ion sits, and the ion's position along the drive axis decorrelates over 45 to
@@ -592,14 +670,18 @@ while a whole plateau thinned to a tenth of its events keeps its value (lab reco
 gate is therefore read only on a pool of at least 3200 µs (`pyrometer.sc.BIMODALITY_MIN_SPAN_US`),
 the plateau length its ceiling was set on; a shorter pool leaves it undetermined.
 
-**Where it enters:** `pyrometer.sc.bimodality`, `pyrometer.sc.license_condition` (its
-`no_bimodal_driven_component` and `pool_spans_calibration_duration` reasons),
+**Where it enters:** `pyrometer.sc.bimodality`, `pyrometer.sc.bimodality_ceiling`,
+`pyrometer.sc.license_condition` (its `no_bimodal_driven_component` and
+`pool_spans_calibration_duration` reasons, and `gates["max_bimodality"]`),
 `pyrometer.timeseries.segment_gate`.
 
-**Report as:** the ratio beside its ceiling, with the drive axis named, and the pool's duration.
+**Report as:** the ratio beside its ceiling, with the drive axis named, the pool's duration, and
+the stream it was read on.
 
 **Valid when:** the drive axis is known from the geometry, which a trajectory file does not
-record, and the pool spans the floor. Near the onset of the bimodal regime the ratio on one
+record, the pool spans the floor, and the reading is judged against the ceiling of its own
+stream: the time-stream ceiling is calibrated for a 0.05 µs interval on a 3200 µs plateau, from
+four flights at the level that matters, and a coarser interval would need its own. Near the onset of the bimodal regime the ratio on one
 realization scatters across the ceiling at every pool length flown, so a verdict there is one
 realization's, not the condition's (lab record, task 107); on the 2+ bradykinin guard axis that
 zone is 44 to 65 V, measured by eight-fold replication, and the store carries it as undetermined
