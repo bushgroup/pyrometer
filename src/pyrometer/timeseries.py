@@ -30,13 +30,17 @@ own pre-registered gates (lab record, tasks 58, 59). Three channels:
   `sig_ratio_folded` -- the phase-locked width at that period, the true-width
   estimator on a gated (programmed-modulation) condition and a lower bound
   everywhere else, because the fold removes aperiodic envelope-following
-  width together with the estimator's own shared-drive walk (both are
-  common-mode and phase-uncorrelated; measured: folded 1.022 on a condition
-  whose true width is >= 1.284). `ordered_trace` is the unfolded trace, for
-  lag work (`transition_lag`). **Neither ever reports a temperature**: the
-  replay drives from the recorded, rate-weighted pool, and no ordered analog
-  of the ambient re-weighting exists -- the records refuse temperature keys
-  with the explanation (see `OrderedRecord`).
+  width -- what the ensemble mean does as it follows the one shared drive,
+  common-mode and phase-uncorrelated (measured: folded 1.022 at 70 V, where
+  the ordered width is 2.57; lab record, tasks 59, 125, 142). Unfolded and
+  pooled, the replay *is* that ordered width: `sig_ratio_pooled` on a time
+  stream, rate-weighted as `sig_ratio_pooled_naive` on a collision record.
+  `ordered_trace` is the unfolded trace, for lag work (`transition_lag`).
+  **Neither reports a temperature**: driven from a collision record the
+  replay is rate-weighted and no ordered analog of the ambient re-weighting
+  exists; driven from a time stream that ground is gone, and the channel
+  still leaves the temperature to `window_report` -- the records refuse
+  temperature keys with the explanation (see `OrderedRecord`).
 
 **Which stream the ambient legs read** (lab record, tasks 134 and 138). A
 flight may carry a `row_is: timestep` companion beside its collision file
@@ -650,29 +654,33 @@ ORDERED_RECORD_US = 2.0
 # Ensemble shards of one replay (lab record, task 108). Members share only the
 # recorded sequence, so the replay splits into independent shards whose
 # per-event ensemble sums add exactly; this is for speed alone. Every shard
-# sees the same recorded velocities, so the ensemble mean's shared-drive walk
-# is common to all of them, and their spread says nothing about the between-
-# phase term -- no error bar is formed from these shards.
+# sees the same recorded velocities, so the drive's component of the width --
+# the ensemble mean following the one shared drive -- is common to all of
+# them, and their spread says nothing about it or about the between-phase
+# term: no error bar is formed from these shards.
 ORDERED_N_SHARDS = 8
 
 _ORDERED_T_REFUSAL = (
-    "the ordered-replay channel never reports a temperature, permanently "
-    "(lab record, task 58). The replay drives from the recorded -- "
-    "rate-weighted, pipe-biased -- event sequence, and no ordered analog of "
-    "the ambient re-weighting exists: the update is stateful, so importance "
-    "weights on increments change the dynamics rather than the average, and "
-    "thinning events to 1/w breaks the real per-time collision rate that the "
-    "lag channel exists to preserve. A temperature formed from this pool "
-    "would carry the recording-rule bias (+9 to +187 K equivalent on the "
-    "stationary anchors). The mean is published as u_mean_replay (J/ion, "
-    "named for what it is); the width ratio survives the bias because it is "
-    "referenced to canonical at the replay's own mean (measured 0.98-1.02 on "
-    "stationary nulls). For a reported temperature use window_report. On a "
-    "flight's time stream (timestep=...) the replay drives at the file's own "
-    "rate on the time-sampled velocity, so the rate-weighted bias is absent "
-    "from its mean -- but the channel still reports no temperature: that "
-    "number is window_report's or mc.recorded_pool_report's, stamped with "
-    "its tier, and this channel's record stays a width and a trace."
+    "the ordered-replay channel reports no temperature -- permanently on a "
+    "collision-recorded sequence (lab record, tasks 58, 142). There the "
+    "replay drives from the recorded -- rate-weighted, pipe-biased -- event "
+    "sequence, and no ordered analog of the ambient re-weighting exists: the "
+    "update is stateful, so importance weights on increments change the "
+    "dynamics rather than the average, and thinning events to 1/w breaks the "
+    "real per-time collision rate that the lag channel exists to preserve. A "
+    "temperature formed from this pool would carry the recording-rule bias "
+    "(+9 to +187 K equivalent on the stationary anchors). The mean is "
+    "published as u_mean_replay (J/ion, named for what it is); the folded "
+    "width ratio survives the bias because it is referenced to canonical at "
+    "the replay's own mean (measured 0.98-1.02 on stationary plateaus, and "
+    "the same on both streams of one flight). For a reported temperature use "
+    "window_report. On a flight's time stream (timestep=...) the replay "
+    "drives at the file's own rate on the time-sampled velocity, so the "
+    "rate-weighted bias is absent from its mean and the ground above with "
+    "it -- but the channel still reports no temperature, as a policy of the "
+    "record: that number is window_report's or mc.recorded_pool_report's, "
+    "stamped with its tier, and this channel's record stays a width and a "
+    "trace."
 )
 
 
@@ -727,9 +735,10 @@ class OrderedRecord(dict):
     Reading *or writing* any temperature-vocabulary key (`T_u`, `T_int`,
     `T_amb_E`, `phase_T*`, `sigma_T`, ...) raises a `KeyError` carrying the
     weighting explanation, so `rec["T_u"]` is an explained refusal rather
-    than a bare missing-key error. The refusal is permanent, not provisional
-    -- see the module docstring and `ordered_width_report`. Everything else
-    behaves as a plain dict.
+    than a bare missing-key error. On a collision-recorded drive the refusal
+    is structural and permanent; on a time-stream drive its ground is gone
+    and it stands as the record's policy -- see the module docstring and
+    `ordered_width_report`. Everything else behaves as a plain dict.
     """
 
     def __missing__(self, key):
@@ -760,10 +769,11 @@ class _PhaseAccum:
         sigma_true^2 = E_phase[ Var_ens(u) ]  +  Var_phase( E[u | phase] )
                        "within", canonical      "between", the locked signal
 
-    Averaging each bin over the pooled cycles kills the shared-drive random
-    walk of the ensemble mean -- common-mode across members and uncorrelated
-    with phase -- while keeping anything phase-locked at the stated period,
-    which is exactly the split the naive pooled estimator cannot make.
+    Averaging each bin over the pooled cycles removes the ensemble mean's
+    walk with the shared drive -- the ion's aperiodic envelope-following
+    width, common-mode across members and uncorrelated with phase -- while
+    keeping anything phase-locked at the stated period, which is exactly the
+    split the unfolded pooled width cannot make.
     """
 
     def __init__(self, t_origin, period_us, n_bins, t0, t1):
@@ -958,7 +968,7 @@ def ordered_width_report(v_ion, tof, m_da, hc, period_us, *, label=None,
     (`sc.ORDERED_WIDTHS`) read off the record, which reproduces that
     instrument inside its uncertainty at every pilot condition. On the
     collision stream the same pooled quantity is `sig_ratio_pooled_naive`,
-    quarantined, and reads 0.05-0.13 wider: the rate-weighted drive. The fold
+    the ordered width read rate-weighted, 0.04-0.12 wider. The fold
     runs on both paths unchanged; `drive_path` says which drove the replay.
     The temperature refusal stands on both (`OrderedRecord`).
 
@@ -976,11 +986,12 @@ def ordered_width_report(v_ion, tof, m_da, hc, period_us, *, label=None,
     period by construction, so this is the true-width estimator of record
     there (measured 2.77-6.79 against exogenous reads of 1.01-1.10; lab
     record, task 35). **What it is everywhere else**: a lower bound. The fold
-    removes everything not phase-locked at `period_us`, which is both the
-    estimator's own shared-drive walk (the artefact it exists to kill) and
-    any real aperiodic envelope-following width -- inseparably, so a folded
-    ~1 on a non-gated condition does not certify a canonical width (measured:
-    folded 1.022 where the true width is >= 1.284; lab record, tasks 54, 58).
+    removes everything not phase-locked at `period_us`, which includes the
+    ion's aperiodic envelope-following width -- the ensemble mean following
+    the shared drive, whose pooled size is the ordered width -- so a folded
+    ~1 on a non-gated condition says only that nothing is locked at that
+    period, never that the width is canonical (measured: folded 1.022 at
+    70 V, where the ordered width is 2.57; lab record, tasks 58, 125, 142).
 
     `period_us` is the **programmed** modulation period (the gate period on
     the gated class) and must be passed explicitly. Never a carrier period
@@ -993,11 +1004,12 @@ def ordered_width_report(v_ion, tof, m_da, hc, period_us, *, label=None,
     **No temperature is ever reported** -- the returned `OrderedRecord`
     refuses temperature keys with the explanation, and there is no tier
     stamp: the tier ladder is temperature vocabulary. The mean is
-    `u_mean_replay` (J/ion, rate-weighted, named for what it is); the phase
-    profile is `phase_u` (J/ion). `sig_ratio_pooled_naive` is quarantined as
-    a diagnostic -- the un-folded pooled value, kept so the size of the walk
-    the fold removes stays visible (reads 1.47-2.49 on stationary nulls
-    where the folded estimator reads 0.98-1.02).
+    `u_mean_replay` (J/ion, named for what it is; rate-weighted on a
+    collision record); the phase profile is `phase_u` (J/ion).
+    `sig_ratio_pooled_naive` is the un-folded pooled value on the collision
+    stream, kept as a diagnostic of what the fold cannot see -- the ordered
+    width, read rate-weighted (1.47-2.49 on stationary plateaus at 5-70 V
+    where the fold reads 0.98-1.02; lab record, tasks 35, 142).
 
     Gate interactions: `segment` is a `segment_gate` verdict, computed here
     if not passed, and attached as **context that decides nothing**. On a

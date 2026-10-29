@@ -616,12 +616,25 @@ for the sampled update.
 ### Ordered replay
 *Also:* chronological replay
 
-Driving one internal energy ensemble through the recorded collisions in their original order,
-rather than resampling them.
+Driving one internal energy ensemble through one flight's velocity history in its original order,
+rather than resampling it.
 
-It keeps the time structure an exogenous resampling destroys, so on a programmed periodic drive it
-recovers width that an independent resampling cannot see. Its driving pool is the recorded one,
-which is collision-weighted by construction, so it reports a width and never a temperature.
+It keeps the time structure an exogenous resampling destroys. Every member of the ensemble shares
+the one drive, so the ensemble follows the ion's own velocity history, and pooled over time the
+replay is the ion's [ordered width](reported-quantities.md#ordered-width); folded at a programmed
+period it is the [phase-locked width](#phase-fold), which on a programmed periodic drive recovers
+width that an independent resampling cannot see. The drive comes by one of two
+[paths](reported-quantities.md#ambient-path-ambient_path). From a flight's
+[time stream](#time-stream-row_is) the updates fire at the file's own collision rate on the
+time-sampled velocity, and the pooled width is the ordered width itself. From the collision
+record, one update per recorded collision, the drive is collision-weighted, so the pooled width
+reads wider than the ordered width and the replay's mean is biased high. On a collision record it
+therefore reports widths and never a temperature, and no reweighting can change that because the
+update carries state; on a time stream that ground is absent, but the record still reports no
+temperature, leaving it to the windowed and steady-state estimators that carry a correction tier.
+
+**Not to be confused with** ordered driving, which moves independent ions in the trap's field and
+needs no recording.
 
 **Where it enters:** `pyrometer.timeseries.ordered_width_report`, `pyrometer.timeseries.ordered_trace`.
 
@@ -636,11 +649,12 @@ dynamics, with the exogenous internal-energy update fired on each ion's current 
 condition's own collision rate. The width it gives is the [ordered width](reported-quantities.md#ordered-width);
 the same machinery with each update reading another ion's velocity at the same instant is the
 shuffled-ordering control, the i.i.d. limit, which reads 1.00 wherever the exogenous estimator
-does. Unlike the ordered replay it needs no recording and has no shared-drive walk, since every
-ion has its own trajectory.
+does. Unlike the ordered replay it needs no recording, and every ion has its own trajectory
+rather than one shared drive; read off a flight's time stream, the ordered replay gives the same
+width.
 
-**Not to be confused with** the ordered replay, which drives one ensemble through a recording's
-collisions, or with self-consistent driving, which has recoil feedback and cannot hold a trapped
+**Not to be confused with** the ordered replay, which drives one ensemble through one recorded
+flight's velocity history, or with self-consistent driving, which has recoil feedback and cannot hold a trapped
 ion.
 
 **Where it enters:** `pyrometer.sc.ORDERED_WIDTHS`, `pyrometer.sc.ordered_width`.
@@ -653,7 +667,9 @@ into a part within each phase and a part between phases.
 
 `σ²_folded = σ²_within + σ²_between`. The period is the one the waveform was programmed with,
 never one estimated from the data. The folded width sees only width that is phase-locked to that
-period, so on any other condition it is a lower bound.
+period, so on any other condition it is a lower bound: on a stationary plateau folded at an
+arbitrary period it reads close to 1, which says that nothing is locked to that period, not that
+the width is canonical, while the same replay pooled without the fold gives the ordered width.
 
 **Where it enters:** `pyrometer.timeseries.ordered_width_report`.
 
