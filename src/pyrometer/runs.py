@@ -12,6 +12,17 @@ The decode is mainspring's; nothing here re-implements it.
 (`uv sync --extra clockwork`), imported only when a run is opened, so
 `import pyrometer.runs` works without it and `open_run` says what to install.
 
+**Arrival profiles are mainspring's too.** `Run.arrival_profile` is
+`mainspring.analysis.summed_profile` over the raw frames of the repetitions
+the caller names, and `Run.summed_arrival_profile` the same over the summed
+file's one frame; `window_sum` reads a channel's sum inside its arrival
+window off such a profile, `smooth_profile` is `gaussian_smooth` at the
+profile's own tick, and `arrival_statistics` reads mainspring's `centroid`,
+`fwhm`, `median`, `rise_10_90` and `local_maxima` on that smoothed profile.
+Nothing here chooses a width: the smoother's sigma and the maxima floor are
+required at every call, as they are upstream, and travel in the result
+(lab record, task 146; mainspring 1.15.0).
+
 **FALKOR-era files are refused, and stay with `pyrometer.uimf`.** This is
 scope, not a decode defect: this module reads what clockwork writes, and the
 older files keep the frozen reader their archived numbers were produced with.
@@ -310,6 +321,139 @@ class Run:
         for _, sf in self.iter_repetitions():
             np.add.at(acc, sf.bin_index, sf.intensity.astype(np.int64))
         return acc
+
+    # -- arrival profiles, through mainspring.analysis -------------------
+
+    def arrival_profile(self, mz_window, repetitions):
+        """The arrival-time profile of `mz_window` summed over `repetitions`,
+        from the raw file: a mainspring `ScanProfile` -- `values` per scan
+        (float64, read-only), `tick_ms` (one scan, `AverageTOFLength`), and
+        `frames`, the raw frame numbers summed.
+
+        `mainspring.analysis.summed_profile` over the raw frames of the
+        repetitions given, in the order given: every stored point whose m/z
+        lies in `(lo, hi)`, ends included, through each frame's own
+        calibration, summed scan by scan. Which repetitions make the run --
+        every one, or a first one left out -- is the caller's convention, so
+        `repetitions` is required; `repetition_frames()` lists them. Raises
+        `RunError` without a raw file, for an unknown repetition and for an
+        empty set, and lets `summed_profile`'s `ValueError` through for a
+        window that is not a finite ascending pair (lab record, task 146).
+        """
+        frames = self.repetition_frames()
+        ks = [int(k) for k in repetitions]
+        if not ks:
+            raise RunError(f"{self.provenance.raw_path}: an arrival profile "
+                           "needs at least one repetition")
+        missing = [k for k in ks if k not in frames]
+        if missing:
+            raise RunError(f"{self.provenance.raw_path}: no repetition(s) "
+                           f"{missing[:5]}")
+        with self._reading():
+            return _ma().summed_profile(self._raw, [frames[k] for k in ks],
+                                        mz_window)
+
+    def summed_arrival_profile(self, mz_window):
+        """The same profile from the summed file's one frame: every
+        repetition the writer summed, through the summed frame's calibration.
+        Equal to `arrival_profile` over every repetition wherever the two
+        files agree (`summed_bins` against `sum_repetitions`)."""
+        with self._reading():
+            return _ma().summed_profile(self._summed,
+                                        self._summed.frame_numbers(), mz_window)
+
+
+# -- reading a profile ----------------------------------------------------
+
+def _ma():
+    """`mainspring.analysis` (mainspring 1.15.0), imported on first use."""
+    try:
+        import mainspring.analysis as ma
+    except ImportError as exc:
+        raise RunError(_EXTRA_HINT) from exc
+    return ma
+
+
+def _profile_values(profile):
+    values = np.asarray(getattr(profile, "values", profile), dtype=np.float64)
+    if values.ndim != 1:
+        raise ValueError(f"a profile is one-dimensional, not of shape {values.shape}")
+    return values
+
+
+def window_sum(profile, scan_window):
+    """The intensity of `profile` inside `scan_window`: a channel's sum inside
+    its arrival window.
+
+    `scan_window` is `(lo, hi)` in scans of the profile's own axis, both ends
+    included, as the arrival windows of an inventory are stated; a window
+    relative to a mark (a guard-off scan) is shifted onto the axis by the
+    caller before it is passed, and a channel read over its whole arrival
+    passes `(0, values.size - 1)`. The window is clipped to the profile, so a
+    window lying wholly outside it sums to 0; one in the wrong order is
+    refused. `profile` is a `ScanProfile` or a one-dimensional array. The sum
+    is float64 over stored intensities, so it is exact for integer counts
+    (lab record, task 146).
+    """
+    values = _profile_values(profile)
+    lo, hi = (int(v) for v in scan_window)
+    if lo > hi:
+        raise ValueError(f"scan_window must be (lo, hi) with lo <= hi, not "
+                         f"{scan_window!r}")
+    return float(values[max(lo, 0):hi + 1].sum())
+
+
+def smooth_profile(profile, *, sigma_ms):
+    """`profile` smoothed by `mainspring.analysis.gaussian_smooth` at the
+    profile's own tick, with sigma = `sigma_ms`.
+
+    Returns a `ScanProfile` with the same `tick_ms` and `frames`. `sigma_ms`
+    is required, as it is upstream: no width is chosen here, and the width a
+    statistic was read at is stated at every use and recorded beside it
+    (`arrival_statistics` carries it). The smoother is zero-padded and
+    non-negative: it cannot ring, and intensity within 5 sigma of either end
+    is partly smoothed out through it.
+    """
+    ma = _ma()
+    values = ma.gaussian_smooth(_profile_values(profile), tick_ms=profile.tick_ms,
+                                sigma_ms=sigma_ms)
+    values.flags.writeable = False
+    return ma.ScanProfile(values=values, tick_ms=profile.tick_ms,
+                          frames=profile.frames)
+
+
+_STATISTICS = ("centroid", "fwhm", "median", "rise_10_90")
+
+
+def arrival_statistics(profile, *, sigma_ms, maxima_fraction):
+    """The arrival statistics of `profile`, read on `smooth_profile(profile,
+    sigma_ms=sigma_ms)` with mainspring's definitions: `centroid` (over the
+    half-maximum run around the peak), `fwhm`, `median`, `rise_10_90` (the
+    leading edge's 10-90 % rise) and `local_maxima` (every local maximum at
+    or above `maxima_fraction` of the largest value).
+
+    Both keywords are required, as upstream: the width and the floor are the
+    caller's at every use. Returns a dict carrying `sigma_ms`, `tick_ms`,
+    `maxima_fraction` and `frames` beside each statistic in scans
+    (`<name>_scans`) and in ms (`<name>_ms`: a position from scan 0, or a
+    width). A statistic of a profile with nothing above zero is `None`, and
+    `local_maxima` a list (lab record, task 146).
+    """
+    ma = _ma()
+    smoothed = smooth_profile(profile, sigma_ms=sigma_ms)
+    values = smoothed.values
+    out = {"sigma_ms": float(sigma_ms), "tick_ms": smoothed.tick_ms,
+           "maxima_fraction": float(maxima_fraction),
+           "frames": list(smoothed.frames)}
+    for name in _STATISTICS:
+        scans = getattr(ma, name)(values)
+        out[name + "_scans"] = scans
+        out[name + "_ms"] = smoothed.ms(scans)
+    maxima = ma.local_maxima(values, fraction=maxima_fraction)
+    out["local_maxima_scans"] = None if maxima is None else maxima.tolist()
+    out["local_maxima_ms"] = (None if maxima is None
+                              else smoothed.ms(maxima).tolist())
+    return out
 
 
 # -- opening ----------------------------------------------------------------

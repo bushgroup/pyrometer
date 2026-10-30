@@ -1338,10 +1338,15 @@ check_true("pyrometer.runs imports with or without mainspring", True)
 if _mu is None:
     check_true("without mainspring, open_run names the extra to install",
                _refuses(lambda: runs.open_run("x.summed.uimf"), runs.RunError))
+    check_true("without mainspring, smoothing a profile names the extra too",
+               _refuses(lambda: runs.smooth_profile(None, sigma_ms=1.0), runs.RunError))
+    check_true("window_sum needs no mainspring: it reads an array",
+               runs.window_sum(np.array([1.0, 2.0, 4.0]), (1, 5)) == 6.0)
     SKIPPED.append("clockwork run round trip skipped -- needs the clockwork "
                    "extra (uv sync --extra clockwork)")
 else:
     import hashlib
+    import mainspring.analysis as _ma
     from mainspring.uimf.writer import ParamDef
     _tmp = tempfile.mkdtemp(prefix="pyrometer-runs-")
     _g = rng.stream("check-public-runs")
@@ -1456,6 +1461,105 @@ else:
         check_true("binned_spectrum has no default per_point_offset",
                    _refuses(lambda: _run.binned_spectrum(4.0, 9.0, 0.01),
                             TypeError))
+        # The arrival-profile layer (mainspring.analysis, 1.15.0): an m/z
+        # window's intensity per scan, summed over the repetitions named.
+        # The truth is built here from the synthetic points through
+        # pyrometer.uimf's calibrator, scan by scan, with nothing shared
+        # with the reader but the window's edges.
+        _plo, _phi = 4.5, 7.5
+        _pw = (_cal.bin_to_mz(np.arange(_RB)) >= _plo) & \
+              (_cal.bin_to_mz(np.arange(_RB)) <= _phi)
+
+        def _truth_profile(reps):
+            prof = np.zeros(_RSCANS)
+            for k in reps:
+                for s, (b, v) in _reps[k].items():
+                    prof[s] += v[_pw[b]].sum()
+            return prof
+
+        _all = _run.arrival_profile((_plo, _phi), [1, 2, 3])
+        check_true("the window holds signal in more than one scan and leaves some out",
+                   _truth_profile([1, 2, 3]).sum() > 0
+                   and (_truth_profile([1, 2, 3]) > 0).sum() > 1
+                   and _truth_profile([1, 2, 3]).sum() < _truth[_pw].sum() + 1
+                   and _truth[~_pw].sum() > 0)
+        check_true("arrival_profile over every repetition equals the truth, scan "
+                   "by scan, bit for bit",
+                   np.array_equal(_all.values, _truth_profile([1, 2, 3]))
+                   and _all.values.size == _RSCANS)
+        check_true("arrival_profile over one repetition is that repetition's",
+                   np.array_equal(_run.arrival_profile((_plo, _phi), [2]).values,
+                                  _truth_profile([2])))
+        check_true("the repetitions' profiles sum to the summed file's, bit for bit",
+                   np.array_equal(_run.summed_arrival_profile((_plo, _phi)).values,
+                                  _all.values))
+        check_true("a profile carries the scan tick in ms and the frames summed",
+                   _all.tick_ms == _RTOF * 1e-6 and _all.frames == (1, 2, 3)
+                   and not _all.values.flags.writeable)
+        check_true("the frames summed are the ones named: no default repetition set",
+                   _refuses(lambda: _run.arrival_profile((_plo, _phi)), TypeError)
+                   and _refuses(lambda: _run.arrival_profile((_plo, _phi), []),
+                                runs.RunError)
+                   and _refuses(lambda: _run.arrival_profile((_plo, _phi), [1, 9]),
+                                runs.RunError))
+        # window_sum: a channel's sum inside its arrival window, ends included,
+        # clipped to the profile, refused in the wrong order.
+        _tp = _truth_profile([1, 2, 3])
+        check("window_sum includes both ends of the scan window",
+              runs.window_sum(_all, (2, 7)), float(_tp[2:8].sum()), 0.0)
+        check("window_sum over the whole axis is the window's total",
+              runs.window_sum(_all, (0, _RSCANS - 1)), float(_tp.sum()), 0.0)
+        check("a window past the ends is clipped to the profile",
+              runs.window_sum(_all, (-50, 500)), float(_tp.sum()), 0.0)
+        check("a window wholly outside the profile sums to zero",
+              runs.window_sum(_all, (100, 200)), 0.0, 0.0)
+        check_true("a window in the wrong order is refused",
+                   _refuses(lambda: runs.window_sum(_all, (7, 2)), ValueError))
+        # smooth_profile and arrival_statistics: mainspring's smoother and
+        # statistics, the width and the floor required at every call. On a
+        # Gaussian of known width the statistics read mainspring's values.
+        _gs, _gc = 12.0, 300
+        _gx = np.arange(1000, dtype=float)
+        _gauss = _ma.ScanProfile(values=np.exp(-0.5 * ((_gx - _gc) / _gs) ** 2),
+                                 tick_ms=0.062, frames=(1,))
+        _st = runs.arrival_statistics(_gauss, sigma_ms=0.062, maxima_fraction=0.5)
+        check("centroid of a Gaussian profile (scans)", _st["centroid_scans"], _gc, 0.01)
+        check("median of a Gaussian profile (scans)", _st["median_scans"], _gc, 1.0)
+        check("fwhm of a Gaussian profile (scans), 2.355 sigma after a 1-scan smooth",
+              _st["fwhm_scans"], 2.3548 * np.hypot(_gs, 1.0), 0.05)
+        check("rise_10_90 of a Gaussian flank (scans), 1.6869 sigma",
+              _st["rise_10_90_scans"], 1.6869 * np.hypot(_gs, 1.0), 0.05)
+        check_true("one local maximum, at the peak, and the ms values are scans times "
+                   "the tick",
+                   _st["local_maxima_scans"] == [float(_gc)]
+                   and _st["local_maxima_ms"] == [_gc * 0.062]
+                   and _st["centroid_ms"] == _st["centroid_scans"] * 0.062
+                   and _st["fwhm_ms"] == _st["fwhm_scans"] * 0.062)
+        check_true("the statistics carry the width and the floor they were read at",
+                   _st["sigma_ms"] == 0.062 and _st["tick_ms"] == 0.062
+                   and _st["maxima_fraction"] == 0.5 and _st["frames"] == [1])
+        check_true("no default width, no default floor: sigma_ms and maxima_fraction "
+                   "are required",
+                   _refuses(lambda: runs.smooth_profile(_gauss), TypeError)
+                   and _refuses(lambda: runs.arrival_statistics(_gauss, sigma_ms=1.0),
+                                TypeError)
+                   and _refuses(lambda: runs.arrival_statistics(_gauss,
+                                                                maxima_fraction=0.5),
+                                TypeError)
+                   and _refuses(lambda: runs.arrival_statistics(_gauss, 1.0, 0.5),
+                                TypeError))
+        _sm = runs.smooth_profile(_gauss, sigma_ms=0.062 * 4)
+        check("smoothing preserves the area away from the ends",
+              float(_sm.values.sum()), float(_gauss.values.sum()), 1e-9)
+        check_true("smoothing keeps the tick and the frames, and widens the peak",
+                   _sm.tick_ms == 0.062 and _sm.frames == (1,)
+                   and _ma.fwhm(_sm.values) > _ma.fwhm(_gauss.values))
+        check_true("an empty profile reads None for every statistic",
+                   all(runs.arrival_statistics(
+                       _ma.ScanProfile(values=np.zeros(50), tick_ms=0.062, frames=(1,)),
+                       sigma_ms=0.1, maxima_fraction=0.5)[k] is None
+                       for k in ("centroid_scans", "fwhm_ms", "median_scans",
+                                 "rise_10_90_ms", "local_maxima_scans")))
         check_true("provenance carries the method, its hash, and the digitizer",
                    _p.method == {"schema_version": 2,
                                  "metadata": {"name": "synthetic"}}

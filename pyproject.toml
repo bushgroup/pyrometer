@@ -17,7 +17,7 @@ dependencies = [
 # raw per-repetition files need. Install with `uv sync --extra clockwork`.
 [project.optional-dependencies]
 clockwork = [
-    "mainspring[fast] @ git+https://github.com/bushgroup/mainspring@v1.13.0",
+    "mainspring[fast] @ git+https://github.com/bushgroup/mainspring@v1.15.0",
 ]
 
 # Not runtime dependencies -- the four above stay four. These are what
