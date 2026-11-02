@@ -510,28 +510,35 @@ def _bk1tw10_sweep_cases():
 #
 # Two things they contribute that nothing else in CASES can:
 #
-#   * **positive `excess_K` on real data** (+0.019 to +0.081), mirroring the
+#   * **positive `excess_K` on real data** (+0.017 to +0.087), mirroring the
 #     stationary axis's -0.005 to -0.082 at the same `T_amb_E`. Before these,
 #     `mixture-0.30` was the only tail-heavy case in the set at all, and it is
 #     synthetic.
 #   * **a real case where the exogenous pipeline is wrong by a factor of
-#     several.** `sigma_u/sigma_B` reads 1.007-1.095 from the i.i.d. ambient MC
+#     several.** `sigma_u/sigma_B` reads 1.013-1.105 from the i.i.d. ambient MC
 #     while the true internal width, measured by carrying one ensemble through
-#     the real chronological collision sequence and phase-folding it, is
-#     2.77-6.78. Every prior real case had those two agreeing at ~1.
+#     the real chronological sequence and phase-folding it, is 2.52-7.13.
+#     Every prior real case had those two agreeing at ~1.
+#
+# Values are the files of record (the set re-flown with pre-collision rows and
+# a time stream; lab record, task 151): the ambient values and the replay's
+# drive on the time stream (`physics.AMBIENT_PATH_TIME`), the shape statistics
+# on the recorded pool. Driven once per recorded collision instead, the fold
+# reads 0.2-0.4 off on these conditions.
 #
 # **`Z_K` is not usable to rank these and `classify` mislabels the deepest
-# one.** It reads +5.3 / +4.4 / +3.2 as `excess_K` rises +0.019 / +0.051 /
-# +0.081 -- anti-correlated, because the Z-score's noise floor grows with the
-# pool's own spread. On the hand-built composition control the 5<->70 gate
-# falls to +2.8 and classifies `boltzmann` at `excess_K` = +0.086. Roles below
-# are therefore assigned on `excess_K`, and CLAUDE.md's "compare conditions on
-# excess_K" rule extends to classification on this branch.
+# one.** It reads +4.4 / +4.0 / +3.0 as `excess_K` rises +0.017 / +0.051 /
+# +0.087 -- anti-correlated, because the Z-score's noise floor grows with the
+# pool's own spread -- and the 5<->70 gate classifies `boltzmann` (on the
+# first recording it was the hand-built composition control that did, at
+# `excess_K` = +0.086). Roles below are therefore assigned on `excess_K`, and
+# CLAUDE.md's "compare conditions on excess_K" rule extends to classification
+# on this branch.
 _BK_GATE_ROLE = {20: "mild", 40: "moderate", 70: "extreme"}
-_BK_GATE_ZK = {20: +5.3, 40: +4.4, 70: +3.2}
-_BK_GATE_EXCESS = {20: +0.0192, 40: +0.0508, 70: +0.0813}
-_BK_GATE_SIG_EXO = {20: 1.007, 40: 1.047, 70: 1.095}
-_BK_GATE_SIG_TRUE = {20: 2.77, 40: 4.72, 70: 6.78}
+_BK_GATE_ZK = {20: +4.4, 40: +4.0, 70: +3.0}
+_BK_GATE_EXCESS = {20: +0.0170, 40: +0.0508, 70: +0.0870}
+_BK_GATE_SIG_EXO = {20: 1.013, 40: 1.039, 70: 1.105}
+_BK_GATE_SIG_TRUE = {20: 2.52, 40: 4.58, 70: 7.13}
 
 
 def _bk_gate_cases():
@@ -541,10 +548,9 @@ def _bk_gate_cases():
     ladder conditions at the 5<->40 gate (P = 1, 20, 800 us) stay registered
     datasets but not benchmark cases -- the same call `BK_DENSE_GUARDS` gets:
     they exist to test the slow-gate assumption (`sigma_u/sigma_B` true runs
-    0.94 -> 3.59 -> 4.72 -> 4.67 across that ladder), not to add mechanism
-    coverage, and P = 1 us is a numerical control rather than an instrument
-    setting. Their numbers are in
-    the task 35 results.json (lab record).
+    0.95 -> 3.24 -> 4.58 -> 4.60 across that ladder on the time-stream drive),
+    not to add mechanism coverage, and P = 1 us is a numerical control rather
+    than an instrument setting. Their numbers are in the lab record (task 151).
     """
     out = []
     for g in (20, 40, 70):
@@ -732,7 +738,8 @@ CASES = {c.key: c for c in [
 # BK-gate-5to40V added 2026-08-23 (task 35). The first REAL tail-heavy
 # condition in the project, and the first real case anywhere in CORE_SET where
 # the exogenous pipeline and the truth disagree by more than the noise floor:
-# sigma_u/sigma_B 1.047 exogenous against 4.72 true. Every other CORE_SET
+# sigma_u/sigma_B 1.039 exogenous against 4.58 true (files of record, task
+# 151; 1.047 against 4.72 on the first recording). Every other CORE_SET
 # member has those agreeing at ~1, which is precisely why a set built only from
 # them would license "canonical width" far past where it holds. The middle gate
 # rather than 5<->70 for the usual set-minimality reason, and because it is the

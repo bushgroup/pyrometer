@@ -412,8 +412,9 @@ different size are not comparable.
 conditions on `excess_K`.
 
 **Valid when:** off the tail-heavy branch. On a gated temperature mixture `Z_K` falls as the
-mixture deepens, and `classify` returned `boltzmann` at an `excess_K` of +0.086 (lab record,
-task 35), so there not even its sign is safe.
+mixture deepens, and `classify` has returned `boltzmann` on the deepest gate in both recordings
+of the gated set, at an `excess_K` of +0.086 and +0.087 (lab record, tasks 35 and 151), so there
+not even its sign is safe.
 
 ### Collision-ensemble difference, `dT_coll`
 *Also:* `T_coll_E`

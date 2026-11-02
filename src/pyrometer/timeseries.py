@@ -984,8 +984,12 @@ def ordered_width_report(v_ion, tof, m_da, hc, period_us, *, label=None,
     is**: on a gated condition -- programmed modulation, physically pooled
     faster than the observable -- the width is phase-locked at the gate
     period by construction, so this is the true-width estimator of record
-    there (measured 2.77-6.79 against exogenous reads of 1.01-1.10; lab
-    record, task 35). **What it is everywhere else**: a lower bound. The fold
+    there (measured 2.52-7.13 on the time-stream drive against exogenous
+    reads of 1.01-1.11; lab record, task 151). On a gated condition the drive
+    path matters: one update per collision row over-represents the hot phase,
+    and the folded width reads 0.2-0.4 off the time-stream drive, all of it in
+    the between part, so pass `timestep=` there whenever the flight has one.
+    **What it is everywhere else**: a lower bound. The fold
     removes everything not phase-locked at `period_us`, which includes the
     ion's aperiodic envelope-following width -- the ensemble mean following
     the shared drive, whose pooled size is the ordered width -- so a folded

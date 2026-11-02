@@ -132,13 +132,14 @@ the i.i.d. width only beside the ordered one where it exists.
 
 **The temperature-mixture branch is real, but only under a gated guard.** A guard switched between
 two voltages with a period long against the ion's internal relaxation time produces a genuine
-mixture of temperatures, and on those conditions the exogenous estimator reads a width of 1.007 to
-1.095 where the true internal width is 2.77 to 6.78 (lab record, task 35). No stationary trap
+mixture of temperatures, and on those conditions the exogenous estimator reads a width of 1.013 to
+1.105 where the true internal width is 2.52 to 7.13 (lab record, task 151). No stationary trap
 condition in this project reaches that branch, and the branch is a property of the gate period
 rather than of the voltages: the same pair of voltages gated fast enough reads coherent. On a
 gated condition, report `T_u` and `T_amb_E`, take the width from
-`pyrometer.timeseries.ordered_width_report` at the programmed period, and do not read a `Z_K` sign
-as a verdict.
+`pyrometer.timeseries.ordered_width_report` at the programmed period, driven by the flight's time
+stream where it has one, weight the two levels by the time each is held rather than by their
+collision counts, and do not read a `Z_K` sign as a verdict.
 
 **The recording bias is removed, never reported.** A trajectory file writes a row when a collision
 happens, so fast ions are over-represented on the ion side only. Every reported number starts from
