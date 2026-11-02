@@ -810,6 +810,18 @@ how the published multiple-collision barrier measurements used here were made (S
 
 **Where it enters:** no public entry point (lab record, task 31).
 
+### Precursor rate, `k_P`
+*Also:* survival yield rate, `k_SY`, the two rates
+
+Two depletion rates the record keeps at every guard potential, read on the same rows.
+
+The precursor rate is `k_P = −d ln(P/M)/dt`, the precursor against a delivery monitor that measures
+the ion current the source delivers, read with no product term. The survival yield rate `k_SY` is
+minus the slope of `ln SY_dissoc` over the whole hold ladder, the rate every published survival
+yield study reports a counterpart of. They differ by the loss term.
+
+**Where it enters:** no public entry point (lab record, task 146).
+
 ### Free intercept
 *Also:* intercept
 
@@ -835,74 +847,114 @@ is kept as a continuity column.
 ### Adopted definition, `ln SY_dissoc`
 *Also:* `SY_dissoc`, the reported column
 
-The survival yield this project reports: the precursor over the precursor plus every identified
-dissociation product, with no m/z weighting.
+The survival yield this project reports: the precursor over the precursor plus every hold-formed
+dissociation product, at either charge, with no m/z weighting.
 
-`SY_dissoc = I_prec / (I_prec + Σ_c I_c)`, summed over the dissociative channels of the channel
-inventory of record, at the lower end of the denominator bracket and at a detector exponent of 1.
-Identified non-dissociative populations, such as the charge-reduced precursor and co-migrating
-material above the fragment mass ceiling, are claimed by channels but excluded from the sum.
+`SY_dissoc = I_prec / (I_prec + Σ_c I_c)`, summed over the product channels of the channel
+inventory of record at a detector exponent of 1, with the precursor read after the guard is
+switched off and net of the run's lower sideband, under the conventions set of record. Identified
+populations that are not hold-formed products, such as ions formed after the mobility separation,
+the precursor's own scattered signal, products formed in flight and the unclaimed intensity, are
+measured as excluded classes and left out of the sum. The low-m/z loss is carried beside the
+number as the loss term, never inside it. The definition was adopted on 2026-09-04 on an earlier
+inventory, with the sum at the lower end of the denominator bracket; on the record there is no
+bracket.
 
-**Where it enters:** no public entry point (lab record, tasks 85 and 96).
+**Where it enters:** no public entry point (lab record, tasks 85, 96 and 146).
 
 ### Channel inventory
-*Also:* inventory version, `corrected-v1`, `core`, `extended`, channel
+*Also:* inventory version, `tandem-hold-v1`, `corrected-v1`, `core`, `extended`, channel
 
 The versioned list of m/z windows that count as named products.
 
 Each channel is a named window, the windows are mutually disjoint, and each is labelled
 dissociative or not. A version is dated and never edited: a change is a new version, and every
-number states the version it was computed on. `corrected-v1` is the version of record.
+number states the version it was computed on. `tandem-hold-v1`, dated 2026-10-29, is the version of
+record: 18 channels, seven doubly charged losses that arrive with the precursor and eleven singly
+charged products. `corrected-v1`, `core` and `extended` are versions of the earlier acquisitions,
+and `corrected-v1` is the one the adopted definition was first measured on.
 
-**Where it enters:** no public entry point; `pyrometer.uimf.UimfFile.window_intensity` integrates
-each window (lab record, task 96).
+**Where it enters:** no public entry point (lab record, tasks 96 and 146); on the older files
+`pyrometer.uimf.UimfFile.window_intensity` integrates each window.
+
+### Conventions set, `tandem-conventions-v1`
+*Also:* conventions set, the six conventions
+
+The dated rules that fix how an intensity is read before it enters a survival yield.
+
+`tandem-conventions-v1`, adopted 2026-10-29, is the set of record. It fixes the ion unit, the
+sideband subtraction, which repetitions and frames are kept, the gate of record, the pair classes
+and the rest curve, and the time axis. Like an inventory version it is dated, and none of its rules
+moves a rate by more than a fraction of the rate's own error.
+
+**Where it enters:** no public entry point (lab record, task 146).
 
 ### Unassigned share
-*Also:* unassigned, residual
+*Also:* unassigned, residual, unclaimed intensity
 
 The recorded intensity that no channel of the inventory claims.
 
-`1 − (claimed intensity)/(grid total)`. It grows with guard potential and is partly resolvable
-peaks, such as secondary products, and partly a continuum; it is not a noise floor.
+On the record it is the unclaimed intensity, one of the excluded classes: measured on every run,
+largely a contaminant series present on the controls too, and never in the denominator. On the
+earlier acquisitions it was `1 − (claimed intensity)/(grid total)`, which grew with guard
+potential and was partly resolvable peaks, such as secondary products, and partly a continuum, and
+it set the upper end of the denominator bracket. It is not a noise floor.
 
-**Where it enters:** no public entry point (lab record, tasks 83 and 94).
+**Where it enters:** no public entry point (lab record, tasks 83, 94 and 146).
 
 ### Denominator bracket
 *Also:* `assigned`, `assigned_plus_unassigned`, assigned end
 
-The two defensible ends of the survival yield's denominator, quoted as a pair.
+The two ends of the survival yield's denominator on the earlier acquisitions, quoted as a pair.
 
-The `assigned` end sums the claimed dissociation products only; the `assigned_plus_unassigned` end
-adds the unassigned share back. The reported value sits at the `assigned` end, and the bracket is
-quoted beside the interval rather than inside it, because its upper end reproduces the recorded
-definition's barrier.
+The `assigned` end summed the claimed dissociation products only; the `assigned_plus_unassigned`
+end added the unassigned share back. The adopted value sat at the `assigned` end, and the bracket
+was quoted beside the interval rather than inside it, because its upper end reproduced the
+recorded definition's barrier. The definition of record has no bracket: what the upper end added is
+now an excluded class, measured on every run and never in the denominator. The bracket is the
+adoption's form, dated 2026-09-04.
 
-**Where it enters:** no public entry point (lab record, task 84).
+**Where it enters:** no public entry point (lab record, tasks 84 and 146).
 
 ### Floor rule
-*Also:* rule of record, saturation gate, saturation rule, detection floor
+*Also:* saturation gate, saturation rule, detection floor
 
-The per-condition rule that decides which hold durations enter the rate fit, dropping those where
-the precursor has run down to the detector's floor.
+The per-condition rule that decided which hold durations entered the rate fit on the earlier
+acquisitions, dropping those where the precursor had run down to the detector's floor.
 
-It has two tests: a progressive-flattening test on successive interval slopes, and a depth test on
+It had two tests: a progressive-flattening test on successive interval slopes, and a depth test on
 the precursor's own intensity against its detection floor, three times the median unassigned
-occupancy integrated over the precursor's window, file by file. The rule of record is that pair.
-Because it tests the precursor and not a ratio, it selects the same durations for every survival
-yield column.
+occupancy integrated over the precursor's window, file by file. Because it tested the precursor and
+not a ratio, it selected the same durations for every survival yield column. On the record it is
+replaced by the gate of record.
 
 **Not to be confused with** the gates of the width licence, or with the noise floor of an
 internal width.
 
 **Where it enters:** no public entry point (lab record, task 96).
 
+### Gate of record
+*Also:* row gate, ion unit
+
+The rule that decides which rows enter a rate on the record: a row enters when its net precursor is
+positive and at least nine ions, with its isotope envelope reported.
+
+Intensities are counted in ions at the ion unit, the number of detector counts one ion produces at
+the detector state of the campaign, so the gate and a row's Poisson variance are statements about
+ions. Like the floor rule before it, the gate tests the precursor and not a ratio, so the retained
+rows are the acquisition's and not the column's.
+
+**Not to be confused with** the gates of the width licence, or with the acquisition gate.
+
+**Where it enters:** no public entry point (lab record, task 146).
+
 ### Retained-duration set
 *Also:* retained set
 
 The hold durations the floor rule keeps for the rate fit at each guard potential.
 
-Under the rule of record it is one set for every column, because it is decided by the acquisition
-and not by the column.
+Under the floor rule it was one set for every column, because it was decided by the acquisition and
+not by the column; on the record the gate of record does the same row by row.
 
 **Where it enters:** no public entry point (lab record, task 96).
 
@@ -955,17 +1007,58 @@ return one. So the offset is always passed by name and recorded, never assumed.
 `pyrometer.runs.Run.binned_spectrum`.
 
 ### Upstream low-m/z deficit
-*Also:* census, turnover
+*Also:* census, turnover, pair census
 
 Light product ions missing from the spectrum for a reason other than the acquisition gate.
 
-The census is the fraction of files in which each channel is detected, binned by m/z; it shows no
-step at the acquisition gate. The turnover is how each detected channel falls with hold duration,
-and it is ordered by m/z. Together they locate the loss before the mass analyzer, as light products
-leaving the trap during the hold. No survival yield column corrects for it; the retention entries
-below price it.
+On the record it is measured at the hold position. Of the backbone cleavages the inventory counts
+through a detected heavy partner, 99.6 % of the light partners are unseen, and the turnover, how
+each detected channel falls with hold duration, is ordered in m/z at 27 of 27 guard potentials,
+lighter channels falling more. Together they place the loss in the hold, as light products leaving
+the trap. It is carried beside every survival yield rate as the loss term, and no column is
+corrected for it. On the earlier acquisitions the census was the fraction of files in which each
+channel was detected, with no step at the acquisition gate, and the deficit was priced by the
+retention entries below.
 
-**Where it enters:** no public entry point (lab record, tasks 85 and 91).
+**Where it enters:** no public entry point (lab record, tasks 85, 91 and 146).
+
+### Loss term, `L_lowmz`
+*Also:* low-m/z loss term
+
+How far the survival yield rate falls below the precursor rate, carried as a named term of the
+adopted definition.
+
+`L_lowmz = ln(k_P / k_SY)`, measured at each guard potential from the two rates and nothing else:
+a mass balance against the precursor rate. It is one-signed, sized per guard potential and
+re-measured on every acquisition, and it is stated beside every survival yield rate and never
+inside the reported column.
+
+**Where it enters:** no public entry point (lab record, task 146).
+
+### Missing fraction, `δ`
+*Also:* the missing half
+
+The fraction of the precursor's depletion that the detected products do not account for.
+
+`δ = 1 − k_SY / k_P`, measured at each guard potential from the two rates. It carries the same
+information as the loss term on a linear scale.
+
+**Where it enters:** no public entry point (lab record, task 146).
+
+### Readings (i) and (ii)
+*Also:* reading (i), reading (ii)
+
+The two accounts of the missing fraction that the files admit, which decide which rate is the
+dissociation rate.
+
+Under reading (i) the products are lost at birth and the precursor rate is the dissociation rate;
+under reading (ii) activated precursor is ejected from the hold without dissociating and the
+survival yield rate is. The record assigns neither and carries both rates on every row.
+
+**Not to be confused with** reading one and reading two of the literature comparison, under the
+rate gap, or with the fill readings.
+
+**Where it enters:** no public entry point (lab record, task 146).
 
 ### Duty-cycle term
 *Also:* orthogonal-acceleration duty cycle
@@ -1026,7 +1119,7 @@ that is a velocity exponent near 1 plus a separate charge term, and it enters no
 **Where it enters:** no public entry point (lab record, task 92).
 
 ### Charge-state term
-*Also:* charge term, `z^β`
+*Also:* charge term, `z^β`, `β`
 
 A detection efficiency that depends on charge rather than on m/z, and so survives the cancellation
 at `n = 1`.
@@ -1044,9 +1137,11 @@ detector gain. The term is quoted beside the number as a signed systematic.
 A correction is applied inside a reported number; a signed systematic is stated beside it with its
 sign and size and left out of it.
 
-The denominator bracket, the efficiency family, the charge-state term, the retention term and the
-class-level residual are all signed systematics beside the kinetic numbers, and none is part of the
-correction tiers, which price only the internal-temperature estimator.
+On the record the terms beside the kinetic numbers are the loss term, the fill structure, the
+packet-size term, the depth of the survival yield read, the excluded classes, the six conventions
+and the detection response. None is part of the correction tiers, which price only the
+internal-temperature estimator. On the earlier acquisitions the list was the denominator bracket,
+the efficiency family, the charge-state term, the retention term and the class-level residual.
 
 **Where it enters:** `pyrometer.physics.CORRECTION_TIERS` defines what the tiers do cover.
 
@@ -1139,12 +1234,15 @@ is detected.
 ### Retention rules
 *Also:* the two rules
 
-The two ways of applying the retention correction: to every file, or only where the retention
-fraction is at least 0.05.
+The two ways the simulated hazard model applied the retention correction on the earlier
+acquisitions: to every file, or only where the retention fraction is at least 0.05.
 
-They shift the barrier in opposite directions, so both are reported or neither.
+They shifted the barrier in opposite directions, so both were reported or neither. On the record
+no channel is divided by a retention: the loss is measured as a mass balance at the hold position
+and carried as the loss term. The rules are the hazard model's, dated to the acquisitions at the
+travelling-wave tee that it was flown for.
 
-**Where it enters:** no public entry point (lab record, task 91).
+**Where it enters:** no public entry point (lab record, tasks 91 and 146).
 
 ### Floor-matched reading
 *Also:* the two readings, full-pipeline reading
@@ -1152,8 +1250,8 @@ They shift the barrier in opposite directions, so both are reported or neither.
 A historical pair: the full pipeline against the same pipeline with an earlier retained-duration
 set held fixed.
 
-The pair was needed only while the floor rule cut on survival yield depth. Under the rule of record
-the two coincide.
+The pair was needed only while the floor rule cut on survival yield depth. Under its re-expression on
+the precursor's own intensity the two coincide.
 
 **Not to be confused with** reading one and reading two of the literature comparison, under the
 rate gap.

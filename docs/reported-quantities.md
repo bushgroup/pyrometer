@@ -490,8 +490,9 @@ actual internal-energy distribution, at a stated threshold energy.
 microcanonical rate `⟨k(E)⟩` of the steady-state distribution, with the same RRKM rate model on
 both sides so that every prefactor cancels. On a canonical distribution it equals `T_u`, and on a
 wider one it sits above it by an amount that grows with the threshold. Across 13 Boltzmann and
-coherent conditions it agreed with `T_u` to within −0.72 to +0.28 K at the measured dissociation
-barrier (lab record, task 16).
+coherent conditions it agreed with `T_u` to within −0.65 to +0.28 K at the lower of the two
+Eyring terms the calibrant's measured dissociation kinetics carries, and to within 1.41 K at the
+higher, which is the bound it is quoted at (lab record, tasks 16 and 148).
 
 **Not to be confused with** `T_u`, which is a mean and says nothing about the tail a rate is
 sensitive to.
