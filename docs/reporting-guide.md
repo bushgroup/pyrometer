@@ -97,8 +97,12 @@ model, which moves the ion under the drive and lets it recoil at every collision
 overestimates the steady-state internal temperature by +2.3 to +4.7 % (`pyrometer.sc.BAND`) of the
 excess over the gas temperature on coherent and Boltzmann-type driving. That band is quoted beside
 a tier-2 number as a systematic and is never applied to it. Where a condition is licensed and its
-own residual has been measured, tier 3 removes it instead; 28 conditions (`pyrometer.sc.CORRECTIONS`)
-carry such a measurement, all on one 2+ bradykinin guard axis. A condition outside the store can
+own residual has been measured, tier 3 removes it instead; 65 conditions (`pyrometer.sc.CORRECTIONS`)
+carry such a measurement, all on one 2+ bradykinin guard axis flown in two geometries: 28 in the
+stock potential arrays, and 37 in the hold region (region 5 of SLIMPHONY's boards with both of its
+junctions), whose case names begin `hold-`. The geometry is read off the name
+(`pyrometer.sc.geometry_of`), and a table or fit holds rows of one geometry only:
+`pyrometer.mc.resolve_tier` refuses a set that spans two. A condition outside the store can
 carry its own measurement in a sidecar file (`pyrometer.sc.load_correction`), whose recorded
 licence is the licence of record in the same way; the worked example below does. Above about 740 K of driving the
 measured residuals start to exceed the band's ceiling (lab record, task 70), so there a tier-3

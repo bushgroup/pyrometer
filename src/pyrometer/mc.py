@@ -732,6 +732,9 @@ def recorded_pool_report(v_ion, m_da, hc, label, *, n_ens=10000,
 # correction), or an `sc.Correction` object -- the last for a condition
 # outside the store that carries its own sidecar (`sc.load_correction`). An
 # object's recorded licence is the licence of record, exactly as a key's is.
+# A key names its geometry: a bare name is the stock arrays', a `hold-` name
+# (or a `pyrometer.data` key with `-hold `) the hold region's (lab record,
+# task 171), and a set may not span two.
 # ---------------------------------------------------------------------------
 
 def _case_correction(case):
@@ -752,18 +755,43 @@ def resolve_tier(cases, tier="auto"):
     never reach tier 3. Returns a dict carrying the resolved level, what each
     case could have reached on its own (keyed by case name), and -- when
     `tier="auto"` had to fall back -- why.
+
+    A set is of one geometry (`sc.geometry_of`): cases that span the stock
+    arrays and the hold region raise `ValueError`, at every tier, because no
+    table holds both.
     """
     from . import physics, sc
     cases = list(cases)
     per_case = {}
     zone_reason = ("undetermined: onset zone, realization-dependent "
                    "(lab record, task 124)")
+    refused = {}
+    for key, rec in sc.REALIZATION_REFUSED.items():
+        for name in (key,) + tuple(rec.get("datasets", ())):
+            refused[name] = ("refused: {} of {} realizations licensed, replication "
+                             "{} (lab record, task 171)".format(
+                                 sum(rec["licensed"]), rec["n"],
+                                 rec["replication"]))
+    geometries = {}
+    for c in cases:
+        if c is None:
+            continue
+        label, corr = _case_correction(c)
+        geometries.setdefault(sc.geometry_of(corr if corr is not None else label),
+                              []).append(label)
+    if len(geometries) > 1:
+        raise ValueError(
+            "one table, one geometry: these cases span {} ({}). Report each "
+            "geometry's rows in a table of its own (lab record, task 171)."
+            .format(sorted(geometries), geometries))
     for c in cases:
         c, corr = _case_correction(c)
         in_zone = (c in sc.ONSET_ZONE_REALIZATION_DEPENDENT
                    or (corr is not None
                        and corr.licence.get(sc.ONSET_ZONE_REASON, False)))
-        if corr is None:
+        if corr is None and c in refused:
+            per_case[c] = {"available": 2, "reason": refused[c]}
+        elif corr is None:
             per_case[c] = {"available": 2, "reason": "no measured correction"
                            + ("; " + zone_reason if in_zone else "")}
         elif not corr.licensed:

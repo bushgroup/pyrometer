@@ -36,16 +36,43 @@ PROVISIONAL = {
 }
 
 
+# The potential arrays a registered file was flown in. A table, a fit or a
+# tier-3 lookup holds rows of one geometry only (lab record, task 171); the
+# store's case names carry the same split (`pyrometer.sc.geometry_of`).
+GEOMETRIES = {
+    "stock": "the stock arrays: the documented sweeps' sim/standard.GEM "
+             "(ubq-6plus, bk-2plus and the sets built on them), on which the "
+             "record was flown until task 171",
+    "hold": "the hold region (data-project set hold-region-half-cell): region "
+            "5 of SLIMPHONY's boards with both junctions, flown at region 5's "
+            "rotation 0 in its tandem well (lab record, tasks 167, 169, 171); "
+            "the geometry of record since 2026-11-23",
+    "unrecorded": "no recorded potential arrays: the two legacy data-sample "
+                  "exports, whose workbench was never recorded, and synthetic "
+                  "files a check writes",
+}
+
+
 class Dataset:
     """One SIMION trajectory condition.
 
     `root` selects the tree: None is the lab repo's `data-sample/` (the two
     legacy files), "data-project" the documented generated sweeps.
+    `geometry` names the potential arrays the file was flown in, a key of
+    `GEOMETRIES`, and is required: a hold-region row never shares a table
+    with a stock row, so a dataset that does not say which it is cannot be
+    placed.
     """
 
     def __init__(self, key, fname, m_da, natoms, charge, ccs_A2,
-                 hc_profile="peptide", gas="n2", note="", root=None):
+                 hc_profile="peptide", gas="n2", note="", root=None,
+                 geometry=None):
+        if geometry not in GEOMETRIES:
+            raise ValueError(
+                "dataset {!r}: name its geometry, one of {} -- there is no "
+                "default (lab record, task 171)".format(key, sorted(GEOMETRIES)))
         self.key = key
+        self.geometry = geometry
         self.fname = fname
         self.m_da = m_da
         self.natoms = natoms
@@ -104,7 +131,7 @@ class Dataset:
 DATASETS = {
     d.key: d for d in [
         Dataset("BK 25Vguard", "trapped_BK_10Vamp_2.5Torr_25Vguard.parquet",
-                m_da=1060.56, natoms=150, charge=1, ccs_A2=245.0,
+                m_da=1060.56, natoms=150, charge=1, ccs_A2=245.0, geometry="unrecorded",
                 note="bradykinin+, TW-SLIM stationary wave, 2.5 Torr, 10 Vpp. "
                      "**NOT a single condition despite the filename**: the "
                      "file is a whole CLOCK activation sequence -- 5 V guard "
@@ -124,7 +151,7 @@ DATASETS = {
                      "real-data bound on, the project's assumed tens-of-us "
                      "equilibration."),
         Dataset("UBQ 25Vguard", "trapped_UBQ_10Vamp_2.5Torr_25Vguard.parquet",
-                m_da=8600.0, natoms=1237, charge=6, ccs_A2=1500.0,
+                m_da=8600.0, natoms=1237, charge=6, ccs_A2=1500.0, geometry="unrecorded",
                 note="ubiquitin 6+, TW-SLIM stationary wave, 2.5 Torr, "
                      "10 Vpp. Added 2026-08-18. **A whole CLOCK activation "
                      "sequence, not one condition** -- same structure and "
@@ -353,7 +380,7 @@ DATASETS.update({
         Dataset("UBQ-sweep {}Vgact".format(g),
                 "ubq-6plus/trajectories/" + _UBQ_SWEEP_STEM.format(g) + ".parquet",
                 m_da=8600.0, natoms=1237, charge=6, ccs_A2=1260.0,
-                root="data-project",
+                root="data-project", geometry="stock",
                 note=_UBQ_SWEEP_NOTE.format(guard=g)
                      + (" This is the sweep's control: _guard_act equals "
                         "_guard_init, and this set's TW-bias offset is 0.0, so "
@@ -431,7 +458,7 @@ DATASETS.update({
         Dataset("BK-sweep {}Vgact".format(g),
                 "bk-2plus/trajectories/" + _BK_SWEEP_STEM.format(g) + ".parquet",
                 m_da=1060.0, natoms=150, charge=2, ccs_A2=344.0,
-                root="data-project",
+                root="data-project", geometry="stock",
                 note=_BK_SWEEP_NOTE.format(guard=g)
                      + ("" if g not in BK_DENSE_GUARDS else
                         " Task 31 dense-arm condition (1 V steps over "
@@ -494,7 +521,7 @@ DATASETS.update({
         Dataset("BK1-sweep {}Vgact".format(g),
                 "bk-1plus/trajectories/" + _BK1_SWEEP_STEM.format(g) + ".parquet",
                 m_da=1060.56, natoms=150, charge=1, ccs_A2=314.6,
-                root="data-project",
+                root="data-project", geometry="stock",
                 note=_BK1_SWEEP_NOTE.format(guard=g)
                      + (" This is the sweep's control: _guard_act equals "
                         "_guard_init and this set's TW-bias offset is 0.0, "
@@ -514,7 +541,7 @@ DATASETS.update({
         "bk-1plus/trajectories/clock_6.3mm_spacing_3.44BK1_10Vamptw_"
         "0.0Vamptwoff_2.5Torr_25Vgact_120Vrfampact_943kHzrf_180degact.parquet",
         m_da=1060.56, natoms=150, charge=1, ccs_A2=344.0,
-        root="data-project",
+        root="data-project", geometry="stock",
         note="Matched-CCS control for task 36: 1+ bradykinin flown at "
              "bk-2plus's CCS (3.44 nm^2) instead of the literature 1+ value "
              "(3.146 nm^2, BK1-sweep's CCS), same guard (25 V), pressure "
@@ -597,7 +624,7 @@ DATASETS.update({
                 "bk-1plus-twbias-10/trajectories/"
                 + _BK1TW10_STEM.format(g) + ".parquet",
                 m_da=1060.56, natoms=150, charge=1, ccs_A2=314.6,
-                root="data-project",
+                root="data-project", geometry="stock",
                 note=_BK1TW10_NOTE.format(guard=g)
                      + (_BK1TW10_TRUNC_NOTE if g in BK1TW10_TRUNC_GUARDS
                         else ""))
@@ -682,9 +709,77 @@ DATASETS.update({
         "bk-2plus-gated/trajectories/"
         + _BKG_STEM.format(hi=hi, p=p, e=e) + ".parquet",
         m_da=1060.0, natoms=150, charge=2, ccs_A2=344.0,
-        root="data-project",
+        root="data-project", geometry="stock",
         note=_BKG_NOTE.format(hi=hi, p=p, e=e, n=3200.0 / p))
     for hi, p, e in BK_GATES
+})
+
+
+# ---------------------------------------------------------------------------
+# The record re-flown on the hold region (lab record, task 171; adopted
+# 2026-11-30): data-project/bk-2plus-hold/ and ubq-6plus-hold/, trajectory-only
+# sets whose arrays and program are hold-region-half-cell's. Every flight is
+# at region 5's rotation 0, in its tandem well, with the neighbours' waves
+# travelling; for the 5-70 V axis and ubiquitin that well is a modelling
+# choice. Each file is one realization and carries a time-stream companion.
+#
+# The keys carry the geometry (`-hold `) and the realization (` r<k>`), because
+# a condition here may have two. Everything else is the stock sets' condition:
+# bk-2plus's five segments at TW bias 10, ubq-6plus's three at TW bias 0, the
+# record's 15 800 us timing. A hold row is read in a table of hold rows only.
+BK_HOLD_NEW_GUARDS = (6, 7, 8, 9, 11, 12, 13, 14, 16, 17, 18, 19, 21, 22)
+BK_HOLD_GUARDS = tuple(sorted(BK_SWEEP_GUARDS + BK_DENSE_GUARDS + BK_EXTRA_GUARDS
+                              + BK_HOLD_NEW_GUARDS))
+# The kinetics ladder, flown twice (realizations 0 and 1).
+BK_HOLD_LADDER = (20,) + tuple(range(23, 47))
+UBQ_HOLD_GUARDS = UBQ_SWEEP_GUARDS
+
+
+def hold_key(ion, guard, rep=0):
+    """Registry key for one hold-region flight: `hold_key("BK", 35, 1)`."""
+    return "{}-hold {}Vgact r{}".format(ion, guard, rep)
+
+
+_HOLD_NOTE = (
+    "{ion}, {cond} **flown on the hold region** (hold-region-half-cell: region "
+    "5 of SLIMPHONY's boards with both junctions), at region 5's rotation 0, "
+    "in its tandem well (y = 27.131 mm), neighbours travelling; realization "
+    "{rep}. Read region 5's lateral axis as x: the guard-confinement axis is "
+    "vx here, not vy. {segments} The file's own condition.set names the "
+    "geometry; {extra}Conditions table and corrections to the embedded "
+    "blocks: data-project/{dset}/conditions.csv and workbench.md.")
+
+DATASETS.update({
+    hold_key("BK", g, r): Dataset(
+        hold_key("BK", g, r),
+        "bk-2plus-hold/trajectories/bk-g{:02d}-r{}.parquet".format(g, r),
+        m_da=1060.0, natoms=150, charge=2, ccs_A2=344.0,
+        root="data-project", geometry="hold",
+        note=_HOLD_NOTE.format(
+            ion="bradykinin 2+", rep=r, dset="bk-2plus-hold",
+            cond="bk-2plus's conditions (15 Vpp, TW bias 10.0 V, 3.0 Torr, "
+                 "RF 120 Vpp 943 kHz, CCS 3.44 nm^2), guard {} V,".format(g),
+            segments="Segments are bk-2plus's: T_PRE_BK / T_BIAS_BK / "
+                     "T_CLOCK_BK / T_BIAS2_BK / T_POST_BK.",
+            extra=("" if g not in BK_HOLD_NEW_GUARDS else
+                   "a guard the stock axis does not have. ")))
+    for g in BK_HOLD_GUARDS for r in ((0, 1) if g in BK_HOLD_LADDER else (0,))
+})
+DATASETS.update({
+    hold_key("UBQ", g): Dataset(
+        hold_key("UBQ", g),
+        "ubq-6plus-hold/trajectories/ubq-g{:02d}-r0.parquet".format(g),
+        m_da=8600.0, natoms=1237, charge=6, ccs_A2=1260.0,
+        root="data-project", geometry="hold",
+        note=_HOLD_NOTE.format(
+            ion="ubiquitin 6+", rep=0, dset="ubq-6plus-hold",
+            cond="ubq-6plus's conditions (15 Vpp, TW bias 0, 3.0 Torr, RF "
+                 "120 Vpp 943 kHz, CCS 12.6 nm^2), guard {} V,".format(g),
+            segments="Segments are ubq-6plus's: T_PRE_SWEEP / T_CLOCK_SWEEP / "
+                     "T_POST_SWEEP.",
+            extra="its embedded workbench.tw_bias_offset_V reads 10.0 from the "
+                  "2+ base block, but the flight ran at bias 0. "))
+    for g in UBQ_HOLD_GUARDS
 })
 
 

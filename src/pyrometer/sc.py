@@ -778,6 +778,11 @@ class Correction:
         self.note = note
 
     @property
+    def geometry(self):
+        """The geometry this entry was measured on, read off its case name."""
+        return geometry_of(self.case)
+
+    @property
     def sig_total(self):
         """Statistical and matching uncertainties in quadrature."""
         return float(np.hypot(self.sig_stat, self.sig_match))
@@ -1200,6 +1205,447 @@ for _key, _rep in ONSET_ZONE_REALIZATION_DEPENDENT.items():
                "replication": dict(_rep, source=_T124)})
 del _key, _rep
 
+# ---------------------------------------------------------------------------
+# The store on the hold region, the geometry of record (lab record, task 171;
+# adopted on Addison's and Matt's signatures, 2026-11-30).
+#
+# The record's 2+ bradykinin axis was re-flown on the hold region (region 5 of
+# SLIMPHONY's boards with both junctions, on the board dimensions' half cell),
+# at one rotation of region 5's frozen pattern (0) and in its tandem well, with
+# the neighbours' waves travelling. Its licences and corrections were re-made
+# there by tasks 124/130's protocol, unchanged except the licence's drive axis
+# (x: region 5 runs along y). These entries are those measurements.
+#
+# **The geometry is in the key.** A hold entry's case name is the stock name
+# with the prefix `hold-` (`hold-BK-sweep-35V`); a bare name is the stock
+# entry, as it always was. There is no module default that changes what a bare
+# name means, so every archived reader keeps its meaning and a hold row cannot
+# pick up a stock f. `geometry_of(case)` reads the prefix; `pyrometer.mc.
+# resolve_tier` refuses a set whose cases span geometries (one table, one
+# geometry).
+#
+# Every condition here was licensed on every realization flown (two on the
+# kinetics ladder 20 and 23-42 V, one elsewhere: `n_realizations`), and `f`
+# was measured on realization 0's file. The 5-42 V span holds 37 conditions,
+# every volt but 39 V (`REALIZATION_REFUSED`). 42 V's f sits just above
+# BAND's ceiling and is stored as measured. Nothing at 43 V and above is
+# re-measured on this geometry: the onset zone is the stock record's alone
+# (`ONSET_ZONE_REALIZATION_DEPENDENT`), and a hold row there reads at tier 2.
+# No ordered width is measured on this geometry (`ordered_width`).
+GEOMETRY_PREFIXES = {"stock": "", "hold": "hold-"}
+GEOMETRY_DATASET_INFIXES = {"hold": "-hold "}
+_T171 = ("lab record, task 171 (hold region, rotation 0, tandem well), "
+         "correct-<case>.json")
+
+CORRECTIONS.update({c.case: c for c in [
+    Correction(
+        "hold-BK-sweep-05V", f=0.038061632847864374,
+        sig_stat=0.0013209487159952917, sig_match=0.005828550589267492,
+        licensed=True, source=_T171, dataset="BK-hold 5Vgact r0",
+        T_u_measured=385.20423027066545, T_u_ci95_measured=0.569788771865052,
+        omega_over_nu_drag=1.0382293192993568,
+        licence={"verdict": "boltzmann", "Q_het_dwell_max": 0.003548595982184329,
+                 "Q_het_longest_window": 0.0008737646530971419,
+                 "bimodality_ambient": 1.0,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+    Correction(
+        "hold-BK-sweep-06V", f=0.03753820900723482,
+        sig_stat=0.00104447638103509, sig_match=0.005188715555819043,
+        licensed=True, source=_T171, dataset="BK-hold 6Vgact r0",
+        T_u_measured=394.77848769190126, T_u_ci95_measured=0.5884242931746905,
+        omega_over_nu_drag=1.0213549576845675,
+        licence={"verdict": "boltzmann", "Q_het_dwell_max": 0.0035769737971554595,
+                 "Q_het_longest_window": 0.00042534343523226484,
+                 "bimodality_ambient": 1.0060153913364855,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+    Correction(
+        "hold-BK-sweep-07V", f=0.030836417570595475,
+        sig_stat=0.002138233954644628, sig_match=0.006991891604310899,
+        licensed=True, source=_T171, dataset="BK-hold 7Vgact r0",
+        T_u_measured=409.85802389364045, T_u_ci95_measured=0.641583158768439,
+        omega_over_nu_drag=0.9928248119789964,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0029034114396885515,
+                 "Q_het_longest_window": 0.00043393646760510297,
+                 "bimodality_ambient": 1.0,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+    Correction(
+        "hold-BK-sweep-08V", f=0.03378227990155949,
+        sig_stat=0.0015745961882092001, sig_match=0.0019081043524142687,
+        licensed=True, source=_T171, dataset="BK-hold 8Vgact r0",
+        T_u_measured=415.37392603783735, T_u_ci95_measured=0.4160230163276059,
+        omega_over_nu_drag=0.9822789332006002,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.00350016457268644,
+                 "Q_het_longest_window": 0.0005454336640233132,
+                 "bimodality_ambient": 1.0,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+    Correction(
+        "hold-BK-sweep-09V", f=0.038970799111008,
+        sig_stat=0.0019122149087569514, sig_match=0.00797636507427155,
+        licensed=True, source=_T171, dataset="BK-hold 9Vgact r0",
+        T_u_measured=429.36892151917107, T_u_ci95_measured=0.45070692494944753,
+        omega_over_nu_drag=0.9610623106818331,
+        licence={"verdict": "boltzmann", "Q_het_dwell_max": 0.004416830251705452,
+                 "Q_het_longest_window": 0.0009445118947907001,
+                 "bimodality_ambient": 1.0,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+    Correction(
+        "hold-BK-sweep-10V", f=0.04015851432125384,
+        sig_stat=0.0008734589667248195, sig_match=0.006819315416006124,
+        licensed=True, source=_T171, dataset="BK-hold 10Vgact r0",
+        T_u_measured=438.7590185151275, T_u_ci95_measured=0.4877766896807181,
+        omega_over_nu_drag=0.9472837315206983,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.004176250696619844,
+                 "Q_het_longest_window": 3.5348028679636094e-05,
+                 "bimodality_ambient": 1.0,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+    Correction(
+        "hold-BK-sweep-11V", f=0.03532228077833477,
+        sig_stat=0.0003482309391200008, sig_match=0.0028292665425405875,
+        licensed=True, source=_T171, dataset="BK-hold 11Vgact r0",
+        T_u_measured=450.6872302317291, T_u_ci95_measured=0.6386515456945175,
+        omega_over_nu_drag=0.9298543779677658,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0033951410363545226,
+                 "Q_het_longest_window": -0.00024215720684686812,
+                 "bimodality_ambient": 1.0,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+    Correction(
+        "hold-BK-sweep-12V", f=0.03635719305601626,
+        sig_stat=0.0015237810215446466, sig_match=0.005485802460007785,
+        licensed=True, source=_T171, dataset="BK-hold 12Vgact r0",
+        T_u_measured=461.28274970832257, T_u_ci95_measured=0.790036947917705,
+        omega_over_nu_drag=0.9142207110049723,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0036484629020570635,
+                 "Q_het_longest_window": 0.0008061850209038797,
+                 "bimodality_ambient": 1.0,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+    Correction(
+        "hold-BK-sweep-13V", f=0.03843326202298983,
+        sig_stat=0.0009279786356836166, sig_match=0.0054999966093975065,
+        licensed=True, source=_T171, dataset="BK-hold 13Vgact r0",
+        T_u_measured=472.32108244051744, T_u_ci95_measured=0.48085634723852383,
+        omega_over_nu_drag=0.9006593524387431,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.003228931747534099,
+                 "Q_het_longest_window": 0.00044274168565785576,
+                 "bimodality_ambient": 1.0,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+    Correction(
+        "hold-BK-sweep-14V", f=0.04221597420398097,
+        sig_stat=0.0019973130105351523, sig_match=0.007372418694201632,
+        licensed=True, source=_T171, dataset="BK-hold 14Vgact r0",
+        T_u_measured=482.72630284393875, T_u_ci95_measured=0.7939902858326797,
+        omega_over_nu_drag=0.887983726158295,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.003747020787345913,
+                 "Q_het_longest_window": 0.00020264970529632008,
+                 "bimodality_ambient": 1.0,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+    Correction(
+        "hold-BK-sweep-15V", f=0.040469775479139096,
+        sig_stat=0.0013077438822645087, sig_match=0.0063181197759953015,
+        licensed=True, source=_T171, dataset="BK-hold 15Vgact r0",
+        T_u_measured=489.9919204759507, T_u_ci95_measured=0.7656568843919568,
+        omega_over_nu_drag=0.8824748576094239,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.003514805492092669,
+                 "Q_het_longest_window": 0.0005260526873037047,
+                 "bimodality_ambient": 1.0,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+    Correction(
+        "hold-BK-sweep-16V", f=0.036755036869442696,
+        sig_stat=0.0009576516461329716, sig_match=0.003908431036406324,
+        licensed=True, source=_T171, dataset="BK-hold 16Vgact r0",
+        T_u_measured=500.8744419535657, T_u_ci95_measured=0.7291214397851811,
+        omega_over_nu_drag=0.8669456754570272,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0023494989437839293,
+                 "Q_het_longest_window": 0.00044333283442877266,
+                 "bimodality_ambient": 1.0042640788119352,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+    Correction(
+        "hold-BK-sweep-17V", f=0.0369237027990328,
+        sig_stat=0.001964225673538054, sig_match=0.0054115673602909515,
+        licensed=True, source=_T171, dataset="BK-hold 17Vgact r0",
+        T_u_measured=514.3035362623292, T_u_ci95_measured=0.3342180975902376,
+        omega_over_nu_drag=0.8522822079788785,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.003942519501679652,
+                 "Q_het_longest_window": 0.00041781275810527516,
+                 "bimodality_ambient": 1.0,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+    Correction(
+        "hold-BK-sweep-18V", f=0.03949643606640081,
+        sig_stat=0.0011858697635910261, sig_match=0.0032147151357516746,
+        licensed=True, source=_T171, dataset="BK-hold 18Vgact r0",
+        T_u_measured=524.7007044657947, T_u_ci95_measured=0.6111366848477143,
+        omega_over_nu_drag=0.8402446184912346,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.003989040253373554,
+                 "Q_het_longest_window": 0.000530005119485745,
+                 "bimodality_ambient": 1.0,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+    Correction(
+        "hold-BK-sweep-19V", f=0.04241164641035769,
+        sig_stat=0.001246982032536348, sig_match=0.005392218701536564,
+        licensed=True, source=_T171, dataset="BK-hold 19Vgact r0",
+        T_u_measured=534.3699335963641, T_u_ci95_measured=0.8462122519598463,
+        omega_over_nu_drag=0.8298088594454766,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.003600823550246911,
+                 "Q_het_longest_window": 0.0006836792994302041,
+                 "bimodality_ambient": 1.0,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+    Correction(
+        "hold-BK-sweep-20V", f=0.04122565055551789,
+        sig_stat=0.0008023679589229157, sig_match=0.0030017449054260967,
+        licensed=True, source=_T171, dataset="BK-hold 20Vgact r0",
+        T_u_measured=543.0920886732252, T_u_ci95_measured=0.8329107328682134,
+        omega_over_nu_drag=0.8225439388428565,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.00323237245478562,
+                 "Q_het_longest_window": 0.00029718950954625464,
+                 "bimodality_ambient": 1.0,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 2}),
+    Correction(
+        "hold-BK-sweep-21V", f=0.039969294068098814,
+        sig_stat=0.0021222745164071154, sig_match=0.0025286339083052892,
+        licensed=True, source=_T171, dataset="BK-hold 21Vgact r0",
+        T_u_measured=552.3716632035785, T_u_ci95_measured=1.069631038979749,
+        omega_over_nu_drag=0.8116656067281692,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0028441080900053635,
+                 "Q_het_longest_window": 0.000214697753049774,
+                 "bimodality_ambient": 1.0,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+    Correction(
+        "hold-BK-sweep-22V", f=0.043045155522304646,
+        sig_stat=0.0007014215406567725, sig_match=0.0037123790660392665,
+        licensed=True, source=_T171, dataset="BK-hold 22Vgact r0",
+        T_u_measured=571.0876542747804, T_u_ci95_measured=1.0997542814044683,
+        omega_over_nu_drag=0.7971112032784081,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.004047001881718971,
+                 "Q_het_longest_window": 0.0012908187240226743,
+                 "bimodality_ambient": 1.0,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+    Correction(
+        "hold-BK-sweep-23V", f=0.04288552412170798,
+        sig_stat=0.0008500856641700698, sig_match=0.0013350006880158494,
+        licensed=True, source=_T171, dataset="BK-hold 23Vgact r0",
+        T_u_measured=576.439122605801, T_u_ci95_measured=0.5939063778763363,
+        omega_over_nu_drag=0.7912352156492463,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0031917163100753407,
+                 "Q_het_longest_window": -0.00030223605914226416,
+                 "bimodality_ambient": 1.0,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 2}),
+    Correction(
+        "hold-BK-sweep-24V", f=0.04251033034551421,
+        sig_stat=0.0015797100757290292, sig_match=0.0007132454962255021,
+        licensed=True, source=_T171, dataset="BK-hold 24Vgact r0",
+        T_u_measured=589.0281279474111, T_u_ci95_measured=1.0647682396895508,
+        omega_over_nu_drag=0.7826773385074014,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0027632492916317974,
+                 "Q_het_longest_window": 0.000314583229663599,
+                 "bimodality_ambient": 1.0,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 2}),
+    Correction(
+        "hold-BK-sweep-25V", f=0.04424590690378071,
+        sig_stat=0.0010665148153854687, sig_match=0.002460763232057789,
+        licensed=True, source=_T171, dataset="BK-hold 25Vgact r0",
+        T_u_measured=601.6630083233101, T_u_ci95_measured=0.8317108278648585,
+        omega_over_nu_drag=0.7707014756767224,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.003051869416315502,
+                 "Q_het_longest_window": 0.00017203130473427734,
+                 "bimodality_ambient": 1.0,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 2}),
+    Correction(
+        "hold-BK-sweep-26V", f=0.04302276542181525,
+        sig_stat=0.00018281129445955912, sig_match=0.0008104215136978127,
+        licensed=True, source=_T171, dataset="BK-hold 26Vgact r0",
+        T_u_measured=602.1433599766261, T_u_ci95_measured=0.5908990542487407,
+        omega_over_nu_drag=0.7698467321986704,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.002415717515816865,
+                 "Q_het_longest_window": 0.00043326371345320616,
+                 "bimodality_ambient": 1.0003623938703627,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 2}),
+    Correction(
+        "hold-BK-sweep-27V", f=0.041464693491365105,
+        sig_stat=0.0005746029456197611, sig_match=0.0026780764388462234,
+        licensed=True, source=_T171, dataset="BK-hold 27Vgact r0",
+        T_u_measured=619.3254184629611, T_u_ci95_measured=1.2996729079374385,
+        omega_over_nu_drag=0.7570321207184791,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0030118673596821162,
+                 "Q_het_longest_window": -0.00033974839135075124,
+                 "bimodality_ambient": 1.0,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 2}),
+    Correction(
+        "hold-BK-sweep-28V", f=0.042801864120499626,
+        sig_stat=0.0009840449434600493, sig_match=0.004696411805547133,
+        licensed=True, source=_T171, dataset="BK-hold 28Vgact r0",
+        T_u_measured=627.1159006841032, T_u_ci95_measured=0.9958039902177349,
+        omega_over_nu_drag=0.7505910565877231,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0022445137758293518,
+                 "Q_het_longest_window": 0.00024353012131686,
+                 "bimodality_ambient": 1.0089491405280844,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 2}),
+    Correction(
+        "hold-BK-sweep-29V", f=0.0441712322185925,
+        sig_stat=0.001263322703529713, sig_match=0.002140473667865641,
+        licensed=True, source=_T171, dataset="BK-hold 29Vgact r0",
+        T_u_measured=642.6848941777008, T_u_ci95_measured=0.5233067080817384,
+        omega_over_nu_drag=0.7393121168824964,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0023081892067145712,
+                 "Q_het_longest_window": -1.0442943973303607e-05,
+                 "bimodality_ambient": 1.0,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 2}),
+    Correction(
+        "hold-BK-sweep-30V", f=0.04510491528066432,
+        sig_stat=0.0009550982752990258, sig_match=0.001708874735405849,
+        licensed=True, source=_T171, dataset="BK-hold 30Vgact r0",
+        T_u_measured=653.2199150598873, T_u_ci95_measured=0.6638316478818176,
+        omega_over_nu_drag=0.7307315772589774,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.002825299319512202,
+                 "Q_het_longest_window": 0.00041837888117145136,
+                 "bimodality_ambient": 1.0,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 2}),
+    Correction(
+        "hold-BK-sweep-31V", f=0.04367833873732661,
+        sig_stat=0.0008291440648240609, sig_match=0.0033468499296760877,
+        licensed=True, source=_T171, dataset="BK-hold 31Vgact r0",
+        T_u_measured=655.3164039159469, T_u_ci95_measured=0.752413282485181,
+        omega_over_nu_drag=0.7291794257112121,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.002329742063034346,
+                 "Q_het_longest_window": 0.00039957751469905006,
+                 "bimodality_ambient": 1.1524233049755055,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 2}),
+    Correction(
+        "hold-BK-sweep-32V", f=0.044109991145129125,
+        sig_stat=0.0003870166495462986, sig_match=0.002627225261595475,
+        licensed=True, source=_T171, dataset="BK-hold 32Vgact r0",
+        T_u_measured=672.3431701128156, T_u_ci95_measured=0.9279360978127356,
+        omega_over_nu_drag=0.7184939225136746,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.003432587039595769,
+                 "Q_het_longest_window": 0.0009642050497963889,
+                 "bimodality_ambient": 1.0,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 2}),
+    Correction(
+        "hold-BK-sweep-33V", f=0.044708655721085976,
+        sig_stat=0.0006003124723145305, sig_match=0.0030752397644468847,
+        licensed=True, source=_T171, dataset="BK-hold 33Vgact r0",
+        T_u_measured=684.3862147579646, T_u_ci95_measured=0.808890991602314,
+        omega_over_nu_drag=0.7115866009004733,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.002250102968497524,
+                 "Q_het_longest_window": 0.0003436873009968604,
+                 "bimodality_ambient": 1.0,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 2}),
+    Correction(
+        "hold-BK-sweep-34V", f=0.04646332363034441,
+        sig_stat=0.001027384533659058, sig_match=0.001888399739974965,
+        licensed=True, source=_T171, dataset="BK-hold 34Vgact r0",
+        T_u_measured=696.7527827801341, T_u_ci95_measured=1.257473830119785,
+        omega_over_nu_drag=0.7011333139969006,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0035176859760822454,
+                 "Q_het_longest_window": 0.000940034105529667,
+                 "bimodality_ambient": 1.0,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 2}),
+    Correction(
+        "hold-BK-sweep-35V", f=0.044851734438727246,
+        sig_stat=0.0005781243864247243, sig_match=0.001732428370509991,
+        licensed=True, source=_T171, dataset="BK-hold 35Vgact r0",
+        T_u_measured=703.3984208435986, T_u_ci95_measured=0.6192694510231019,
+        omega_over_nu_drag=0.6981268586640614,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.00233207814859977,
+                 "Q_het_longest_window": -0.0001646431386685623,
+                 "bimodality_ambient": 1.0,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 2}),
+    Correction(
+        "hold-BK-sweep-36V", f=0.04460405970787651,
+        sig_stat=0.001043696691169474, sig_match=0.002288545953872374,
+        licensed=True, source=_T171, dataset="BK-hold 36Vgact r0",
+        T_u_measured=720.0719396032152, T_u_ci95_measured=0.5426503385500613,
+        omega_over_nu_drag=0.6884219925852644,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.004170885190593864,
+                 "Q_het_longest_window": 0.0005672593159619598,
+                 "bimodality_ambient": 1.0026694349695982,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 2}),
+    Correction(
+        "hold-BK-sweep-37V", f=0.04609547325585917,
+        sig_stat=0.0002960000912365847, sig_match=0.0034893347758500172,
+        licensed=True, source=_T171, dataset="BK-hold 37Vgact r0",
+        T_u_measured=727.7210789896702, T_u_ci95_measured=0.8058953733960951,
+        omega_over_nu_drag=0.68392234401869,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0022380197864129334,
+                 "Q_het_longest_window": -9.307161699774678e-06,
+                 "bimodality_ambient": 1.011545423413721,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 2}),
+    Correction(
+        "hold-BK-sweep-38V", f=0.04503290821424535,
+        sig_stat=0.0008303175701900315, sig_match=0.002051136613753008,
+        licensed=True, source=_T171, dataset="BK-hold 38Vgact r0",
+        T_u_measured=735.9661840762441, T_u_ci95_measured=0.8438167319081956,
+        omega_over_nu_drag=0.6811348887659139,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0025536050136273645,
+                 "Q_het_longest_window": 0.0001880264778927256,
+                 "bimodality_ambient": 1.0016021214297555,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 2}),
+    Correction(
+        "hold-BK-sweep-40V", f=0.046903108621729216,
+        sig_stat=0.0007025303511364587, sig_match=0.004415419134561977,
+        licensed=True, source=_T171, dataset="BK-hold 40Vgact r0",
+        T_u_measured=757.3161486791058, T_u_ci95_measured=1.0270134405508928,
+        omega_over_nu_drag=0.6682726634384354,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.002559476648312171,
+                 "Q_het_longest_window": -0.0001397103137103711,
+                 "bimodality_ambient": 1.1248355066395535,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 2}),
+    Correction(
+        "hold-BK-sweep-41V", f=0.04696483922151636,
+        sig_stat=0.0009186052270681774, sig_match=0.0032592056604783,
+        licensed=True, source=_T171, dataset="BK-hold 41Vgact r0",
+        T_u_measured=779.022039548383, T_u_ci95_measured=0.7990251998621856,
+        omega_over_nu_drag=0.6572989843473571,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0020994776578278644,
+                 "Q_het_longest_window": 0.0004225349607449177,
+                 "bimodality_ambient": 1.0053968411150171,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 2}),
+    Correction(
+        "hold-BK-sweep-42V", f=0.04802836052496783,
+        sig_stat=0.000553665548736691, sig_match=0.002837435831035954,
+        licensed=True, source=_T171, dataset="BK-hold 42Vgact r0",
+        T_u_measured=784.8819286802167, T_u_ci95_measured=0.805971533671472,
+        omega_over_nu_drag=0.6541705459560141,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.0029498156660089543,
+                 "Q_het_longest_window": 0.00034859445249449384,
+                 "bimodality_ambient": 1.0,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 2},
+        note="f stored as measured: above BAND's ceiling, by 0.4 sigma"),
+]})
+
+# Conditions the realization rule refuses (lab record, task 171): a condition
+# is licensed only if every realization flown is. At 39 V on the hold region
+# realization 0 read an ambient bimodality of 1.23, just above the collision
+# path's ceiling (BIMODALITY_CEILING_BY_PATH), and realization 1 read 1.02. The
+# condition has no stored f and reads at tier 2. A replication as tasks
+# 124/130's is decided and held (2026-11-30); it either licenses the condition
+# or makes it a one-voltage zone, and this entry changes with it.
+REALIZATION_REFUSED_REASON = "refused_by_realization"
+REALIZATION_REFUSED = {
+    "hold-BK-sweep-39V": {"n": 2, "bimodality_ambient": (1.232530673840299,
+                                                         1.0202267054908487),
+                          "licensed": (False, True),
+                          "replication": "decided, held",
+                          "datasets": ("BK-hold 39Vgact r0", "BK-hold 39Vgact r1"),
+                          "source": "lab record, task 171, licence171-results.json"},
+}
+
+
+def geometry_of(case):
+    """The geometry a case name belongs to: `"hold"` for a hold name, else `"stock"`.
+
+    Accepts a `Correction` too. A store name's prefix is the rule
+    (`GEOMETRY_PREFIXES`); a `pyrometer.data` key carries the geometry as an
+    infix instead (`"BK-hold 35Vgact r1"`, `GEOMETRY_DATASET_INFIXES`), so both
+    forms a caller may pass are read the same way.
+    """
+    name = case.case if isinstance(case, Correction) else str(case)
+    for geom, prefix in GEOMETRY_PREFIXES.items():
+        if prefix and name.startswith(prefix):
+            return geom
+    for geom, infix in GEOMETRY_DATASET_INFIXES.items():
+        if infix in name:
+            return geom
+    return "stock"
+
 # The pooled fallback the band represents, for conditions with no measurement
 # of their own: quoted as a *systematic* on tier 2, never applied as a
 # correction (that is precisely the tier-2/tier-3 distinction).
@@ -1215,23 +1661,39 @@ def correction(case, default=None):
     """The stored `Correction` for a case name, or `default` if unmeasured.
 
     Accepts either a benchmark case name or the dataset key an entry records,
-    so a caller working from `pyrometer.data` need not know the case name.
+    so a caller working from `pyrometer.data` need not know the case name. A
+    hold-region dataset key names a realization (`"BK-hold 35Vgact r1"`); the
+    condition's entry was measured on realization 0 and licensed on all of
+    them, so any realization's key finds it.
     """
     if case in CORRECTIONS:
         return CORRECTIONS[case]
+    keys = {case}
+    if isinstance(case, str) and case.startswith("BK-hold "):
+        keys.add(case.rsplit(" r", 1)[0] + " r0")
     for c in CORRECTIONS.values():
-        if c.dataset is not None and c.dataset == case:
+        if c.dataset is not None and c.dataset in keys:
             return c
     return default
 
 
-def measured_cases():
-    """Case names with a licensed correction, i.e. those tier 3 can reach.
+def measured_cases(geometry="stock"):
+    """Case names with a licensed correction on one geometry: what tier 3 can reach.
+
+    `geometry` is a key of `GEOMETRY_PREFIXES`. `"stock"` is the store's bare
+    names, which is what this call returned before the hold region was added;
+    `"hold"` is the `hold-` names (lab record, task 171). One call never
+    returns both, because no table holds both.
 
     A stored measurement in the onset zone (`ONSET_ZONE_REALIZATION_DEPENDENT`)
-    is not among them: it is measured and unlicensed.
+    is not among them: it is measured and unlicensed. Neither is a condition
+    `REALIZATION_REFUSED` lists, which has no entry.
     """
-    return tuple(sorted(k for k, c in CORRECTIONS.items() if c.licensed))
+    if geometry not in GEOMETRY_PREFIXES:
+        raise ValueError("unknown geometry {!r}; have {}".format(
+            geometry, sorted(GEOMETRY_PREFIXES)))
+    return tuple(sorted(k for k, c in CORRECTIONS.items()
+                        if c.licensed and geometry_of(k) == geometry))
 
 
 # ---------------------------------------------------------------------------
@@ -1324,8 +1786,24 @@ def ordered_width(case, default=None):
     carries the same numbers as a reading and a `floor`, and its `verdict`
     says so. The exogenous `sig_ratio` for the same condition is the i.i.d.
     width, which `iid` records from the same run.
+
+    Every entry is the stock geometry's. **On the hold region the ordered
+    width is not measured** (`ORDERED_WIDTH_NOT_MEASURED`; lab record, task
+    171): its field reader passed the controls, and the campaign has not run.
+    A `hold-` name returns `default`, never a stock width.
     """
+    if geometry_of(case) != "stock":
+        return default
     return ORDERED_WIDTHS.get(case, default)
+
+
+# Geometries whose ordered widths are not measured, and what a row there says
+# instead of a width (lab record, task 171, 2026-11-30: adopt the hold region's
+# temperatures now, the width campaign to follow).
+ORDERED_WIDTH_NOT_MEASURED = {
+    "hold": "not measured on the hold region (field-reader gate passed, "
+            "campaign not run; lab record, task 171)",
+}
 
 
 # ---------------------------------------------------------------------------

@@ -191,6 +191,50 @@ check_true("every unaccepted ordered width carries a floor above the band or "
 check_true("ordered_width resolves a case and defaults for an unmeasured one",
            sc.ordered_width("BK-sweep-15V")["width"] == _ow["BK-sweep-15V"]["width"]
            and sc.ordered_width("not-a-case") is None)
+# Geometry (lab record, task 171): the store's hold-region entries carry the
+# geometry in the case name, a bare name keeps meaning the stock entry, a set
+# never spans two geometries, and the hold region has no ordered width.
+from pyrometer import data as _data_g   # noqa: E402
+_hold = sorted(k for k in sc.CORRECTIONS if sc.geometry_of(k) == "hold")
+check_true("store by geometry: 28 stock and 37 hold entries; 18 and 37 licensed",
+           len(sc.CORRECTIONS) - len(_hold) == 28 and len(_hold) == 37
+           and sc.measured_cases() == sc.measured_cases("stock")
+           and len(sc.measured_cases("stock")) == 18
+           and len(sc.measured_cases("hold")) == 37
+           and all(k.startswith("hold-") and sc.CORRECTIONS[k].geometry == "hold"
+                   for k in _hold)
+           and not any(k.startswith("hold-") for k in sc.measured_cases("stock")))
+check_true("every hold entry names a registered hold dataset, found by any realization",
+           all(_data_g.dataset(sc.CORRECTIONS[k].dataset).geometry == "hold"
+               for k in _hold)
+           and sc.correction("BK-hold 35Vgact r1") is sc.CORRECTIONS["hold-BK-sweep-35V"]
+           and sc.correction("BK-hold 35Vgact r0") is sc.CORRECTIONS["hold-BK-sweep-35V"])
+_mixed_refused = False
+try:
+    mc.resolve_tier(["BK-sweep-35V", "hold-BK-sweep-35V"])
+except ValueError:
+    _mixed_refused = True
+check_true("resolve_tier refuses a set that spans the stock arrays and the hold region",
+           _mixed_refused
+           and mc.resolve_tier(["hold-BK-sweep-20V", "hold-BK-sweep-35V"])["level"] == 3)
+_r39 = mc.resolve_tier(["hold-BK-sweep-35V", "hold-BK-sweep-39V"])
+check_true("hold 39 V: no entry, refused by realization, the set at tier 2 with it named",
+           "hold-BK-sweep-39V" not in sc.CORRECTIONS
+           and "hold-BK-sweep-39V" in sc.REALIZATION_REFUSED
+           and _r39["level"] == 2
+           and "refused" in _r39["per_case"]["hold-BK-sweep-39V"]["reason"])
+check_true("a hold name has no ordered width, and says why",
+           sc.ordered_width("hold-BK-sweep-35V") is None
+           and "hold" in sc.ORDERED_WIDTH_NOT_MEASURED)
+_geom_required = False
+try:
+    _data_g.Dataset("check-public no geometry", "x.parquet", 1060.0, 150, 2, None)
+except ValueError:
+    _geom_required = True
+check_true("every registered dataset names its geometry, and a new one must",
+           _geom_required
+           and all(d.geometry in _data_g.GEOMETRIES for d in _data_g.DATASETS.values())
+           and sum(d.geometry == "hold" for d in _data_g.DATASETS.values()) == 87)
 # ...and the one-tier rule: a set falls back together, and an explicit request
 # for a tier some member cannot reach is refused rather than silently dropped.
 _measured = sc.measured_cases()[0]
@@ -632,7 +676,8 @@ def _mismatch(fn):
 
 _bq_ts = dict(m_da=1060.56, natoms=150, clock_lo_us=0.0, clock_hi_us=1000.0)
 _data.DATASETS["check-public timestep"] = _data.Dataset(
-    "check-public timestep", _ts, 1060.56, 150, 2, None, root="data-project")
+    "check-public timestep", _ts, 1060.56, 150, 2, None, root="data-project",
+    geometry="unrecorded")
 try:
     _entry = {
         "traj.read(rows='collision')":
@@ -754,7 +799,8 @@ check_true("tof_range applies to both streams ({} + {} rows)".format(
     and np.array_equal(_fw.timestep[0], _tv[_mt])
     and np.array_equal(_fw.timestep[2], _tk[_mt]))
 _data.DATASETS["check-public flight"] = _data.Dataset(
-    "check-public flight", _tp, 1060.56, 150, 2, None, root="data-project")
+    "check-public flight", _tp, 1060.56, 150, 2, None, root="data-project",
+    geometry="unrecorded")
 try:
     _fk = _data.dataset("check-public flight").load_flight()
 finally:
