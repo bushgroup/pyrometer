@@ -26,7 +26,8 @@ reporting pathway that applies this store and stamps the tier.
 
 The width the exogenous pathway reports is the *i.i.d.* width, canonical by
 construction; the width the ion has under its own time-ordered driving is a
-separate store, `ORDERED_WIDTHS` (lab record, task 125), measured with
+separate store, `ORDERED_WIDTHS` (lab record, task 125; its `hold-` entries
+task 176), measured with
 SIMION's dynamics in the workbench's own field because the stepper below,
 whose rate is thinned on the pseudoatom-gas pair, cannot hold a trapped ion.
 
@@ -1770,8 +1771,15 @@ def measured_cases(geometry="stock"):
 # drive. Where a record has no `time_stream`, no pilot flight exists at the
 # condition; the time stream is the natural input to this quantity, and a
 # file of record with a companion would carry its own reading.
+#
+# `hold-` entries (lab record, task 176): the same protocol, unchanged in every
+# number, on the hold region (rotation 0, the neighbours travelling, the lateral
+# axis x), referenced to the hold flights. Eight cases: the licensed arm, the
+# resting condition and ubiquitin's three. All eight are accepted, and each
+# agrees with its stock entry, z -0.14 to +0.05. A bare name is the stock
+# entry. The hold entries carry no `time_stream`, since no hold pilot flight exists.
 ORDERED_WIDTH_SOURCE = ("lab record, task 125 (ordered width in the file's own "
-                        "field), results.json")
+                        "field), results.json; hold- entries lab record, task 176")
 ORDERED_WIDTH_NOTE = ("sigma_u/sigma_B under each ion's own time-ordered driving, "
                       "SIMION's dynamics in the workbench's field with the "
                       "exogenous update carried in time; the exogenous "
@@ -1804,6 +1812,15 @@ ORDERED_WIDTHS = {
     "UBQ-sweep-10V": {"width": 1.33, "unc": 0.099, "iid": 0.996, "shuffled": 0.989, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
     "UBQ-sweep-25V": {"width": 1.546, "unc": 0.206, "iid": 1.0, "shuffled": 0.999, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)', "time_stream": {"width": 1.548, "unc": 0.002, "n_flights": 4, "collision_one_update_per_row": 1.632, "source": "lab record, task 138"}},
     "UBQ-sweep-40V": {"width": 1.94, "unc": 0.449, "iid": 0.992, "shuffled": 0.993, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
+    # The hold region (lab record, task 176).
+    "hold-BK-sweep-05V": {"width": 1.423, "unc": 0.058, "iid": 1.004, "shuffled": 1.0, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "hold-BK-sweep-15V": {"width": 1.693, "unc": 0.127, "iid": 0.997, "shuffled": 0.998, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "hold-BK-sweep-25V": {"width": 1.848, "unc": 0.181, "iid": 0.996, "shuffled": 0.996, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "hold-BK-sweep-35V": {"width": 1.955, "unc": 0.214, "iid": 0.997, "shuffled": 0.992, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "hold-BK-sweep-hold0": {"width": 1.595, "unc": 0.104, "iid": 1.003, "shuffled": 1.001, "accepted": True, "verdict": 'inflated, measured', "role": 'resting condition'},
+    "hold-UBQ-sweep-10V": {"width": 1.32, "unc": 0.097, "iid": 0.987, "shuffled": 0.989, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
+    "hold-UBQ-sweep-25V": {"width": 1.524, "unc": 0.193, "iid": 0.996, "shuffled": 0.998, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
+    "hold-UBQ-sweep-40V": {"width": 1.899, "unc": 0.425, "iid": 1.004, "shuffled": 0.994, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
 }
 
 
@@ -1815,22 +1832,22 @@ def ordered_width(case, default=None):
     says so. The exogenous `sig_ratio` for the same condition is the i.i.d.
     width, which `iid` records from the same run.
 
-    Every entry is the stock geometry's. **On the hold region the ordered
-    width is not measured** (`ORDERED_WIDTH_NOT_MEASURED`; lab record, task
-    171): its field reader passed the controls, and the campaign has not run.
-    A `hold-` name returns `default`, never a stock width.
+    A bare name is the stock geometry's entry; a `hold-` name is the hold
+    region's (lab record, task 176), measured for the licensed arm, the
+    resting condition and ubiquitin's three. **A hold name outside those
+    returns `default`, never a stock width**; `ORDERED_WIDTH_NOT_MEASURED`
+    says why.
     """
-    if geometry_of(case) != "stock":
-        return default
     return ORDERED_WIDTHS.get(case, default)
 
 
-# Geometries whose ordered widths are not measured, and what a row there says
-# instead of a width (lab record, task 171, 2026-11-30: adopt the hold region's
-# temperatures now, the width campaign to follow).
+# Geometries whose ordered widths are measured only in part, and what a row
+# outside the measured cases says instead of a width (lab record, task 171
+# adopted the hold region's temperatures first; task 176 measured eight cases).
 ORDERED_WIDTH_NOT_MEASURED = {
-    "hold": "not measured on the hold region (field-reader gate passed, "
-            "campaign not run; lab record, task 171)",
+    "hold": "not measured on the hold region for the onset zone, the exposed "
+            "cases and the 1+ sets (lab record, task 176); the stock width is "
+            "not quoted",
 }
 
 

@@ -171,8 +171,8 @@ check_true("stored uncertainties are smaller than the corrections",
 # the shuffled control on the same pools sit inside 1 +/- 0.03; every entry
 # that is not accepted carries a floor above the band; the licensed arm is
 # among the accepted, so the licence's width claim is the i.i.d. one.
-_ow = sc.ORDERED_WIDTHS
-check_true("ordered widths: 27 entries, 20 accepted, the licensed arm among them",
+_ow = {k: e for k, e in sc.ORDERED_WIDTHS.items() if sc.geometry_of(k) == "stock"}
+check_true("ordered widths: 27 stock entries, 20 accepted, the licensed arm among them",
            len(_ow) == 27 and sum(e["accepted"] for e in _ow.values()) == 20
            and all(_ow[k]["accepted"] and _ow[k]["role"] == "licensed arm"
                    for k in ("BK-sweep-05V", "BK-sweep-15V", "BK-sweep-25V",
@@ -229,8 +229,23 @@ check_true("hold 39 V: licensed by replication, stored, the set at tier 3; nothi
            and sc.HOLD_REPLICATED["hold-BK-sweep-39V"]["f_w_3200us"] <= 1 / 9
            and sc.REALIZATION_REFUSED == {}
            and _r39["level"] == 3)
-check_true("a hold name has no ordered width, and says why",
-           sc.ordered_width("hold-BK-sweep-35V") is None
+# Ordered widths on the hold region (lab record, task 176): eight cases, each
+# with a stock counterpart, all accepted, each agreeing with it (|z| < 2.6),
+# and the same band and control bounds as the stock entries.
+_owh = {k: e for k, e in sc.ORDERED_WIDTHS.items() if sc.geometry_of(k) == "hold"}
+check_true("hold ordered widths: 8 accepted entries, each agreeing with its stock entry",
+           len(_owh) == 8
+           and all(e["accepted"] and k[len("hold-"):] in _ow
+                   and abs(e["width"] - _ow[k[len("hold-"):]]["width"])
+                   < 2.6 * np.hypot(e["unc"], _ow[k[len("hold-"):]]["unc"])
+                   and e["width"] - 2.0 * e["unc"] > 1.015
+                   and abs(e["iid"] - 1.0) <= 0.03 and abs(e["shuffled"] - 1.0) <= 0.03
+                   for k, e in _owh.items()))
+check_true("a hold name reads the hold width; one outside the eight has none, and says why",
+           sc.ordered_width("hold-BK-sweep-35V") is sc.ORDERED_WIDTHS["hold-BK-sweep-35V"]
+           and sc.ordered_width("hold-BK-sweep-35V")["width"]
+           != sc.ordered_width("BK-sweep-35V")["width"]
+           and sc.ordered_width("hold-BK-sweep-45V") is None
            and "hold" in sc.ORDERED_WIDTH_NOT_MEASURED)
 _geom_required = False
 try:
