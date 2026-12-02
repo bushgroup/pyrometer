@@ -104,9 +104,10 @@ junctions), whose case names begin `hold-`. The geometry is read off the name
 (`pyrometer.sc.geometry_of`), and a table or fit holds rows of one geometry only:
 `pyrometer.mc.resolve_tier` refuses a set that spans two. A condition outside the store can
 carry its own measurement in a sidecar file (`pyrometer.sc.load_correction`), whose recorded
-licence is the licence of record in the same way; the worked example below does. Above about 740 K of driving the
-measured residuals start to exceed the band's ceiling (lab record, task 70), so there a tier-3
-number is the right one to quote and a tier-2 number understates its own systematic. The band does
+licence is the licence of record in the same way; the worked example below does. Above about 740 K of driving in
+the stock potential arrays, and at 785 K in the hold region, the measured residuals start to exceed
+the band's ceiling (lab record, tasks 130 and 175), so there a tier-3 number is the right one to
+quote and a tier-2 number understates its own systematic. The band does
 not hold on DC drift, where the residual rises to +12 to +14 % (`pyrometer.sc.BAND_NOTE`) near the
 arm's ceiling.
 
@@ -149,8 +150,8 @@ collision counts, and do not read a `Z_K` sign as a verdict.
 happens, so fast ions are over-represented on the ion side only. Every reported number starts from
 the ambient pool: the flight's time stream where it has one, which carries no such weighting, or
 else the recorded pool reweighted to ambient (`pyrometer.physics.ambient_pool`), which removes that
-weighting exactly for any velocity distribution. Left in, it reaches +319 K (`pyrometer.physics.CORRECTION_TIERS[0].leaves`)
-in `T_lsq` at the hardest real condition measured, an order of magnitude past every other error term, and it
+weighting exactly for any velocity distribution. Left in, it reaches +337 K (`pyrometer.physics.CORRECTION_TIERS[0].leaves`)
+in `T_lsq` at the hardest real condition measured, in the hold region, an order of magnitude past every other error term, and it
 is correlated with shape, so no single offset corrects a number that carries it. The one place it
 appears is beside the continuity column `T_lsq`, as that column's stated bias, because the column
 exists to be compared with published values that carry it too. The shape diagnostics, the

@@ -332,9 +332,10 @@ i.e., the published method, kept so a number can be set beside prior work.
 to the histogram of relative speeds on a fixed grid, transcribed from the published pipeline. It
 models no internal energy. On the recorded pool it carries the one-sided recording bias: on
 pre-collision files and the 4000 m s⁻¹ grid, `T_lsq − T_amb_E` is +4.6 K at 5 V guard, +24 K
-(6+ ubiquitin) to +31 K (1+ bradykinin) at 25 V guard at the published conditions, and +319 K
-(`pyrometer.physics.CORRECTION_TIERS[0].leaves`) at the hardest real condition measured (lab
-record, task 141). Two properties of the fit matter at the kelvin level. Its default grid stops at
+(6+ ubiquitin, hold region) to +31 K (1+ bradykinin, stock potential arrays) at 25 V guard at the
+published conditions, and +337 K (`pyrometer.physics.CORRECTION_TIERS[0].leaves`) at the hardest
+real condition measured, in the hold region, against +319 K in the stock potential arrays (lab
+record, tasks 141 and 175). Two properties of the fit matter at the kelvin level. Its default grid stops at
 2000 m s⁻¹, which drops the tail of a hot condition and reads `T_lsq` 11.5 K high at 1422 K (lab
 record, task 30); `pyrometer.metric.assess` always fits on that grid.
 Its thermal gas partners are a random draw, which in the unseeded published code gives a
@@ -520,9 +521,14 @@ temperature. Tier 1 reweights the pool to ambient, removing the recording rule e
 lives here. Tier 2 adds the exogenous Monte Carlo and its recoil correction, and leaves the
 exogenous-driving residual standing as the systematic band; it is the default for `T_u`. Tier 3
 divides that residual out at the condition itself, `T_gas + (T_u − T_gas)/(1 + f)`, with `f`
-measured against the self-consistent model at exactly that condition. The store holds 28 measured conditions (`pyrometer.sc.CORRECTIONS`),
-all on one 2+ bradykinin trap guard axis, where `f` runs from +3.75 to +5.10 % of the excess and
-is worth −3.4 to −36.5 K, measured on pre-collision recordings (lab record, tasks 70 and 130). Eighteen of them, 5 to 42 V, are licensed and reach tier 3;
+measured against the self-consistent model at exactly that condition. The store holds 65 measured conditions (`pyrometer.sc.CORRECTIONS`),
+all on one 2+ bradykinin trap guard axis flown in two geometries, every one on pre-collision
+recordings. In the hold region, the geometry of record, whose case names begin `hold-`, 37 cover
+every volt from 5 to 42 V but 39 V; `f` runs from +3.08 to +4.80 % of the excess and is worth −3.2
+to −22.3 K, and all 37 are licensed and reach tier 3, whereas 39 V is refused on one realization of
+two (`pyrometer.sc.REALIZATION_REFUSED`) and reads tier 2 (lab record, tasks 171 and 175). In the
+stock potential arrays, 28 run from +3.75 to +5.10 % and are worth −3.4 to −36.5 K (lab record,
+tasks 70 and 130). Eighteen of those, 5 to 42 V, are licensed and reach tier 3;
 the ten between 43 and 65 V keep their measurement and not their licence, because replication
 showed that the width licence's verdict there belongs to the draw rather than to the condition
 (`pyrometer.sc.ONSET_ZONE_REALIZATION_DEPENDENT`, lab record, tasks 124 and 130), and `pyrometer.mc.resolve_tier`
@@ -561,8 +567,9 @@ conditions at 485 K (`pyrometer.sc.BAND_NOTE`) of driving. In kelvin each end is
 negative. The band is not universal: it reads −3.1 % (`pyrometer.sc.BAND_NOTE`) on a temperature
 mixture and rises to +12 to +14 % (`pyrometer.sc.BAND_NOTE`) on the DC drift arm near its ceiling.
 Measured per condition, the residual starts to cross the band's ceiling above about 740 K of
-driving (lab record, task 70), which is where tier 3 stops being a refinement and becomes the
-right number.
+driving in the stock potential arrays and at 785 K, the top of the licensed axis, in the hold
+region (lab record, tasks 130 and 175), which is where tier 3 stops being a refinement and becomes
+the right number.
 
 **Not to be confused with** an error bar or a confidence interval, or with the signed systematic
 of the survival-yield entries in the glossary.
@@ -588,11 +595,14 @@ is `mixture`. A condition passing everything is certified, and its i.i.d. width 
 ordered width is a separate measurement, `pyrometer.sc.ORDERED_WIDTHS`; lab record, task 125). A
 condition failing a gate is exposed, and its width stands only as an estimator reading until a
 self-consistent measurement returns a true width or an indeterminate verdict. Across the 61 real
-conditions of the project's benchmark registry the gates exposed 23, and on the 34-condition 2+
-bradykinin guard axis 18 are licensed, 5 to 42 V, one is refused, 70 V, the fourteen from 43 to
-55 V and at 65 V are undetermined because the verdict there is realization-dependent, and 60 V,
-refused on one recording and licensed on another, is undetermined and unreplicated (lab record,
-tasks 54, 70, 124 and 130). Both gates presuppose a
+conditions of the project's benchmark registry the gates exposed 23. In the hold region, the
+geometry of record, 37 of the 38 conditions flown on the 2+ bradykinin guard axis from 5 to 42 V
+are licensed and 39 V is refused on one realization of two (lab record, tasks 171 and 175); the
+onset zone above 42 V has not been gated there. In the stock potential arrays, on that axis's 34
+conditions, 18 are licensed, 5 to 42 V, one is refused, 70 V, the fourteen from 43 to 55 V and at
+65 V are undetermined because the verdict there is realization-dependent, and 60 V, refused on one
+recording and licensed on another, is undetermined and unreplicated (lab record, tasks 54, 70, 124
+and 130). Both gates presuppose a
 deterministic drive and neither tests for one: a white-noise drive passes both at a true width of
 1.50 to 1.54 in nitrogen (lab record, task 60). The licence is a condition on the second moment,
 so the mean-valued temperatures do not move with it.
