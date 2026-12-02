@@ -1224,10 +1224,13 @@ del _key, _rep
 # resolve_tier` refuses a set whose cases span geometries (one table, one
 # geometry).
 #
-# Every condition here was licensed on every realization flown (two on the
-# kinetics ladder 20 and 23-42 V, one elsewhere: `n_realizations`), and `f`
-# was measured on realization 0's file. The 5-42 V span holds 37 conditions,
-# every volt but 39 V (`REALIZATION_REFUSED`). 42 V's f sits just above
+# Every condition here but one was licensed on every realization flown (two on
+# the kinetics ladder 20 and 23-42 V, one elsewhere: `n_realizations`), and
+# `f` was measured on realization 0's file. The one is 39 V: realization 0's
+# plateau refused it, and task 124's rule on four replicated 32 ms flights
+# licensed it (`HOLD_REPLICATED`; lab record, task 177). Its entry carries
+# that replication; its own plateau value stays in the licence block as read.
+# The 5-42 V span holds all 38 conditions. 42 V's f sits just above
 # BAND's ceiling and is stored as measured. Nothing at 43 V and above is
 # re-measured on this geometry: the onset zone is the stock record's alone
 # (`ONSET_ZONE_REALIZATION_DEPENDENT`), and a hold row there reads at tier 2.
@@ -1236,6 +1239,25 @@ GEOMETRY_PREFIXES = {"stock": "", "hold": "hold-"}
 GEOMETRY_DATASET_INFIXES = {"hold": "-hold "}
 _T171 = ("lab record, task 171 (hold region, rotation 0, tandem well), "
          "correct-<case>.json")
+_T177 = ("lab record, task 177 (hold region, rotation 0, tandem well; licensed by "
+         "replication), correct-hold-BK-sweep-39V-r0.json")
+
+# Hold conditions a refused plateau left to replication, and what the
+# replication found (lab record, task 177). Task 124's rule, as written, on
+# 32 ms flights at one steady condition (the first 3200 us discarded as a
+# settle window, then nine 3200 us windows): licensed if every whole-span S
+# <= 1.2, every realization passes the Q_het leg and f_w <= 1/9. `S_median`
+# and `S_sd` are over the fresh realizations, `f_w_3200us` the pooled window
+# over-fraction; `plateaus` are the CLOCK realizations, context only. The
+# 35 V control read 0 of 27 windows over on three flights.
+LICENSED_BY_REPLICATION_REASON = "licensed_by_replication"
+HOLD_REPLICATED = {
+    "hold-BK-sweep-39V": {"verdict": "licensed", "n": 4, "S_median": 1.000,
+                          "S_sd": 0.000, "f_w_3200us": 3 / 36, "n_windows_over": 3,
+                          "n_windows": 36, "window_max": 1.291,
+                          "plateaus": {"r0": 1.233, "r1": 1.020},
+                          "control_35V": {"n": 3, "f_w_3200us": 0.0}},
+}
 
 CORRECTIONS.update({c.case: c for c in [
     Correction(
@@ -1579,6 +1601,20 @@ CORRECTIONS.update({c.case: c for c in [
                  "bimodality_ambient": 1.0016021214297555,
                  "ambient_path": "de-weighted collision stream", "n_realizations": 2}),
     Correction(
+        "hold-BK-sweep-39V", f=0.04657669269992768,
+        sig_stat=0.0009406560176408317, sig_match=0.0027046256727879035,
+        licensed=True, source=_T177, dataset="BK-hold 39Vgact r0",
+        T_u_measured=747.5896338495681, T_u_ci95_measured=1.4063159914008494,
+        omega_over_nu_drag=0.672959665879011,
+        licence={"verdict": "coherent", "Q_het_dwell_max": 0.001851773050882401,
+                 "Q_het_longest_window": 0.0004981304502102482,
+                 "bimodality_ambient": 1.232530673840299,
+                 "ambient_path": "de-weighted collision stream", "n_realizations": 2,
+                 LICENSED_BY_REPLICATION_REASON: True,
+                 "replication": dict(HOLD_REPLICATED["hold-BK-sweep-39V"], source=_T177)},
+        note="licensed by replication, not by its own plateau (1.23 here; realization 1 "
+             "read 1.02): four 32 ms steady flights, every S 1.000, 3 of 36 windows over"),
+    Correction(
         "hold-BK-sweep-40V", f=0.046903108621729216,
         sig_stat=0.0007025303511364587, sig_match=0.004415419134561977,
         licensed=True, source=_T171, dataset="BK-hold 40Vgact r0",
@@ -1612,21 +1648,12 @@ CORRECTIONS.update({c.case: c for c in [
 ]})
 
 # Conditions the realization rule refuses (lab record, task 171): a condition
-# is licensed only if every realization flown is. At 39 V on the hold region
-# realization 0 read an ambient bimodality of 1.23, just above the collision
-# path's ceiling (BIMODALITY_CEILING_BY_PATH), and realization 1 read 1.02. The
-# condition has no stored f and reads at tier 2. A replication as tasks
-# 124/130's is decided and held (2026-11-30); it either licenses the condition
-# or makes it a one-voltage zone, and this entry changes with it.
+# is licensed only if every realization flown is, and has no stored f until a
+# replication settles it (`HOLD_REPLICATED`). Empty since task 177: 39 V, the
+# one entry (realization 0 1.23, realization 1 1.02), was replicated and
+# licensed. Kept, with its reason, for any condition a later re-fly refuses.
 REALIZATION_REFUSED_REASON = "refused_by_realization"
-REALIZATION_REFUSED = {
-    "hold-BK-sweep-39V": {"n": 2, "bimodality_ambient": (1.232530673840299,
-                                                         1.0202267054908487),
-                          "licensed": (False, True),
-                          "replication": "decided, held",
-                          "datasets": ("BK-hold 39Vgact r0", "BK-hold 39Vgact r1"),
-                          "source": "lab record, task 171, licence171-results.json"},
-}
+REALIZATION_REFUSED = {}
 
 
 def geometry_of(case):
@@ -1687,7 +1714,8 @@ def measured_cases(geometry="stock"):
 
     A stored measurement in the onset zone (`ONSET_ZONE_REALIZATION_DEPENDENT`)
     is not among them: it is measured and unlicensed. Neither is a condition
-    `REALIZATION_REFUSED` lists, which has no entry.
+    `REALIZATION_REFUSED` lists, which has no entry. A condition licensed by
+    replication (`HOLD_REPLICATED`) is.
     """
     if geometry not in GEOMETRY_PREFIXES:
         raise ValueError("unknown geometry {!r}; have {}".format(
@@ -2608,4 +2636,5 @@ __all__ = ["NoDrive", "CoherentDrive", "DriftDrive", "NoiseDrive", "run",
            "make_drive", "run_sharded", "merge_runs",
            "Q_HET_WIDTH_THRESHOLD", "Q_HET_LICENCE_MAX",
            "BIMODALITY_LICENCE_MAX", "BIMODALITY_MIN_SPAN_US",
-           "ONSET_ZONE_REASON", "ONSET_ZONE_REALIZATION_DEPENDENT"]
+           "ONSET_ZONE_REASON", "ONSET_ZONE_REALIZATION_DEPENDENT",
+           "HOLD_REPLICATED", "LICENSED_BY_REPLICATION_REASON"]

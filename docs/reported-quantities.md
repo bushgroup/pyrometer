@@ -521,12 +521,14 @@ temperature. Tier 1 reweights the pool to ambient, removing the recording rule e
 lives here. Tier 2 adds the exogenous Monte Carlo and its recoil correction, and leaves the
 exogenous-driving residual standing as the systematic band; it is the default for `T_u`. Tier 3
 divides that residual out at the condition itself, `T_gas + (T_u − T_gas)/(1 + f)`, with `f`
-measured against the self-consistent model at exactly that condition. The store holds 65 measured conditions (`pyrometer.sc.CORRECTIONS`),
+measured against the self-consistent model at exactly that condition. The store holds 66 measured conditions (`pyrometer.sc.CORRECTIONS`),
 all on one 2+ bradykinin trap guard axis flown in two geometries, every one on pre-collision
-recordings. In the hold region, the geometry of record, whose case names begin `hold-`, 37 cover
-every volt from 5 to 42 V but 39 V; `f` runs from +3.08 to +4.80 % of the excess and is worth −3.2
-to −22.3 K, and all 37 are licensed and reach tier 3, whereas 39 V is refused on one realization of
-two (`pyrometer.sc.REALIZATION_REFUSED`) and reads tier 2 (lab record, tasks 171 and 175). In the
+recordings. In the hold region, the geometry of record, whose case names begin `hold-`, 38 cover
+every volt from 5 to 42 V; `f` runs from +3.08 to +4.80 % of the excess and is worth −3.2 to −22.3 K,
+and all 38 are licensed and reach tier 3. One of them, 39 V, is licensed by replication rather than
+by its own plateau: one of its two plateaus read above the bimodality ceiling, and four replicated
+32 ms flights at that condition settled it under the same rule that decides the stock onset zone
+(`pyrometer.sc.HOLD_REPLICATED`; lab record, tasks 171, 175 and 177). In the
 stock potential arrays, 28 run from +3.75 to +5.10 % and are worth −3.4 to −36.5 K (lab record,
 tasks 70 and 130). Eighteen of those, 5 to 42 V, are licensed and reach tier 3;
 the ten between 43 and 65 V keep their measurement and not their licence, because replication
@@ -596,9 +598,9 @@ ordered width is a separate measurement, `pyrometer.sc.ORDERED_WIDTHS`; lab reco
 condition failing a gate is exposed, and its width stands only as an estimator reading until a
 self-consistent measurement returns a true width or an indeterminate verdict. Across the 61 real
 conditions of the project's benchmark registry the gates exposed 23. In the hold region, the
-geometry of record, 37 of the 38 conditions flown on the 2+ bradykinin guard axis from 5 to 42 V
-are licensed and 39 V is refused on one realization of two (lab record, tasks 171 and 175); the
-onset zone above 42 V has not been gated there. In the stock potential arrays, on that axis's 34
+geometry of record, all 38 conditions flown on the 2+ bradykinin guard axis from 5 to 42 V are
+licensed, 39 V by replication after one of its two plateaus was refused (lab record, tasks 171, 175
+and 177); the onset zone above 42 V has not been gated there. In the stock potential arrays, on that axis's 34
 conditions, 18 are licensed, 5 to 42 V, one is refused, 70 V, the fourteen from 43 to 55 V and at
 65 V are undetermined because the verdict there is realization-dependent, and 60 V, refused on one
 recording and licensed on another, is undetermined and unreplicated (lab record, tasks 54, 70, 124

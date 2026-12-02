@@ -196,11 +196,11 @@ check_true("ordered_width resolves a case and defaults for an unmeasured one",
 # never spans two geometries, and the hold region has no ordered width.
 from pyrometer import data as _data_g   # noqa: E402
 _hold = sorted(k for k in sc.CORRECTIONS if sc.geometry_of(k) == "hold")
-check_true("store by geometry: 28 stock and 37 hold entries; 18 and 37 licensed",
-           len(sc.CORRECTIONS) - len(_hold) == 28 and len(_hold) == 37
+check_true("store by geometry: 28 stock and 38 hold entries; 18 and 38 licensed",
+           len(sc.CORRECTIONS) - len(_hold) == 28 and len(_hold) == 38
            and sc.measured_cases() == sc.measured_cases("stock")
            and len(sc.measured_cases("stock")) == 18
-           and len(sc.measured_cases("hold")) == 37
+           and len(sc.measured_cases("hold")) == 38
            and all(k.startswith("hold-") and sc.CORRECTIONS[k].geometry == "hold"
                    for k in _hold)
            and not any(k.startswith("hold-") for k in sc.measured_cases("stock")))
@@ -217,12 +217,18 @@ except ValueError:
 check_true("resolve_tier refuses a set that spans the stock arrays and the hold region",
            _mixed_refused
            and mc.resolve_tier(["hold-BK-sweep-20V", "hold-BK-sweep-35V"])["level"] == 3)
+# 39 V (lab record, task 177): refused on one CLOCK plateau of two, licensed by
+# replication; the entry carries the replication and its own plateau's value.
 _r39 = mc.resolve_tier(["hold-BK-sweep-35V", "hold-BK-sweep-39V"])
-check_true("hold 39 V: no entry, refused by realization, the set at tier 2 with it named",
-           "hold-BK-sweep-39V" not in sc.CORRECTIONS
-           and "hold-BK-sweep-39V" in sc.REALIZATION_REFUSED
-           and _r39["level"] == 2
-           and "refused" in _r39["per_case"]["hold-BK-sweep-39V"]["reason"])
+_e39 = sc.CORRECTIONS.get("hold-BK-sweep-39V")
+check_true("hold 39 V: licensed by replication, stored, the set at tier 3; nothing refused",
+           _e39 is not None and _e39.licensed
+           and _e39.licence.get(sc.LICENSED_BY_REPLICATION_REASON) is True
+           and _e39.licence["replication"]["verdict"] == "licensed"
+           and _e39.licence["bimodality_ambient"] > sc.BIMODALITY_LICENCE_MAX
+           and sc.HOLD_REPLICATED["hold-BK-sweep-39V"]["f_w_3200us"] <= 1 / 9
+           and sc.REALIZATION_REFUSED == {}
+           and _r39["level"] == 3)
 check_true("a hold name has no ordered width, and says why",
            sc.ordered_width("hold-BK-sweep-35V") is None
            and "hold" in sc.ORDERED_WIDTH_NOT_MEASURED)
