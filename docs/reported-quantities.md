@@ -363,7 +363,7 @@ adds little to `T_amb_E`; where one is shown, label it as a comparison.
 ## Shape diagnostics
 
 ### Shape excess, `excess_K`
-*Also:* fractional shape excess, fourth-moment excess, `Q_shape`
+*Also:* fractional shape excess, fourth-moment excess, shape of the recorded pool, `K_null`, `Q_shape`
 
 How far the relative-speed distribution's tails depart from those of a Boltzmann distribution
 drawn on the same pool, and the shape number conditions are compared on.
@@ -586,7 +586,7 @@ applied to it. Empty at tier 3, where a measured correction replaces it.
 not hold for temperature mixtures or DC drift.
 
 ### Width licence
-*Also:* licence, licensed, certified, exposed, indeterminate, licence gates
+*Also:* licence, licensed, certified, exposed, indeterminate, undetermined, replicate-dependent, licence gates
 
 The test a condition must pass before an internal-energy width near 1 counts as a width.
 
