@@ -54,8 +54,9 @@ def _pseudoatom_mass(T, veli, mg_da, a, b, c, d, e, f, T_cap=np.inf):
     ma_T = d * T**2 + e * T + f
     coeff1 = np.e * (ma_T - mg_da) / coeff2
     ma = coeff1 * veli * np.exp(-veli / coeff2) + mg_da
-    # Physical floor: the pseudo-atom is never lighter than the bare gas
-    # particle it represents. Both fits' `ma_T - mg_da` term can cross zero
+    # Floor at the gas-particle mass, which is the fit's own value at zero
+    # ion speed. (The pseudo-atom is the part of the ion that the gas particle
+    # strikes, not the gas particle.) Both fits' `ma_T - mg_da` term can cross zero
     # and turn negative before T_cap does (task 17: He at T > ~1500 K, high
     # veli -- a light, hard-driven ion's per-collision transient can reach
     # there even though its steady state sits far below), which would

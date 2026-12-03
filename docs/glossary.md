@@ -55,7 +55,7 @@ shape rather than temperature.
 **Source:** Mason and McDaniel (1988), [10.1002/3527602852](https://doi.org/10.1002/3527602852).
 
 ### Relative speed, `s`, `f(s)`
-*Also:* relative speed distribution, lab frame
+*Also:* relative speed distribution, lab frame, relative-speed method
 
 The speed of the ion relative to the gas particle it meets, and the distribution of that speed
 over many collisions.
@@ -124,8 +124,9 @@ gas mass and `m_i` the ion mass, and `τ_drag = 1/ν_drag`. It falls with ion ma
 instrument settings a heavier ion is driven more coherently.
 
 **Not to be confused with** the momentum-transfer collision frequency of transport theory, which
-uses the gas and ion masses alone; here the pseudo-atom mass takes the gas-side place in the mass
-factor, following the collision model the internal energy is computed with.
+uses the gas and ion masses alone; here the gas particle strikes the pseudo-atom and not the whole
+ion, so `m_a` takes the place of the ion mass in the reduced mass of the colliding pair, following
+the collision model the internal energy is computed with.
 
 **Where it enters:** `pyrometer.sc.model_rates`, which returns the collision rate, the mass factor
 and `ν_drag` together.
@@ -313,7 +314,7 @@ bootstrap of one recording still understates how much independent recordings sca
 ## Conventions: recording and weighting
 
 ### Recorded pool
-*Also:* recording rule, recording weighting, collision-weighted pool
+*Also:* recording rule, recording weighting, collision-weighted pool, collision record
 
 The ion velocities a trajectory file of collisions (`row_is` `collision`, every file of record)
 actually contains: one row per collision, carrying the velocity the ion had just before that
@@ -352,7 +353,7 @@ before computing anything it reports.
 **Where it enters:** `pyrometer.physics.pipe_bias_factor`, `pyrometer.physics.pipe_bias_dT`.
 
 ### Ambient pool
-*Also:* ambient reweighting, time-uniform pool
+*Also:* ambient reweighting, time-uniform pool, time-averaged pool
 
 The ion velocities as a clock sampling uniformly in time would have seen them.
 
@@ -414,7 +415,7 @@ collisions, such as an internal energy replayed in order.
 **Where it enters:** `pyrometer.physics.ambient_weights`, `pyrometer.physics.effective_sample_size`.
 
 ### The excess
-*Also:* temperature excess, fraction of the excess
+*Also:* temperature excess, excess temperature, fraction of the excess
 
 The part of a temperature above the bath-gas temperature.
 
@@ -639,7 +640,7 @@ needs no recording.
 **Where it enters:** `pyrometer.timeseries.ordered_width_report`, `pyrometer.timeseries.ordered_trace`.
 
 ### Ordered driving
-*Also:* ordered width, i.i.d. width, shuffled-ordering control
+*Also:* ordered width, chronological width, i.i.d. width, resampled width, shuffled-ordering control
 
 Generating each ion's own velocity history in the trap's actual field and feeding its internal
 energy with that history in time order, against the i.i.d. driving of an independent resample.
@@ -1146,7 +1147,7 @@ the efficiency family, the charge-state term, the retention term and the class-l
 **Where it enters:** `pyrometer.physics.CORRECTION_TIERS` defines what the tiers do cover.
 
 ### Companion columns
-*Also:* pair-averaged column, y-only column
+*Also:* pair-averaged column, y-only column, fragment-counting scheme
 
 The same channels counted in the ways the published studies count them, computed beside the
 reported column.
