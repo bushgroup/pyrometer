@@ -323,7 +323,7 @@ stated. It is blind to distribution shape by construction, which is what makes i
 comparison column and the wrong primary.
 
 ### Least-squares temperature, `T_lsq`
-*Also:* least-squares Boltzmann fit, published fit
+*Also:* `T_rs`, relative-speed temperature, relative-speed method, least-squares Boltzmann fit, published fit
 
 The temperature of the Maxwell–Boltzmann curve that best fits the relative-speed distribution,
 i.e., the published method, kept so a number can be set beside prior work.
