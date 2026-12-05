@@ -193,11 +193,11 @@ check_true("ordered_width resolves a case and defaults for an unmeasured one",
            and sc.ordered_width("not-a-case") is None)
 # Geometry (lab record, task 171): the store's hold-region entries carry the
 # geometry in the case name, a bare name keeps meaning the stock entry, a set
-# never spans two geometries, and the hold region has no ordered width.
+# never spans two geometries, and the hold region's ordered widths are its own.
 from pyrometer import data as _data_g   # noqa: E402
 _hold = sorted(k for k in sc.CORRECTIONS if sc.geometry_of(k) == "hold")
-check_true("store by geometry: 28 stock and 38 hold entries; 18 and 38 licensed",
-           len(sc.CORRECTIONS) - len(_hold) == 28 and len(_hold) == 38
+check_true("store by geometry: 28 stock and 42 hold entries; 18 and 38 licensed",
+           len(sc.CORRECTIONS) - len(_hold) == 28 and len(_hold) == 42
            and sc.measured_cases() == sc.measured_cases("stock")
            and len(sc.measured_cases("stock")) == 18
            and len(sc.measured_cases("hold")) == 38
@@ -229,23 +229,40 @@ check_true("hold 39 V: licensed by replication, stored, the set at tier 3; nothi
            and sc.HOLD_REPLICATED["hold-BK-sweep-39V"]["f_w_3200us"] <= 1 / 9
            and sc.REALIZATION_REFUSED == {}
            and _r39["level"] == 3)
-# Ordered widths on the hold region (lab record, task 176): eight cases, each
-# with a stock counterpart, all accepted, each agreeing with it (|z| < 2.6),
-# and the same band and control bounds as the stock entries.
+# The onset zone's f at 43-46 V (lab record, task 190): stored, unlicensed, the
+# mean of two realizations; a set holding one falls back to tier 2 together.
+_zone = ["hold-BK-sweep-{}V".format(v) for v in (43, 44, 45, 46)]
+_rz = mc.resolve_tier(["hold-BK-sweep-35V", "hold-BK-sweep-44V"])
+check_true("hold zone 43-46 V: f stored unlicensed with both realizations; the set at tier 2",
+           all(k in sc.CORRECTIONS and not sc.CORRECTIONS[k].licensed
+               and sc.CORRECTIONS[k].licence.get(sc.ONSET_ZONE_REASON) is True
+               and set(sc.CORRECTIONS[k].licence["realizations"]) == {"r0", "r1"}
+               for k in _zone)
+           and sc.correction("BK-hold 44Vgact r1") is sc.CORRECTIONS["hold-BK-sweep-44V"]
+           and _rz["level"] == 2)
+# Ordered widths on the hold region (lab record, tasks 176 and 190): 31 cases,
+# all accepted, with the same band and control bounds as the stock entries;
+# each one with a stock counterpart agrees with it (|z| < 2.6), and the 2+
+# bradykinin kinetics ladder (20-46 V) rises monotonically.
 _owh = {k: e for k, e in sc.ORDERED_WIDTHS.items() if sc.geometry_of(k) == "hold"}
-check_true("hold ordered widths: 8 accepted entries, each agreeing with its stock entry",
-           len(_owh) == 8
-           and all(e["accepted"] and k[len("hold-"):] in _ow
-                   and abs(e["width"] - _ow[k[len("hold-"):]]["width"])
-                   < 2.6 * np.hypot(e["unc"], _ow[k[len("hold-"):]]["unc"])
+_ladder = [_owh["hold-BK-sweep-{:02d}V".format(v)]["width"] for v in [20] + list(range(23, 47))]
+check_true("hold ordered widths: 31 accepted, each agreeing with any stock entry; the ladder rises",
+           len(_owh) == 31
+           and all(e["accepted"]
                    and e["width"] - 2.0 * e["unc"] > 1.015
                    and abs(e["iid"] - 1.0) <= 0.03 and abs(e["shuffled"] - 1.0) <= 0.03
-                   for k, e in _owh.items()))
-check_true("a hold name reads the hold width; one outside the eight has none, and says why",
+                   and (k[len("hold-"):] not in _ow
+                        or abs(e["width"] - _ow[k[len("hold-"):]]["width"])
+                        < 2.6 * np.hypot(e["unc"], _ow[k[len("hold-"):]]["unc"]))
+                   for k, e in _owh.items())
+           and sum(k[len("hold-"):] in _ow for k in _owh) == 12
+           and all(b > a for a, b in zip(_ladder, _ladder[1:])))
+check_true("a hold name reads the hold width; one outside those has none, and says why",
            sc.ordered_width("hold-BK-sweep-35V") is sc.ORDERED_WIDTHS["hold-BK-sweep-35V"]
            and sc.ordered_width("hold-BK-sweep-35V")["width"]
            != sc.ordered_width("BK-sweep-35V")["width"]
-           and sc.ordered_width("hold-BK-sweep-45V") is None
+           and set(sc.ordered_width("hold-BK-sweep-45V")["realizations"]) == {"r0", "r1"}
+           and sc.ordered_width("hold-BK-sweep-50V") is None
            and "hold" in sc.ORDERED_WIDTH_NOT_MEASURED)
 _geom_required = False
 try:

@@ -27,7 +27,7 @@ reporting pathway that applies this store and stamps the tier.
 The width the exogenous pathway reports is the *i.i.d.* width, canonical by
 construction; the width the ion has under its own time-ordered driving is a
 separate store, `ORDERED_WIDTHS` (lab record, task 125; its `hold-` entries
-task 176), measured with
+tasks 176 and 190), measured with
 SIMION's dynamics in the workbench's own field because the stepper below,
 whose rate is thinned on the pseudoatom-gas pair, cannot hold a trapped ion.
 
@@ -1232,16 +1232,21 @@ del _key, _rep
 # licensed it (`HOLD_REPLICATED`; lab record, task 177). Its entry carries
 # that replication; its own plateau value stays in the licence block as read.
 # The 5-42 V span holds all 38 conditions. 42 V's f sits just above
-# BAND's ceiling and is stored as measured. Nothing at 43 V and above is
-# re-measured on this geometry: the onset zone is the stock record's alone
-# (`ONSET_ZONE_REALIZATION_DEPENDENT`), and a hold row there reads at tier 2.
-# No ordered width is measured on this geometry (`ordered_width`).
+# BAND's ceiling and is stored as measured. At 43-46 V (lab record, task 190)
+# f is measured on both realizations and stored as their mean, **unlicensed**
+# with `ONSET_ZONE_REASON` (the verdict follows the flight: 44 V r1's plateau
+# reads 1.20), its realizations in the licence block: tier 3x reads it outside
+# the licence, and a hold row there reads at tier 2. The onset zone's licence
+# replication (`ONSET_ZONE_REALIZATION_DEPENDENT`) is the stock record's alone,
+# and nothing above 46 V is re-measured here. Ordered widths: `ordered_width`.
 GEOMETRY_PREFIXES = {"stock": "", "hold": "hold-"}
 GEOMETRY_DATASET_INFIXES = {"hold": "-hold "}
 _T171 = ("lab record, task 171 (hold region, rotation 0, tandem well), "
          "correct-<case>.json")
 _T177 = ("lab record, task 177 (hold region, rotation 0, tandem well; licensed by "
          "replication), correct-hold-BK-sweep-39V-r0.json")
+_T190 = ("lab record, task 190 (hold region, rotation 0, tandem well; onset zone, "
+         "measured and unlicensed; mean of realizations 0 and 1), fzone190.json")
 
 # Hold conditions a refused plateau left to replication, and what the
 # replication found (lab record, task 177). Task 124's rule, as written, on
@@ -1646,6 +1651,62 @@ CORRECTIONS.update({c.case: c for c in [
                  "bimodality_ambient": 1.0,
                  "ambient_path": "de-weighted collision stream", "n_realizations": 2},
         note="f stored as measured: above BAND's ceiling, by 0.4 sigma"),
+    Correction(
+        "hold-BK-sweep-43V", f=0.04807962771630808,
+        sig_stat=0.00029456481817077124, sig_match=0.0035438050083149712,
+        licensed=False, source=_T190, dataset="BK-hold 43Vgact r0",
+        T_u_measured=800.7680029761219, T_u_ci95_measured=1.1476931200556144,
+        omega_over_nu_drag=0.6455653508689712,
+        licence={"verdict": 'coherent', "Q_het_dwell_max": 0.0025901736428086647,
+                 "Q_het_longest_window": 0.0001304933759726091,
+                 "bimodality_ambient": 1.0201187967043497,
+                 "ambient_path": 'de-weighted collision stream', "n_realizations": 2,
+                 ONSET_ZONE_REASON: True,
+                 "realizations": {'r0': {'f': 0.04788763889083999, 'sig_stat': 0.0005730964718227319, 'sig_match': 0.005201763845802746, 'bimodality_ambient': 1.0201187967043497, 'plateau_licensed': True, 'T_u_measured': 800.7680029761219}, 'r1': {'f': 0.048271616541776176, 'sig_stat': 0.00013650700494939762, 'sig_match': 0.004798794619893004, 'bimodality_ambient': 1.1376440074793444, 'plateau_licensed': True, 'T_u_measured': 792.15107665297}}},
+        note="onset zone, measured and unlicensed: f is the mean of realizations 0 and 1 "
+             "(task 190 D5); T_u and omega are realization 0's"),
+    Correction(
+        "hold-BK-sweep-44V", f=0.0475960254772774,
+        sig_stat=0.00015358970847918356, sig_match=0.0027754620663150925,
+        licensed=False, source=_T190, dataset="BK-hold 44Vgact r0",
+        T_u_measured=811.967409525625, T_u_ci95_measured=0.7655658497259539,
+        omega_over_nu_drag=0.6408160276759376,
+        licence={"verdict": 'coherent', "Q_het_dwell_max": 0.0023787683978496346,
+                 "Q_het_longest_window": 0.00012572483284352713,
+                 "bimodality_ambient": 1.02076945900505,
+                 "ambient_path": 'de-weighted collision stream', "n_realizations": 2,
+                 ONSET_ZONE_REASON: True,
+                 "realizations": {'r0': {'f': 0.048051443089475454, 'sig_stat': 0.0002623622920439373, 'sig_match': 0.004026091836133926, 'bimodality_ambient': 1.02076945900505, 'plateau_licensed': True, 'T_u_measured': 811.967409525625}, 'r1': {'f': 0.04714060786507934, 'sig_stat': 0.00015976614759182913, 'sig_match': 0.0037112965991996935, 'bimodality_ambient': 1.203317147001331, 'plateau_licensed': False, 'T_u_measured': 804.1505400982268}}},
+        note="onset zone, measured and unlicensed: f is the mean of realizations 0 and 1 "
+             "(task 190 D5); T_u and omega are realization 0's"),
+    Correction(
+        "hold-BK-sweep-45V", f=0.0476598884934933,
+        sig_stat=0.0004629646491961525, sig_match=0.003354832277616235,
+        licensed=False, source=_T190, dataset="BK-hold 45Vgact r0",
+        T_u_measured=812.6269782894669, T_u_ci95_measured=0.5840826403617433,
+        omega_over_nu_drag=0.6400044807908783,
+        licence={"verdict": 'coherent', "Q_het_dwell_max": 0.002283262495817024,
+                 "Q_het_longest_window": 0.0005858018801777756,
+                 "bimodality_ambient": 1.1451394862971611,
+                 "ambient_path": 'de-weighted collision stream', "n_realizations": 2,
+                 ONSET_ZONE_REASON: True,
+                 "realizations": {'r0': {'f': 0.04766721305615978, 'sig_stat': 0.0007814659934701824, 'sig_match': 0.004797481566985552, 'bimodality_ambient': 1.1451394862971611, 'plateau_licensed': True, 'T_u_measured': 812.6269782894669}, 'r1': {'f': 0.04765256393082682, 'sig_stat': 0.0004966447086911599, 'sig_match': 0.004690794651368119, 'bimodality_ambient': 1.0187171398527868, 'plateau_licensed': True, 'T_u_measured': 818.733593854557}}},
+        note="onset zone, measured and unlicensed: f is the mean of realizations 0 and 1 "
+             "(task 190 D5); T_u and omega are realization 0's"),
+    Correction(
+        "hold-BK-sweep-46V", f=0.048163624557251164,
+        sig_stat=0.0005301218085207063, sig_match=0.0027734351211004195,
+        licensed=False, source=_T190, dataset="BK-hold 46Vgact r0",
+        T_u_measured=832.3971600269148, T_u_ci95_measured=0.8723433364668876,
+        omega_over_nu_drag=0.6314336437356168,
+        licence={"verdict": 'coherent', "Q_het_dwell_max": 0.002505327009658347,
+                 "Q_het_longest_window": 0.0009118703480023403,
+                 "bimodality_ambient": 1.0039339907014764,
+                 "ambient_path": 'de-weighted collision stream', "n_realizations": 2,
+                 ONSET_ZONE_REASON: True,
+                 "realizations": {'r0': {'f': 0.04811022497086506, 'sig_stat': 0.0010516387533097207, 'sig_match': 0.00360751025954363, 'bimodality_ambient': 1.0039339907014764, 'plateau_licensed': True, 'T_u_measured': 832.3971600269148}, 'r1': {'f': 0.04821702414363726, 'sig_stat': 0.00013480526701221152, 'sig_match': 0.00421215302995936, 'bimodality_ambient': 1.093529151943469, 'plateau_licensed': True, 'T_u_measured': 829.1359729497459}}},
+        note="onset zone, measured and unlicensed: f is the mean of realizations 0 and 1 "
+             "(task 190 D5); T_u and omega are realization 0's"),
 ]})
 
 # Conditions the realization rule refuses (lab record, task 171): a condition
@@ -1692,7 +1753,9 @@ def correction(case, default=None):
     so a caller working from `pyrometer.data` need not know the case name. A
     hold-region dataset key names a realization (`"BK-hold 35Vgact r1"`); the
     condition's entry was measured on realization 0 and licensed on all of
-    them, so any realization's key finds it.
+    them, so any realization's key finds it. In the onset zone (43-46 V) the
+    entry is the mean of both realizations and unlicensed (lab record, task
+    190); either realization's key finds that entry.
     """
     if case in CORRECTIONS:
         return CORRECTIONS[case]
@@ -1776,10 +1839,16 @@ def measured_cases(geometry="stock"):
 # number, on the hold region (rotation 0, the neighbours travelling, the lateral
 # axis x), referenced to the hold flights. Eight cases: the licensed arm, the
 # resting condition and ubiquitin's three. All eight are accepted, and each
-# agrees with its stock entry, z -0.14 to +0.05. A bare name is the stock
-# entry. The hold entries carry no `time_stream`, since no hold pilot flight exists.
+# agrees with its stock entry, z -0.14 to +0.05. Task 190 added every other
+# rung of the 2+ bradykinin kinetics ladder (20, 23-46 V): 19 at realization 0
+# and, at 43-46 V, the mean of realizations 0 and 1 with the larger
+# single-flight bar (the rate rungs, which set it, are common-mode between
+# flights), both flights in `realizations`. All 27 runs accepted; the four zone
+# entries agree with stock, z +0.04 to +0.06. A bare name is the stock entry.
+# The hold entries carry no `time_stream`, since no hold pilot flight exists.
 ORDERED_WIDTH_SOURCE = ("lab record, task 125 (ordered width in the file's own "
-                        "field), results.json; hold- entries lab record, task 176")
+                        "field), results.json; hold- entries lab record, tasks "
+                        "176 and 190")
 ORDERED_WIDTH_NOTE = ("sigma_u/sigma_B under each ion's own time-ordered driving, "
                       "SIMION's dynamics in the workbench's field with the "
                       "exogenous update carried in time; the exogenous "
@@ -1821,6 +1890,32 @@ ORDERED_WIDTHS = {
     "hold-UBQ-sweep-10V": {"width": 1.32, "unc": 0.097, "iid": 0.987, "shuffled": 0.989, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
     "hold-UBQ-sweep-25V": {"width": 1.524, "unc": 0.193, "iid": 0.996, "shuffled": 0.998, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
     "hold-UBQ-sweep-40V": {"width": 1.899, "unc": 0.425, "iid": 1.004, "shuffled": 0.994, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
+    # The kinetics ladder on the hold region (lab record, task 190): r0 at every rung task 176
+    # did not measure; at 43-46 V the mean of realizations 0 and 1, the larger single-flight
+    # bar (the rate rungs are common-mode between flights).
+    "hold-BK-sweep-20V": {"width": 1.779, "unc": 0.153, "iid": 1.001, "shuffled": 0.997, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "hold-BK-sweep-23V": {"width": 1.821, "unc": 0.171, "iid": 0.992, "shuffled": 0.997, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "hold-BK-sweep-24V": {"width": 1.834, "unc": 0.175, "iid": 0.994, "shuffled": 0.995, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "hold-BK-sweep-26V": {"width": 1.856, "unc": 0.173, "iid": 1.001, "shuffled": 0.994, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "hold-BK-sweep-27V": {"width": 1.872, "unc": 0.188, "iid": 0.995, "shuffled": 0.995, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "hold-BK-sweep-28V": {"width": 1.88, "unc": 0.189, "iid": 0.996, "shuffled": 0.995, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "hold-BK-sweep-29V": {"width": 1.893, "unc": 0.187, "iid": 0.991, "shuffled": 0.994, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "hold-BK-sweep-30V": {"width": 1.905, "unc": 0.197, "iid": 1.002, "shuffled": 0.994, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "hold-BK-sweep-31V": {"width": 1.914, "unc": 0.202, "iid": 0.998, "shuffled": 0.993, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "hold-BK-sweep-32V": {"width": 1.923, "unc": 0.202, "iid": 0.999, "shuffled": 0.992, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "hold-BK-sweep-33V": {"width": 1.932, "unc": 0.2, "iid": 0.995, "shuffled": 0.993, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "hold-BK-sweep-34V": {"width": 1.944, "unc": 0.208, "iid": 1.001, "shuffled": 0.992, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "hold-BK-sweep-36V": {"width": 1.962, "unc": 0.209, "iid": 1.003, "shuffled": 0.992, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "hold-BK-sweep-37V": {"width": 1.968, "unc": 0.214, "iid": 1.003, "shuffled": 0.989, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "hold-BK-sweep-38V": {"width": 1.977, "unc": 0.218, "iid": 0.992, "shuffled": 0.989, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "hold-BK-sweep-39V": {"width": 1.985, "unc": 0.22, "iid": 1.0, "shuffled": 0.989, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm (by replication)'},
+    "hold-BK-sweep-40V": {"width": 1.992, "unc": 0.219, "iid": 0.998, "shuffled": 0.989, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "hold-BK-sweep-41V": {"width": 2.002, "unc": 0.225, "iid": 0.99, "shuffled": 0.99, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "hold-BK-sweep-42V": {"width": 2.011, "unc": 0.224, "iid": 1.005, "shuffled": 0.988, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "hold-BK-sweep-43V": {"width": 2.019, "unc": 0.233, "iid": 0.996, "shuffled": 0.988, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone', "realizations": {'r0': {'width': 2.02, 'unc': 0.094, 'iid': 0.995, 'shuffled': 0.987}, 'r1': {'width': 2.019, 'unc': 0.233, 'iid': 0.997, 'shuffled': 0.988}}},
+    "hold-BK-sweep-44V": {"width": 2.027, "unc": 0.234, "iid": 0.992, "shuffled": 0.986, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone', "realizations": {'r0': {'width': 2.028, 'unc': 0.234, 'iid': 0.994, 'shuffled': 0.986}, 'r1': {'width': 2.025, 'unc': 0.231, 'iid': 0.99, 'shuffled': 0.987}}},
+    "hold-BK-sweep-45V": {"width": 2.034, "unc": 0.234, "iid": 0.994, "shuffled": 0.985, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone', "realizations": {'r0': {'width': 2.031, 'unc': 0.234, 'iid': 1.0, 'shuffled': 0.985}, 'r1': {'width': 2.037, 'unc': 0.234, 'iid': 0.989, 'shuffled': 0.985}}},
+    "hold-BK-sweep-46V": {"width": 2.044, "unc": 0.238, "iid": 0.994, "shuffled": 0.986, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone', "realizations": {'r0': {'width': 2.042, 'unc': 0.236, 'iid': 1.0, 'shuffled': 0.986}, 'r1': {'width': 2.047, 'unc': 0.238, 'iid': 0.988, 'shuffled': 0.987}}},
 }
 
 
@@ -1833,9 +1928,10 @@ def ordered_width(case, default=None):
     width, which `iid` records from the same run.
 
     A bare name is the stock geometry's entry; a `hold-` name is the hold
-    region's (lab record, task 176), measured for the licensed arm, the
-    resting condition and ubiquitin's three. **A hold name outside those
-    returns `default`, never a stock width**; `ORDERED_WIDTH_NOT_MEASURED`
+    region's (lab record, tasks 176 and 190), measured for 2+ bradykinin at
+    5, 15 and 20-46 V (the kinetics ladder, the onset zone's 43-46 V at the
+    mean of two realizations), the resting condition and ubiquitin's three.
+    **A hold name outside those returns `default`, never a stock width**; `ORDERED_WIDTH_NOT_MEASURED`
     says why.
     """
     return ORDERED_WIDTHS.get(case, default)
@@ -1843,11 +1939,12 @@ def ordered_width(case, default=None):
 
 # Geometries whose ordered widths are measured only in part, and what a row
 # outside the measured cases says instead of a width (lab record, task 171
-# adopted the hold region's temperatures first; task 176 measured eight cases).
+# adopted the hold region's temperatures first; task 176 measured eight cases,
+# task 190 the rest of the kinetics ladder).
 ORDERED_WIDTH_NOT_MEASURED = {
-    "hold": "not measured on the hold region for the onset zone, the exposed "
-            "cases and the 1+ sets (lab record, task 176); the stock width is "
-            "not quoted",
+    "hold": "not measured on the hold region for the onset zone above 46 V, "
+            "the exposed cases and the 1+ sets (lab record, tasks 176 and "
+            "190); the stock width is not quoted",
 }
 
 
