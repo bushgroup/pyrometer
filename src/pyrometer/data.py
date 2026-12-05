@@ -783,6 +783,44 @@ DATASETS.update({
 })
 
 
+# ---------------------------------------------------------------------------
+# The gated conditions on the hold region (lab record, task 191):
+# data-project/bk-2plus-hold-gated/, a trajectory set whose arrays are
+# hold-region-half-cell's and whose program is that set's program with the
+# gate of BK_GATES ported into its hold branch (a program variant of the
+# geometry of record; with gating off it reproduces a bk-2plus-hold flight).
+# The six conditions are BK_GATES, one realization each, at the hold set's
+# state: rotation 0, the tandem well, the neighbours travelling, bk-2plus's
+# segments. Never in a table with the stock gated rows, and never mixed into
+# bk-2plus-hold: the gate is a different condition, not a realization of one.
+# Phase-fold with (tof - 6300) mod P, as on the stock gated set.
+def hold_gate_key(hi, period, rep=0):
+    """Registry key for one gated flight on the hold region."""
+    return "BK-hold-gate 5to{}V P{:g} r{}".format(hi, period, rep)
+
+
+DATASETS.update({
+    hold_gate_key(hi, p): Dataset(
+        hold_gate_key(hi, p),
+        "bk-2plus-hold-gated/trajectories/bk-gate5to{}-p{:g}-r0.parquet".format(hi, p),
+        m_da=1060.0, natoms=150, charge=2, ccs_A2=344.0,
+        root="data-project", geometry="hold",
+        note=_HOLD_NOTE.format(
+            ion="bradykinin 2+", rep=0, dset="bk-2plus-hold-gated",
+            cond="bk-2plus's conditions (15 Vpp, TW bias 10.0 V, 3.0 Torr, "
+                 "RF 120 Vpp 943 kHz, CCS 3.44 nm^2) with the **guard "
+                 "duty-cycled during the CLOCK hold** between 5 V and {} V at "
+                 "50/50 duty, period {:g} us, {:g} us linear edges ({:g} "
+                 "whole cycles in the hold),".format(hi, p, e, 3200.0 / p),
+            segments="Segments are bk-2plus's: T_PRE_BK / T_BIAS_BK / "
+                     "T_CLOCK_BK / T_BIAS2_BK / T_POST_BK; do not sub-segment "
+                     "the hold, phase-fold it.",
+            extra="the program is the hold program with the gate ported "
+                  "(the set's sim/standard.lua). "))
+    for hi, p, e in BK_GATES
+})
+
+
 def dataset(key):
     if key not in DATASETS:
         raise KeyError("unknown dataset {!r}; have {}".format(
