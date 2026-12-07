@@ -214,6 +214,12 @@ def _simulate_core(v_ion, samplers, sizes, rngs, hc, n_steps, T0,
         # IonSPA spa_heat.py steptime() collision branch, c = 1 (head-on):
         # du = ma/2 * (-2 D va.r + D^2 |r|^2),  r = va - (vg - vi),
         # D = 2 mg / (ma + mg)  ==  the pseudo-atom's elastic velocity change.
+        # Mirrored as IonSPA has it, faults included: this du omits the
+        # recoil term (IonSPA erratum IE-05, lab record), va is drawn at
+        # kB Ti/ma rather than kB Ti (1/ma - 1/mi) (IE-06), and vg is the plain
+        # Maxwell-Boltzmann partner (IE-08). recoil_correct and the declared
+        # correction tiers carry them; pyrometer.sc's conserving bookkeeping
+        # removes the first two.
         r = va - (vg - vi)
         Df = 2.0 * mg / (ma + mg)
         du = 0.5 * ma * (-2.0 * Df * np.einsum("ij,ij->i", va, r)

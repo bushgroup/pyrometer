@@ -76,14 +76,22 @@ energy-conserving bookkeeping is therefore
 
 (with which du + d(KE_CoM) + d(KE_gas) = 0 identically, per collision).
 Both variants are implemented; the zero-field control decides, and `HEADLINE`
-records which one it decided on.
+records which one it decided on. The two faults are IonSPA errata IE-04
+(momentum) and IE-05 (energy), lab record.
+
+Either bookkeeping relaxes the ion's velocity through the pseudo-atom:
+<dv> = -(2 mu(ma, mg)/mi) (v - vg) per collision, while the collision rate is
+the whole ion's hard-sphere rate. That transfers 25-45 % more momentum per
+collision than a hard-sphere ion of the same cross-section at ma = 44-68 Da
+(IonSPA erratum IE-07, lab record); it sets this stepper's nu_drag.
 
 Rate key and pairing
 --------------------
 * `rate="ion"`    -- hazard nu(|v_ion|) = C * mean_rel_speed(|v_ion|):
                      SIMION HS1's convention (and IonSPA steptime's).
   with `pairing="plain"` -- partner drawn plain-Maxwell-Boltzmann (IonSPA's
-                     cell.py _veldist convention);
+                     cell.py _veldist convention; IonSPA erratum IE-08,
+                     lab record);
   with `pairing="flux"`  -- partner drawn from the flux-weighted conditional
                      f_MB(vg)|v_ion - vg| / nu(|v_ion|) by rejection.
 * `rate="pa"`     -- joint thinning on the actual colliding pair: draw
@@ -94,7 +102,8 @@ Rate key and pairing
                      additionally draws va with per-component variance
                      kB Ti (1/ma - 1/mi) instead of kB Ti/ma, so that the
                      pa's *lab* velocity is Maxwellian at (Ti, ma) when the
-                     ion CoM is Maxwellian at (Ti, mi).
+                     ion CoM is Maxwellian at (Ti, mi). IonSPA's kB Ti/ma is
+                     IonSPA erratum IE-06, lab record.
 
 The absolute rate scale
 -----------------------

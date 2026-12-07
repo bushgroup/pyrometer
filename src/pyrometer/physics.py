@@ -23,6 +23,10 @@ R_MB = 1.0           # (3/4) <s^3>/(<s><s^2>)
 # ---------------------------------------------------------------------------
 # Pseudo-atom mass, N2 and He unified-PA coefficients.
 # Mirrors ionspa/cell.py pseudoatom_mass() active branch for gas == 'n2' / 'he'.
+# The mass's dependence on ion speed is mirrored as IonSPA has it (IonSPA
+# erratum IE-11, lab record). The cap and the floor below are this module's
+# workarounds for the fit's domain: coeff2's zero crossing (IE-12) and a mass
+# below the gas mass, then negative (IE-13).
 # ---------------------------------------------------------------------------
 
 def _coeff2_safe_cap(a, b, c, margin=0.85):
@@ -224,7 +228,8 @@ def recoil_correct(T_raw, m_da, mg_da=MG_DA):
 # *whether* a collision happens from the flux-weighted mean relative speed
 # (spa_heat.py steptime), but draws the partner from a plain isotropic
 # Maxwell-Boltzmann (cell.py _veldist) -- rate and partner already differ
-# there, and this bundle reproduces that choice.
+# there, and this bundle reproduces that choice (IonSPA erratum IE-08, lab
+# record).
 IONSPA_PLAIN_MB = Convention(
     "ionspa-plain-mb", pairing="plain_mb", recoil="mass_ratio",
     internal_energy_ok=True,

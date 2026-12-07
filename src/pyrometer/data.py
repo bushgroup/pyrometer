@@ -1017,6 +1017,10 @@ def load_flight(fname, root=None, tof_range=None,
 # Provenance: IonSPA hcprofiles2.json class profiles, integrated exactly as
 # ionspa/hcprofiles.py buildfunctions() does: U(T) = trapz(dof/Av * hc dT).
 # Extracted verbatim from the task 03 exploration (lab record).
+# dof = 3N - 6 maps IonSPA's rotational-plus-vibrational energy with a
+# vibrational c(T), as IonSPA does (IonSPA erratum IE-19, lab record). The
+# `peptide90` and `tunemix622`/`922`/`1522` profiles in the same file have
+# no provenance (IE-22); the default is `peptide`.
 # ---------------------------------------------------------------------------
 
 class HeatCapacity:
