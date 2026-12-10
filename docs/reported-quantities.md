@@ -363,7 +363,7 @@ adds little to `T_amb_E`; where one is shown, label it as a comparison.
 ## Shape diagnostics
 
 ### Shape excess, `excess_K`
-*Also:* fractional shape excess, fourth-moment excess, shape of the recorded pool, `K_null`, `Q_shape`
+*Also:* fractional shape excess, fourth-moment excess, shape of the recorded pool, `K_null`, `Q_shape`, `γ_s`, `β_null`
 
 How far the relative-speed distribution's tails depart from those of a Boltzmann distribution
 drawn on the same pool, and the shape number conditions are compared on.
@@ -391,7 +391,7 @@ physically smooth voltage axis it scatters by 1.6 %, against 5.5 % for `dT_coll`
 already been reweighted.
 
 ### Shape significance, `Z_K`
-*Also:* Z-score, shape verdict, `boltzmann`, `coherent`, `mixture`
+*Also:* Z-score, shape verdict, `boltzmann`, `coherent`, `mixture`, `Z_γ`
 
 The shape excess in units of its own measured noise floor, which says whether a departure from
 Boltzmann stands above its noise and which way it points.

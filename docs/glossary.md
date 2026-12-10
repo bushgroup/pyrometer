@@ -190,7 +190,7 @@ the internal energy it produces is canonical.
 **Source:** Paris, Green and Prell (2025), [10.1021/jasms.5c00008](https://doi.org/10.1021/jasms.5c00008).
 
 ### Fourth-moment ratio, `K`
-*Also:* kurtosis, tail-heavy, tail-deficient
+*Also:* kurtosis, tail-heavy, tail-deficient, `β_s`, `β_MB`
 
 A number that says whether a speed distribution has heavier or lighter tails than a thermal one.
 
