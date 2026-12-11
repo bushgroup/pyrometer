@@ -732,6 +732,9 @@ BK_HOLD_GUARDS = tuple(sorted(BK_SWEEP_GUARDS + BK_DENSE_GUARDS + BK_EXTRA_GUARD
                               + BK_HOLD_NEW_GUARDS))
 # The kinetics ladder, flown twice (realizations 0 and 1).
 BK_HOLD_LADDER = (20,) + tuple(range(23, 47))
+# The low-guard kinetics rungs below the ladder, flown a second time (lab record,
+# task 201): realization 1 at the guards a later tandem day measured rates at.
+BK_HOLD_LOW_R1 = (10, 15, 16, 17, 18, 19)
 UBQ_HOLD_GUARDS = UBQ_SWEEP_GUARDS
 
 
@@ -763,7 +766,8 @@ DATASETS.update({
                      "T_CLOCK_BK / T_BIAS2_BK / T_POST_BK.",
             extra=("" if g not in BK_HOLD_NEW_GUARDS else
                    "a guard the stock axis does not have. ")))
-    for g in BK_HOLD_GUARDS for r in ((0, 1) if g in BK_HOLD_LADDER else (0,))
+    for g in BK_HOLD_GUARDS
+    for r in ((0, 1) if g in BK_HOLD_LADDER + BK_HOLD_LOW_R1 else (0,))
 })
 DATASETS.update({
     hold_key("UBQ", g): Dataset(

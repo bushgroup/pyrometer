@@ -272,8 +272,10 @@ except ValueError:
 check_true("every registered dataset names its geometry, and a new one must",
            _geom_required
            and all(d.geometry in _data_g.GEOMETRIES for d in _data_g.DATASETS.values())
-           # 79 + 8 re-flown record flights, and the 6 gated flights on the hold region
-           and sum(d.geometry == "hold" for d in _data_g.DATASETS.values()) == 87 + 6
+           # 79 + 8 re-flown record flights, the 6 gated flights on the hold region, and
+           # the 6 second realizations below the kinetics ladder (BK_HOLD_LOW_R1)
+           and sum(d.geometry == "hold" for d in _data_g.DATASETS.values())
+           == 87 + 6 + len(_data_g.BK_HOLD_LOW_R1)
            and sum(k.startswith("BK-hold-gate ") for k in _data_g.DATASETS) == 6
            and all(_data_g.DATASETS[_data_g.hold_gate_key(hi, p)].geometry == "hold"
                    for hi, p, _ in _data_g.BK_GATES))
