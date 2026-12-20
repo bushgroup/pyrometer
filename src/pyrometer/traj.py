@@ -33,6 +33,12 @@ What is stored
   `from_simion_pair` converts the recording program's two texts into the
   pair, refusing two texts that are not one flight (`flight_tie`), and
   `verify_pair` checks a pair against them (lab record, task 137).
+* **What the tier-3 driver reads**: `pyrometer.tier3.measure_trajectory` takes
+  the mass, atom count and gas from the condition block and the plateau from
+  the workbench's `segments`, and reads three optional condition fields where
+  a file carries them: `drive_axis` ("vx"/"vy"/"vz"), `drive_omega_rad_s` and
+  `T_gas_K`. No file of record has them; absent, they are arguments (lab
+  record, task 226).
 
 Native values, converted on read
 --------------------------------

@@ -2102,6 +2102,213 @@ else:
     print("     (tier-3 toy workflow: {:.1f} s)".format(_time.time() - _t0_toy))
 
     print()
+    print("--- tier-3 driver: one call from a trajectory file to a sidecar " + "-" * 9)
+    # pyrometer.tier3.measure_trajectory and tools/tier3_correction.py (lab
+    # record, task 226): files only, every input from the file's metadata or
+    # a named argument, refusals named before any Monte Carlo, a cost
+    # estimate before the measurement, a dry run that stops at the licence,
+    # and a sidecar that is never overwritten. The shipped example is too
+    # short to license (436 us against the 3200 us floor), so the licensed
+    # path runs on the synthetic coherent pool above, written as a file whose
+    # times are stretched to a 3400 us plateau.
+    import importlib.util as _ilu
+    from pyrometer import tier3
+    _t0_drv = _time.time()
+    _spec = _ilu.spec_from_file_location(
+        "tier3_correction", os.path.join(pyrometer.ROOT, "tools", "tier3_correction.py"))
+    _t3cli = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(_t3cli)
+    _drv_tmp = tempfile.mkdtemp(prefix="pyrometer-tier3-driver-")
+    try:
+        # the shipped example, converted with its own records: refused, named
+        _ex_pq = os.path.join(_drv_tmp, _STEM + ".parquet")
+        with open(os.path.join(_EX, _STEM + ".condition.json")) as _fh:
+            _ex_cond = json.load(_fh)
+        with open(os.path.join(_EX, _STEM + ".workbench.json")) as _fh:
+            _ex_wb = json.load(_fh)
+        traj.from_simion_text(os.path.join(_EX, _STEM + ".txt.gz"), _ex_pq,
+                              condition=_ex_cond, workbench=_ex_wb)
+
+        def _refusal(fn):
+            try:
+                fn()
+            except tier3.Refusal as _e:
+                return _e.reason
+            return None
+        check_true("the shipped example is refused by name: its plateau is "
+                   "shorter than the bimodality floor, dry run or not",
+                   _refusal(lambda: tier3.measure_trajectory(
+                       _ex_pq, "steady", drive_axis="vy", omega_rad_s=1e6,
+                       dry_run=True, verbose=False))
+                   == "plateau_shorter_than_bimodality_floor"
+                   and _refusal(lambda: tier3.measure_trajectory(
+                       _ex_pq, "steady", drive_axis="vy", omega_rad_s=1e6,
+                       verbose=False))
+                   == "plateau_shorter_than_bimodality_floor")
+        with _ctxl.redirect_stderr(_io.StringIO()) as _err_ex:
+            _rc_ex, _ = _t3cli.main([_ex_pq, "--plateau", "steady", "--drive-axis",
+                                     "vy", "--drive-hz", "1e5", "--quiet"])
+        check_true("the script exits 2 on the example and prints the reason",
+                   _rc_ex == 2 and "plateau_shorter_than_bimodality_floor"
+                   in _err_ex.getvalue()
+                   and not os.path.exists(tier3.sidecar_path(_ex_pq)))
+
+        # the synthetic coherent condition as trajectory files
+        _tt_f = (_tt - _tt[0]) * (3300.0 / (_tt[-1] - _tt[0])) + 50.0
+        _cols_f = {"tof": _tt_f, "vx": _vt[:, 0] / 1e3, "vy": _vt[:, 1] / 1e3,
+                   "vz": _vt[:, 2] / 1e3,
+                   "ion_n": np.ones(_tt_f.size, dtype=np.int64)}
+        _cond_f = {"ion": "synthetic", "m_da": M_DA, "natoms": hc.natoms,
+                   "gas": "n2", "n_ions": 1, "row_is": "collision"}
+        _wb_f = {"segments": {"steady": [0.0, 3400.0], "short": [0.0, 436.0]}}
+        _fa = os.path.join(_drv_tmp, "toy-a.parquet")
+        traj.write(_fa, _cols_f, condition=_cond_f, workbench=_wb_f)
+        _no = dict(verbose=False, T_u_sizes={"n_ens": 64, "n_steps": 400},
+                   metric_kwargs=_mk, run_sizes=_TOY, label="toy")
+        for _what, _call, _reason in (
+                ("an unknown segment", lambda: tier3.measure_trajectory(
+                    _fa, "clock", drive_axis="vx", omega_rad_s=1e6, **_no),
+                 "plateau_unknown"),
+                ("a short segment", lambda: tier3.measure_trajectory(
+                    _fa, "short", drive_axis="vx", omega_rad_s=1e6, **_no),
+                 "plateau_shorter_than_bimodality_floor"),
+                ("a short window", lambda: tier3.measure_trajectory(
+                    _fa, (100.0, 3000.0), drive_axis="vx", omega_rad_s=1e6, **_no),
+                 "plateau_shorter_than_bimodality_floor"),
+                ("no drive frequency", lambda: tier3.measure_trajectory(
+                    _fa, "steady", drive_axis="vx", dry_run=True, **_no),
+                 "drive_frequency_unknown"),
+                ("no drive axis", lambda: tier3.measure_trajectory(
+                    _fa, "steady", omega_rad_s=1e6, dry_run=True, **_no),
+                 "drive_axis_unknown"),
+                ("a gas the file contradicts", lambda: tier3.measure_trajectory(
+                    _fa, "steady", drive_axis="vx", omega_rad_s=1e6, gas="he",
+                    dry_run=True, **_no),
+                 "metadata_conflict")):
+            check_true("the driver refuses {} by name ({})".format(_what, _reason),
+                       _refusal(_call) == _reason)
+
+        # the dry run: the licence and nothing else
+        _dry = tier3.measure_trajectory(_fa, "steady", drive_axis="vx",
+                                        omega_rad_s=1e6, dry_run=True, **_no)
+        _inp = _dry["inputs"]
+        check_true("a dry run returns the licence, measures nothing, writes nothing",
+                   _dry["licence"]["licensed"] and _dry["correction"] is None
+                   and _dry["sidecar"] is None and _dry["dry_run"]
+                   and "measure" not in _dry["wall_s"]
+                   and not os.path.exists(tier3.sidecar_path(_fa)))
+        check_true("the inventory says where each input came from",
+                   _inp["m_da"]["from"] == "file metadata: condition.m_da"
+                   and _inp["m_da"]["value"] == M_DA
+                   and _inp["heat_capacity"]["value"]["natoms"] == hc.natoms
+                   and _inp["omega_rad_s"]["from"] == "argument"
+                   and _inp["drive_axis"]["value"] == 0
+                   and _inp["gas"]["from"] == "file metadata: condition.gas"
+                   and _inp["T_gas"]["value"] == T_GAS
+                   and _inp["T_gas"]["from"].startswith("default")
+                   and _inp["span_us"]["value"] == 3400.0
+                   and _inp["n_ions"]["value"] == 1
+                   and _inp["plateau_us"]["name"] == "steady"
+                   and _inp["T_u"]["from"].startswith("mc.recorded_pool_report"))
+        # the driver is the hand chain: the same licence on the same streams
+        _fl = data.open_flight(_fa, tof_range=(0.0, 3400.0))
+        _lic_hand = sc.license_condition(
+            _fl.collision[0], _fl.collision[1], M_DA, rng.stream("tier3:license:toy"),
+            T_u_est=_inp["T_u"]["value"], drive_axis=0, omega_rad_s=1e6, n_ions=1,
+            span_us=3400.0, metric_kwargs=_mk)
+        check_true("the driver's licence is the hand-chained call's, bit for bit",
+                   all(_dry["licence"][k] == _lic_hand[k] for k in
+                       ("licensed", "T_amb_E", "sd_T_amb_E", "omega_over_nu_drag",
+                        "nu_coll_s", "bimodality_ambient", "Q_het_longest_window")))
+        _ck_f = sc.condition_clock(path=_fa, tof_range=(0.0, 3400.0), span_us=3400.0,
+                                   T_u_est=_inp["T_u"]["value"], omega_rad_s=1e6)
+        check_true("condition_clock takes a file path or a Flight beside the case "
+                   "key, and agrees with the licence's placement",
+                   _ck_f["case"] == "toy-a.parquet" and _ck_f["m_da"] == M_DA
+                   and abs(_ck_f["omega_over_nu_drag"]
+                           - _lic_hand["omega_over_nu_drag"]) < 1e-12
+                   and _ck_f["nu_ref"] == _dry["clock"]["nu_ref"]
+                   and sc.condition_clock(flight=_fl, span_us=3400.0,
+                                          T_u_est=_inp["T_u"]["value"],
+                                          omega_rad_s=1e6)["nu_ref"] == _ck_f["nu_ref"]
+                   and _refuses(lambda: sc.condition_clock("MB-485", path=_fa))
+                   and _refuses(lambda: sc.condition_clock()))
+        _c_prod = tier3.cost_estimate()
+        _c_shard = tier3.cost_estimate(n_shards=16, workers=16, ratio_primary=5.0)
+        check_true("the cost estimate: 8 runs, 10 tune iterations at most, ~40 min "
+                   "serial at the store's sizes; shards divide the runs only",
+                   _c_prod["n_runs"] == 8 and _c_prod["tune_iterations"] == 10
+                   and _c_prod["upper_bound"] and 30 * 60 < _c_prod["serial_s"] < 50 * 60
+                   and _c_shard["tune_iterations"] == 8
+                   and _c_shard["parallel_runs"] == 16
+                   and _c_shard["wall_s"] < _c_shard["serial_s"] / 3
+                   and _c_shard["wall_s"] > 8 * tier3.COST_S_PER_TUNE_ITER)
+
+        # the file carries its drive; the script measures at toy size
+        _fb = os.path.join(_drv_tmp, "toy-b.parquet")
+        _nud = _dry["licence"]["nu_drag_s"]
+        traj.write(_fb, _cols_f, workbench=_wb_f, condition=dict(
+            _cond_f, drive_axis="vx", drive_omega_rad_s=_nud))
+        _sc_b = tier3.sidecar_path(_fb)
+        _argv_b = [_fb, "--plateau", "steady", "--label", "toy"]
+        _kw_b = dict(run_sizes=_TOY, T_u_sizes=_no["T_u_sizes"], metric_kwargs=_mk)
+        check_true("an argument that contradicts the file's drive is refused",
+                   _refusal(lambda: tier3.measure_trajectory(
+                       _fb, "steady", drive_axis="vy", dry_run=True, **_no))
+                   == "metadata_conflict"
+                   and _refusal(lambda: tier3.measure_trajectory(
+                       _fb, "steady", omega_rad_s=2.0 * _nud, dry_run=True, **_no))
+                   == "metadata_conflict")
+        _out_b = _io.StringIO()
+        with _ctxl.redirect_stdout(_out_b):
+            _rc_b, _res_b = _t3cli.main(_argv_b, **_kw_b)
+        _ob = _out_b.getvalue()
+        check_true("the script measures from the file's own drive, printing the "
+                   "cost before the first run, and writes the sidecar beside it",
+                   _rc_b == 0 and _res_b["sidecar"] == _sc_b and os.path.isfile(_sc_b)
+                   and _sc_b.endswith("toy-b.correction.json")
+                   and "cost estimate" in _ob
+                   and _ob.index("cost estimate") < _ob.index("toy:primary:s0")
+                   and _res_b["inputs"]["omega_rad_s"]["from"]
+                   == "file metadata: condition.drive_omega_rad_s"
+                   and _res_b["inputs"]["drive_axis"]["from"]
+                   == "file metadata: condition.drive_axis"
+                   and _res_b["licence"]["omega_over_nu_drag"] == 1.0)
+        _cb = sc.load_correction(_sc_b)
+        _corr_hand, _ = sc.measure_correction(
+            "toy", _dry["licence"] | {"omega_over_nu_drag": 1.0}, hc, M_DA,
+            _inp["T_u"]["value"], lambda lab: rng.stream("tier3:" + lab),
+            T_u_ci95_real=_inp["T_u"]["ci95"], run_sizes=_TOY, verbose=False)
+        check_true("the sidecar is the hand-chained measurement's, stamped "
+                   "toy-size, in domain, with its inventory, and reaches tier 3",
+                   _cb.f == _res_b["correction"].f == _corr_hand.f
+                   and _cb.sig_total == _corr_hand.sig_total
+                   and _cb.toy_size and _cb.domain["recorded"]
+                   and _cb.domain_warning is None and _cb.licensed
+                   and _cb.extra["trajectory"]["file"] == "toy-b.parquet"
+                   and _cb.extra["trajectory"]["inputs"]["m_da"]["value"] == M_DA
+                   and mc.resolve_tier([_cb])["level"] == 3)
+        with open(_sc_b, "rb") as _fh:
+            _before = _fh.read()
+        with _ctxl.redirect_stderr(_io.StringIO()) as _err_b, \
+                _ctxl.redirect_stdout(_io.StringIO()):
+            _rc_b2, _ = _t3cli.main(_argv_b, **_kw_b)
+        with open(_sc_b, "rb") as _fh:
+            _after = _fh.read()
+        check_true("a second run refuses to overwrite the sidecar (exit 2, by name)",
+                   _rc_b2 == 2 and "sidecar_exists" in _err_b.getvalue()
+                   and _before == _after)
+        with _ctxl.redirect_stdout(_io.StringIO()):
+            _rc_dry, _res_dry = _t3cli.main(_argv_b + ["--dry-run"], **_kw_b)
+        check_true("a dry run beside an existing sidecar still licenses, and "
+                   "touches nothing",
+                   _rc_dry == 0 and _res_dry["correction"] is None
+                   and _res_dry["licence"]["licensed"])
+    finally:
+        shutil.rmtree(_drv_tmp, ignore_errors=True)
+    print("     (tier-3 driver: {:.1f} s)".format(_time.time() - _t0_drv))
+
+    print()
     print("--- time-resolved windowed estimator (reduced MC per window) "
           + "-" * 12)
     # A stationary hot recorded pool with the matched synthetic event

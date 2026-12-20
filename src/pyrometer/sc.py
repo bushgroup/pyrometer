@@ -145,6 +145,7 @@ the verdict it records is about the run it made. Its validated domain is
 warning and stamped (`Correction.domain`), not refused (lab record, task 225).
 """
 
+import os
 import time
 
 import numpy as np
@@ -2309,10 +2310,12 @@ def nu_ref_from_rate(nu_coll_s, v_ion, T_gas=T_GAS, weights=None):
     return float(nu_coll_s) * mrs0 / mrs_amb
 
 
-def condition_clock(case_key, n_ions=1, span_us=None,
+def condition_clock(case_key=None, n_ions=1, span_us=None,
                     omega_over_nu_drag=None, omega_rad_s=None, T_u_est=None,
-                    timestep="auto"):
-    """Clock and drive placement matching `run()` to a named benchmark case.
+                    timestep="auto", *, path=None, flight=None,
+                    tof_range=None, m_da=None):
+    """Clock and drive placement matching `run()` to a named benchmark case,
+    or to a trajectory file (`path=`) or `data.Flight` (`flight=`).
 
     Loads `benchmark.case(case_key).pool()` and measures the condition's own
     per-ion event rate exactly as `license_condition`'s placement block does
@@ -2338,14 +2341,45 @@ def condition_clock(case_key, n_ions=1, span_us=None,
     triple to use that stream, or None to force the de-weighting path. The
     rate is the collision file's row count either way, and `ambient_path`
     says which path the means took.
+
+    A file instead of a case (lab record, task 226): give exactly one of
+    `case_key`, `path` (a `pyrometer.traj` collision file or its companion,
+    read over `tof_range` -- pass the plateau) or `flight` (a `data.Flight`,
+    used as it was read). `m_da` defaults to the file's condition block;
+    `"auto"` reads the flight's own time stream; the omega auto-fill reads
+    the condition block's `drive_omega_rad_s` (`pyrometer.tier3`) where the
+    file carries one, since a file has no store entry. Pass `span_us` (the
+    plateau's length) as for a case; the record's `case` is then the file's
+    basename.
     """
     from . import benchmark, physics
-    c = benchmark.case(case_key)
-    v_ion, tof, m_da = c.pool()
+    if sum(x is not None for x in (case_key, path, flight)) != 1:
+        raise ValueError("condition_clock takes exactly one of case_key, path "
+                         "and flight")
+    file_omega = None
+    if case_key is not None:
+        c = benchmark.case(case_key)
+        v_ion, tof, m_da = c.pool()
+        if isinstance(timestep, str) and timestep == "auto":
+            timestep = c.timestep()
+    else:
+        from . import data, traj
+        if flight is None:
+            flight = data.open_flight(path, tof_range=tof_range,
+                                      consumer="pyrometer.sc.condition_clock")
+        cond = traj.metadata(flight.paths[0]).get("condition") or {}
+        if m_da is None:
+            if cond.get("m_da") is None:
+                raise ValueError("{} carries no condition.m_da; pass m_da"
+                                 .format(flight.paths[0]))
+            m_da = float(cond["m_da"])
+        file_omega = cond.get("drive_omega_rad_s")
+        v_ion, tof, _ = flight.collision
+        if isinstance(timestep, str) and timestep == "auto":
+            timestep = flight.timestep
+        case_key = os.path.basename(flight.paths[0])
     v_ion = np.asarray(v_ion)
     tof = np.asarray(tof, dtype=float)
-    if isinstance(timestep, str) and timestep == "auto":
-        timestep = c.timestep()
     mi = m_da * DA
     mu = mi * MG / (mi + MG)
 
@@ -2373,8 +2407,12 @@ def condition_clock(case_key, n_ions=1, span_us=None,
     elif omega_over_nu_drag is not None:
         ratio = float(omega_over_nu_drag)
         omega_rad_s = ratio * nu_drag
+    elif file_omega is not None:
+        omega_rad_s = float(file_omega)
+        ratio = omega_rad_s / nu_drag
     else:
-        corr = correction(case_key)
+        corr = correction(case_key) if path is None and flight is None \
+            else None
         ratio = None if corr is None else corr.omega_over_nu_drag
         omega_rad_s = None if ratio is None else ratio * nu_drag
 
