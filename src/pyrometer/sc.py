@@ -930,6 +930,11 @@ class Correction:
         return geometry_of(self.case)
 
     @property
+    def ion(self):
+        """The ion code this entry's case name carries (`ion_of`)."""
+        return ion_of(self.case)
+
+    @property
     def toy_size(self):
         """True for a result measured below the store's run sizes
         (`measure_correction(run_sizes=...)`): a smoke test, never an entry."""
@@ -1896,6 +1901,137 @@ for _key, _corr in CORRECTIONS.items():
     _corr.diagnostics["legacy_licensed"] = _key not in LEGACY_UNLICENSED
 del _key, _rep, _corr
 
+# 6+ ubiquitin on the hold region (lab record, task 206; registered by lab
+# record, task 231, on task 230's ruling). Eight guards, 5-40 V in 5 V steps,
+# one realization each (`UBQ-hold <g>Vgact r0`), measured by the store's
+# protocol (`measure_correction`, the `tone` drive model) on each flight's own
+# plateau: `f` and `sig_match` are the `tone` arm's, and `sig_stat` is floored
+# at 0.00123/sqrt(3) = 0.00071 (the pooled `tone` seed sd over three seeds,
+# task 206's floor), which lifts 15, 20, 30 and 40 V. `T_u_measured` is the
+# plateau's tier-2 estimate the measurement was driven from (lab record, task
+# 171), with no interval recorded. `diagnostics["tone_minus_ou"]` is the
+# signed model-class term, `f` under the `tone` drive model minus `f` under
+# the `ou` model on the same plateau: +0.0006 to +0.0019 here. The drive-axis
+# bimodality reads 2.49-3.03 on every one of them (the ion's coherent drive,
+# not a mixture), which the retired licence refused, so `legacy_licensed` is
+# False on all eight: none was ever a licensed entry. Caveats, in each note:
+# the tandem well is a modelling choice for this ion; one realization per
+# guard; 35 V reads 2.1 `sig_total` above its neighbour on the B2 board
+# geometry at the same guard (seven of eight agree within 1.0).
+#
+# Ion is part of the key, as geometry is: `ion_of(case)` reads it and
+# `measured_cases(..., ion=)` filters on it, its default the 2+ bradykinin
+# axis every reader before lab record, task 231 meant.
+_T206 = ("lab record, task 206 (hold region, rotation 0, tandem well; tone arm, "
+         "sig_stat floored at 0.00071), f206.json hold:ubq-g<NN>-r0")
+_UBQ_NOTE = ("6+ ubiquitin: the tandem well is a modelling choice for this ion; "
+             "one realization per guard (lab record, task 206)")
+_UBQ_NOTE_35V = (_UBQ_NOTE + "; reads +2.1 sig_total above the B2 board "
+                 "geometry's f at 35 V, the one guard of eight that does not agree")
+
+CORRECTIONS.update({c.case: c for c in [
+    Correction(
+        "hold-UBQ-sweep-05V", f=0.027008419787497195,
+        sig_stat=0.0011810183387701999, sig_match=0.0024213113909946266,
+        source=_T206, dataset="UBQ-hold 5Vgact r0",
+        T_u_measured=363.2252219058951, T_u_ci95_measured=None,
+        omega_over_nu_drag=2.445861012849666,
+        diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.00015886974549019018,
+                     "Q_het_longest_window": 3.380448297712769e-05,
+                     "bimodality_ambient": 2.4917163684559416,
+                     "ambient_path": "de-weighted collision stream", "n_realizations": 1,
+                     "tone_minus_ou": 0.0019279095622784584},
+        note=_UBQ_NOTE),
+    Correction(
+        "hold-UBQ-sweep-10V", f=0.03132528226302527,
+        sig_stat=0.0013952571848724516, sig_match=0.002875829868941845,
+        source=_T206, dataset="UBQ-hold 10Vgact r0",
+        T_u_measured=386.5200122195917, T_u_ci95_measured=None,
+        omega_over_nu_drag=2.3304151008569396,
+        diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.00015514937959279281,
+                     "Q_het_longest_window": 1.7511622323991353e-05,
+                     "bimodality_ambient": 2.644598219492303,
+                     "ambient_path": "de-weighted collision stream", "n_realizations": 1,
+                     "tone_minus_ou": 0.0007774281292065414},
+        note=_UBQ_NOTE),
+    Correction(
+        "hold-UBQ-sweep-15V", f=0.030834067836120933,
+        sig_stat=0.0007101408311032397, sig_match=0.0020907304137220504,
+        source=_T206, dataset="UBQ-hold 15Vgact r0",
+        T_u_measured=409.78775975881734, T_u_ci95_measured=None,
+        omega_over_nu_drag=2.235348655133943,
+        diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0001666871340749278,
+                     "Q_het_longest_window": 6.9655973501251015e-06,
+                     "bimodality_ambient": 2.717904454535219,
+                     "ambient_path": "de-weighted collision stream", "n_realizations": 1,
+                     "tone_minus_ou": 0.0015796392401125625},
+        note=_UBQ_NOTE),
+    Correction(
+        "hold-UBQ-sweep-20V", f=0.0360673989721735,
+        sig_stat=0.0007101408311032397, sig_match=0.0015775121098032777,
+        source=_T206, dataset="UBQ-hold 20Vgact r0",
+        T_u_measured=435.514262982416, T_u_ci95_measured=None,
+        omega_over_nu_drag=2.1414912901562912,
+        diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.00010952647594913561,
+                     "Q_het_longest_window": 7.489832564965401e-06,
+                     "bimodality_ambient": 2.82148040638605,
+                     "ambient_path": "de-weighted collision stream", "n_realizations": 1,
+                     "tone_minus_ou": 0.0019000642743866175},
+        note=_UBQ_NOTE),
+    Correction(
+        "hold-UBQ-sweep-25V", f=0.03570154214704649,
+        sig_stat=0.0007482486987452486, sig_match=0.0017885737839479358,
+        source=_T206, dataset="UBQ-hold 25Vgact r0",
+        T_u_measured=461.9226380457196, T_u_ci95_measured=None,
+        omega_over_nu_drag=2.0570417418003113,
+        diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.00016084603999060626,
+                     "Q_het_longest_window": 3.0097817639603708e-05,
+                     "bimodality_ambient": 2.8849329952915768,
+                     "ambient_path": "de-weighted collision stream", "n_realizations": 1,
+                     "tone_minus_ou": 0.0016453113808329936},
+        note=_UBQ_NOTE),
+    Correction(
+        "hold-UBQ-sweep-30V", f=0.03873008614686159,
+        sig_stat=0.0007101408311032397, sig_match=0.0004605045045988212,
+        source=_T206, dataset="UBQ-hold 30Vgact r0",
+        T_u_measured=488.91406177873284, T_u_ci95_measured=None,
+        omega_over_nu_drag=1.979769588392252,
+        diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.00012212486585592487,
+                     "Q_het_longest_window": 1.2343768328250564e-05,
+                     "bimodality_ambient": 2.9861165919282664,
+                     "ambient_path": "de-weighted collision stream", "n_realizations": 1,
+                     "tone_minus_ou": 0.0005581134706474852},
+        note=_UBQ_NOTE),
+    Correction(
+        "hold-UBQ-sweep-35V", f=0.040313796247304946,
+        sig_stat=0.000757260069997049, sig_match=0.0006971536203115555,
+        source=_T206, dataset="UBQ-hold 35Vgact r0",
+        T_u_measured=521.7722340906059, T_u_ci95_measured=None,
+        omega_over_nu_drag=1.896215518411221,
+        diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0001167254137160382,
+                     "Q_het_longest_window": 3.437675389475104e-05,
+                     "bimodality_ambient": 2.943927139264568,
+                     "ambient_path": "de-weighted collision stream", "n_realizations": 1,
+                     "tone_minus_ou": 0.00107057258615071},
+        note=_UBQ_NOTE_35V),
+    Correction(
+        "hold-UBQ-sweep-40V", f=0.04089308983012952,
+        sig_stat=0.0007101408311032397, sig_match=0.0009807884712938022,
+        source=_T206, dataset="UBQ-hold 40Vgact r0",
+        T_u_measured=558.259645413016, T_u_ci95_measured=None,
+        omega_over_nu_drag=1.8150194872959458,
+        diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.00014261156049555048,
+                     "Q_het_longest_window": -8.865914084663258e-06,
+                     "bimodality_ambient": 3.0309083681176836,
+                     "ambient_path": "de-weighted collision stream", "n_realizations": 1,
+                     "tone_minus_ou": 0.0015034141667448764},
+        note=_UBQ_NOTE),
+]})
+for _corr in CORRECTIONS.values():
+    if _corr.case.startswith("hold-UBQ-"):
+        _corr.diagnostics["legacy_licensed"] = False
+del _corr
+
 
 def geometry_of(case):
     """The geometry a case name belongs to: `"hold"` for a hold name, else `"stock"`.
@@ -1913,6 +2049,30 @@ def geometry_of(case):
         if infix in name:
             return geom
     return "stock"
+
+
+# The ions the store holds, by the code their case names carry after the
+# geometry prefix (`BK-sweep-35V`, `hold-UBQ-sweep-25V`).
+ION_CODES = {"BK": "bradykinin 2+", "UBQ": "ubiquitin 6+"}
+
+
+def ion_of(case):
+    """The ion code a store case name carries: `"BK"` or `"UBQ"` (`ION_CODES`).
+
+    Accepts a `Correction` too. The geometry prefix is skipped, so
+    `ion_of("hold-UBQ-sweep-25V") == "UBQ"`. A name with no known code
+    raises `ValueError`.
+    """
+    name = case.case if isinstance(case, Correction) else str(case)
+    for prefix in GEOMETRY_PREFIXES.values():
+        if prefix and name.startswith(prefix):
+            name = name[len(prefix):]
+            break
+    code = name.split("-", 1)[0]
+    if code not in ION_CODES:
+        raise ValueError("no ion code in case name {!r}; have {}".format(
+            case, sorted(ION_CODES)))
+    return code
 
 # The pooled fallback the band represents, for conditions with no measurement
 # of their own: quoted as a *systematic* on tier 2, never applied as a
@@ -1946,19 +2106,28 @@ def correction(case, default=None):
     return default
 
 
-def measured_cases(geometry="stock"):
-    """Case names with a measured correction on one geometry: what tier 3 can reach.
+def measured_cases(geometry="stock", ion="BK"):
+    """Case names with a measured correction on one geometry and ion: what tier 3 can reach.
 
     `geometry` is a key of `GEOMETRY_PREFIXES`. `"stock"` is the store's bare
     names; `"hold"` is the `hold-` names (lab record, task 171). One call
     never returns both, because no table holds both.
+
+    `ion` is a key of `ION_CODES`, or None for every ion. The default is
+    `"BK"`, the 2+ bradykinin axis, so a reader written before 6+ ubiquitin
+    entered the store (lab record, task 231) is never handed one;
+    `measured_cases("hold", ion="UBQ")` is the eight ubiquitin guards.
 
     Every stored `f` is here: measured means applied (lab record, task 230).
     """
     if geometry not in GEOMETRY_PREFIXES:
         raise ValueError("unknown geometry {!r}; have {}".format(
             geometry, sorted(GEOMETRY_PREFIXES)))
-    return tuple(sorted(k for k in CORRECTIONS if geometry_of(k) == geometry))
+    if ion is not None and ion not in ION_CODES:
+        raise ValueError("unknown ion {!r}; have {} or None".format(
+            ion, sorted(ION_CODES)))
+    return tuple(sorted(k for k in CORRECTIONS if geometry_of(k) == geometry
+                        and (ion is None or ion_of(k) == ion)))
 
 
 # ---------------------------------------------------------------------------
@@ -3074,7 +3243,7 @@ __all__ = ["NoDrive", "CoherentDrive", "DriftDrive", "NoiseDrive", "run",
            "HEADLINE", "NU_REF_DEFAULT", "SIG_G", "T_amb_E_from_v2",
            "Correction", "CORRECTIONS", "BAND", "BAND_NOTE", "correction",
            "load_correction",
-           "measured_cases", "bimodality", "diagnose_condition",
+           "measured_cases", "ion_of", "ION_CODES", "bimodality", "diagnose_condition",
            "ConditionRecord", "diagnostics_of", "diagnostics_warning",
            "LicenceRetiredError", "RETIRED_NAMES", "legacy_diagnostics",
            "nu_ref_from_rate", "condition_clock",

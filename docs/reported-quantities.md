@@ -523,14 +523,14 @@ temperature. Tier 1 reweights the pool to ambient, removing the recording rule e
 lives here. Tier 2 adds the exogenous Monte Carlo and its recoil correction, and leaves the
 exogenous-driving residual standing as the systematic band; it is the default for `T_u`. Tier 3
 divides that residual out at the condition itself, `T_gas + (T_u − T_gas)/(1 + f)`, with `f`
-measured against the self-consistent model at exactly that condition. The store holds 70 measured conditions (`pyrometer.sc.CORRECTIONS`),
-all on one 2+ bradykinin trap guard axis flown in two geometries, every one on pre-collision
-recordings, and every one reaches tier 3. In the hold region, the geometry of record, whose case
+measured against the self-consistent model at exactly that condition. The store holds 78 measured conditions (`pyrometer.sc.CORRECTIONS`),
+70 on one 2+ bradykinin trap guard axis flown in two geometries and 8 of the 6+ ubiquitin test
+ion, every one on pre-collision recordings, and every one reaches tier 3. In the hold region, the geometry of record, whose case
 names begin `hold-`, 42 cover every volt from 5 to 46 V; `f` runs from +3.08 to +4.82 % of the
 excess and is worth −3.2 to −24.6 K. Those from 43 to 46 V lie in the onset zone of the drive-axis
 bimodality, and each stores the mean `f` of two realizations (lab record, tasks 171, 175, 177 and
 190). In the stock potential arrays, 28 from 5 to 65 V run from +3.75 to +5.10 % and are worth
-−3.4 to −36.5 K (lab record, tasks 70 and 130). `pyrometer.mc.resolve_tier` gives tier 3 to any
+−3.4 to −36.5 K (lab record, tasks 70 and 130). The eight of the 6+ ubiquitin test ion, 5 to 40 V in 5 V steps in the hold region, run from +2.70 to +4.09 % and are worth −1.7 to −10.2 K (lab record, task 206); their names carry the ion (`hold-UBQ-sweep-25V`, read by `pyrometer.sc.ion_of`), and `pyrometer.sc.measured_cases` returns the 2+ bradykinin axis unless another ion is asked for. `pyrometer.mc.resolve_tier` gives tier 3 to any
 case with a measured `f`, with the reason "measured", and tier 2 only where none exists, with the
 reason "no measured correction" (lab record, task 230). A condition outside the store can carry its
 own measurement in a sidecar file read by `pyrometer.sc.load_correction`, passed as the `case`
@@ -621,7 +621,7 @@ tier, a width or a spread. A stored or sidecar correction carries the block it w
 Until lab record, task 231, these readings were the legs of a pass/fail width licence that decided
 whether a condition could carry tier 3 and whether its width could be quoted; a file written then
 still loads, its verdict kept as `legacy_licensed` and read by nothing (lab record, task 230).
-Across the 70 stored conditions no entry fires the warning: every shape class is `boltzmann` or
+Across the 78 stored conditions no entry fires the warning: every shape class is `boltzmann` or
 `coherent`, and the largest `Q_het` at the longest dwell window is 0.57 of the warning's threshold.
 
 **Not to be confused with** a test that the drive is deterministic. None of the readings is one: a
@@ -676,9 +676,10 @@ Whether the velocity component along the drive axis, on the ambient pool, is spl
 the sign of an ion held near a fixed speed by its drive.
 
 The side-to-centre density ratio of the [driven component](glossary.md#drive) on the ambient pool
-(`pyrometer.sc.bimodality`). A thermal component reads 1, and the 70 stored conditions read 1.00 to
-1.48, whereas a deterministic oscillation that holds the ion near a fixed speed piles density at
-the turning points and reads well above 1 (lab record, task 53). It sees the channel `Q_het`
+(`pyrometer.sc.bimodality`). A thermal component reads 1, and the 70 stored 2+ bradykinin conditions read 1.00
+to 1.48, whereas a deterministic oscillation that holds the ion near a fixed speed piles density
+at the turning points and reads well above 1 (lab record, task 53), as the eight stored 6+
+ubiquitin conditions do, at 2.49 to 3.03 (lab record, task 206). It sees the channel `Q_het`
 cannot: internal energy following the drive period itself. It is a diagnostic and fires nothing,
 and no threshold is printed beside it; the values once used as ceilings, and their calibration, are
 in the lab record (tasks 53, 57, 107 and 138).

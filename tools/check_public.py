@@ -143,18 +143,25 @@ check_true("tier() resolves by level and by name",
 # excess with its diagnostics, and its two uncertainties must be smaller than
 # the correction. Until task 231 every entry carried a licence verdict and an
 # unlicensed one its onset-zone reason; since task 230 the verdict is history,
-# `legacy_licensed` (14 False: ten stock zone entries, hold 43-46 V).
+# `legacy_licensed` (14 False: ten stock zone entries, hold 43-46 V). Until
+# task 231 those 14 were every False; since then 6+ ubiquitin's eight hold
+# entries, never licensed entries, read False too.
 from pyrometer import mc, sc   # noqa: E402
 check_true("every stored correction is stamped, with a shape class and its "
-           "retired verdict as history; 14 were unlicensed",
+           "retired verdict as history; 14 2+ bradykinin and the 8 6+ ubiquitin "
+           "were unlicensed",
            bool(sc.CORRECTIONS) and all(
                c.source and c.diagnostics.get("shape_class")
                in ("boltzmann", "coherent", "mixture")
                and isinstance(c.diagnostics.get("legacy_licensed"), bool)
                for c in sc.CORRECTIONS.values())
            and sorted(k for k, c in sc.CORRECTIONS.items()
-                      if not c.diagnostics["legacy_licensed"])
-           == sorted(sc.LEGACY_UNLICENSED) and len(sc.LEGACY_UNLICENSED) == 14)
+                      if not c.diagnostics["legacy_licensed"] and c.ion == "BK")
+           == sorted(sc.LEGACY_UNLICENSED) and len(sc.LEGACY_UNLICENSED) == 14
+           and sorted(k for k, c in sc.CORRECTIONS.items()
+                      if not c.diagnostics["legacy_licensed"] and c.ion == "UBQ")
+           == sorted(sc.measured_cases("hold", ion="UBQ"))
+           and len(sc.measured_cases("hold", ion="UBQ")) == 8)
 # The retired licence's names (lab record, tasks 230 and 231): asking for one
 # raises LicenceRetiredError naming its replacement -- not an AttributeError,
 # so getattr with a default and hasattr cannot swallow it.
@@ -251,15 +258,72 @@ check_true("ordered_width resolves a case and defaults for an unmeasured one",
 from pyrometer import data as _data_g   # noqa: E402
 _hold = sorted(k for k in sc.CORRECTIONS if sc.geometry_of(k) == "hold")
 # measured_cases: 18 and 38 until task 231, the licensed subset; every
-# stored f since (lab record, task 230).
-check_true("store by geometry: 28 stock and 42 hold entries, all reachable",
-           len(sc.CORRECTIONS) - len(_hold) == 28 and len(_hold) == 42
+# stored f since (lab record, task 230). The hold region held 42 entries
+# until task 231 added 6+ ubiquitin's eight; since then it holds 50, and
+# measured_cases' default ion keeps the 2+ bradykinin sets at 28 and 42.
+check_true("store by geometry: 28 stock and 50 hold entries (42 2+ bradykinin), "
+           "all reachable",
+           len(sc.CORRECTIONS) - len(_hold) == 28 and len(_hold) == 50
            and sc.measured_cases() == sc.measured_cases("stock")
            and len(sc.measured_cases("stock")) == 28
            and len(sc.measured_cases("hold")) == 42
            and all(k.startswith("hold-") and sc.CORRECTIONS[k].geometry == "hold"
                    for k in _hold)
            and not any(k.startswith("hold-") for k in sc.measured_cases("stock")))
+# Ion (lab record, task 231): the case name carries the ion after the
+# geometry prefix; measured_cases filters on it, default the 2+ bradykinin
+# axis, None for every ion; an unknown ion or name is refused.
+_ubq = tuple("hold-UBQ-sweep-{:02d}V".format(g) for g in range(5, 45, 5))
+
+
+def _refuses(fn, *a, **kw):
+    try:
+        fn(*a, **kw)
+    except ValueError:
+        return True
+    return False
+
+
+check_true("ion filter: BK by default, UBQ the eight hold guards, None every ion",
+           set(sc.ION_CODES) == {"BK", "UBQ"}
+           and {sc.ion_of(k) for k in sc.CORRECTIONS} == {"BK", "UBQ"}
+           and sc.ion_of("hold-UBQ-sweep-25V") == "UBQ" and sc.ion_of("BK-sweep-35V") == "BK"
+           and sc.CORRECTIONS["hold-UBQ-sweep-25V"].ion == "UBQ"
+           and sc.measured_cases("hold") == sc.measured_cases("hold", ion="BK")
+           and sc.measured_cases("hold", ion="UBQ") == _ubq
+           and sc.measured_cases("stock", ion="UBQ") == ()
+           and set(sc.measured_cases("hold", ion=None))
+           == set(sc.measured_cases("hold")) | set(_ubq)
+           and len(sc.measured_cases("hold", ion=None)) == 50
+           and sc.measured_cases("stock", ion=None) == sc.measured_cases("stock")
+           and _refuses(sc.measured_cases, "hold", ion="ubiquitin")
+           and _refuses(sc.ion_of, "GRGDS-sweep-10V"))
+# 6+ ubiquitin on the hold region (lab record, task 206; registered by task
+# 231): eight entries, each naming its registered dataset, sig_stat at or
+# above task 206's floor, the model-class term recorded, never a licensed
+# entry, and each reaching tier 3 with no warning.
+_u = [sc.CORRECTIONS[k] for k in _ubq]
+_uf = 0.00123 / np.sqrt(3.0)
+_ru = mc.resolve_tier(list(_ubq))
+check_true("6+ ubiquitin hold entries: eight, tier 3, floored sig_stat, "
+           "tone_minus_ou recorded",
+           all(k in sc.CORRECTIONS for k in _ubq)
+           and all(c.dataset == _data_g.hold_key("UBQ", g)
+                   and _data_g.dataset(c.dataset).geometry == "hold"
+                   and sc.correction(c.dataset) is c
+                   for c, g in zip(_u, range(5, 45, 5)))
+           and all(c.sig_stat >= _uf - 1e-15 for c in _u)
+           and sum(abs(c.sig_stat - _uf) < 1e-15 for c in _u) == 4
+           and all(0.0005 < c.diagnostics["tone_minus_ou"] < 0.002 for c in _u)
+           and all(c.diagnostics["legacy_licensed"] is False
+                   and c.diagnostics["shape_class"] == "coherent"
+                   and 2.4 < c.diagnostics["bimodality_ambient"] < 3.1
+                   and c.diagnostics_warning is None for c in _u)
+           and 0.0270 < min(c.f for c in _u) and max(c.f for c in _u) < 0.0409
+           and abs(sc.CORRECTIONS["hold-UBQ-sweep-25V"].f - 0.03570154214704649) < 1e-15
+           and _ru["level"] == 3 and _ru["diagnostics_warnings"] == {}
+           and all(r["reason"] == "measured" for r in _ru["per_case"].values())
+           and "task 206" in _u[0].source and "35 V" in _u[6].note)
 check_true("every hold entry names a registered hold dataset, found by any realization",
            all(_data_g.dataset(sc.CORRECTIONS[k].dataset).geometry == "hold"
                for k in _hold)

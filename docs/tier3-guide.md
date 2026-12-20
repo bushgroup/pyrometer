@@ -145,14 +145,18 @@ measured for, and it is never carried to another ion or another condition.
 
 ## Where the correction has been validated
 
-Every correction of record was measured in N2 at 298 K, on one test ion, 2+ bradykinin, along
-one trap guard axis. The store holds 70 measured conditions (`pyrometer.sc.CORRECTIONS`), every one
-of which reaches tier 3, and in the hold region, the geometry of record, 42 cover every volt from
-5 to 46 V (lab record, tasks 130, 171, 175, 177 and 190); none fires the diagnostics warning. That
+Every correction of record was measured in N2 at 298 K. The store holds 78 measured conditions
+(`pyrometer.sc.CORRECTIONS`), every one of which reaches tier 3 and none of which fires the
+diagnostics warning: 70 of the 2+ bradykinin test ion along one trap guard axis, 42 of them in
+the hold region, the geometry of record, covering every volt from 5 to 46 V (lab record, tasks
+130, 171, 175, 177 and 190), and 8 of the 6+ ubiquitin test ion in the hold region, 5 to 40 V
+(lab record, task 206). That
 bath is the validated domain (`pyrometer.sc.TIER3_DOMAIN`), and it is checked on gas and `T_gas`
 only. What a tier-3 number still leaves is listed in `pyrometer.physics.CORRECTION_TIERS`; it
 includes the model-class term of `f`, which is not measured on the 2+ bradykinin axis and is taken
-there at the nearest model class's size, 0.007 to 0.014 in `f` (lab record, task 230).
+there at the nearest model class's size, 0.007 to 0.014 in `f` (lab record, task 230). On the
+eight 6+ ubiquitin entries it is measured, and each records it as `tone_minus_ou` in its
+diagnostics: +0.0006 to +0.0019.
 
 **Outside that bath the correction is measured, kept at tier 3, and flagged.** A measurement in
 another gas or at another `T_gas` prints a warning whatever `verbose` says, raises a
@@ -185,7 +189,11 @@ test ion, 5 to 40 V, were run through the dry run at the same drive frequency (l
 well clear of the warning. The bimodality tracks the placement: 6+ ubiquitin sits at ω/ν_drag of
 1.8 to 2.4, whereas 2+ bradykinin sits at 0.67 to 1.04 over the same guards. At this frequency the
 heavier ion follows the drive as a near-fixed amplitude oscillation. The reading fires nothing, and
-the measurement goes ahead. No condition of any ion but 2+ bradykinin has an `f` in the store.
+the measurement goes ahead. Each of the eight was then measured by the store's protocol, and
+they are in the store as `hold-UBQ-sweep-05V` to `hold-UBQ-sweep-40V`, `f` from +2.70 to
++4.09 % of the excess (lab record, task 206): their tier 3 is their own measurement, not
+2+ bradykinin's. Ask `pyrometer.sc.measured_cases` for them with `ion="UBQ"`; its default is
+the 2+ bradykinin axis.
 
 For a new ion this means four things.
 
