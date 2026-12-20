@@ -134,9 +134,15 @@ take `mg` (kg) and, where a collision is modelled, `pseudoatom_mass_fn`, both
 defaulting to the project's N2 branch, so every archived N2 run reproduces
 bit-for-bit and only a caller passing the He pair (`physics.GASES["he"]`)
 drives the second gas -- the same generalisation `pyrometer.mc.simulate`
-carries (lab record, tasks 17 and 60). The correction store, the licence and
-`measure_correction` remain N2 by construction: every real condition this
-project holds was flown in N2.
+carries (lab record, tasks 17 and 60). The correction store and the licence
+remain N2 by construction: every real condition this project holds was flown
+in N2.
+
+`measure_correction` takes the bath (`gas`, `T_gas`) and threads it through
+the amplitude tune, the self-consistent runs and the exogenous estimator, so
+the verdict it records is about the run it made. Its validated domain is
+`TIER3_DOMAIN`, N2 at 298 K; a measurement outside it is made, printed with a
+warning and stamped (`Correction.domain`), not refused (lab record, task 225).
 """
 
 import time
@@ -731,11 +737,11 @@ def merge_runs(outs, hc, m_da):
     }
 
 
-def T_amb_E_from_v2(v2_amb, m_da, mg=MG):
+def T_amb_E_from_v2(v2_amb, m_da, mg=MG, T_gas=T_GAS):
     """mu <s^2>_amb / (3 kB) with <s^2> = <v^2>_amb + 3 kB T_gas/m_g."""
     mi = m_da * DA
     mu = mi * mg / (mi + mg)
-    return mu * (v2_amb + 3.0 * KB * T_GAS / mg) / (3.0 * KB)
+    return mu * (v2_amb + 3.0 * KB * T_gas / mg) / (3.0 * KB)
 
 
 # ---------------------------------------------------------------------------
@@ -763,6 +769,42 @@ def T_amb_E_from_v2(v2_amb, m_da, mg=MG):
 # behave differently across a set: the statistical part is independent per
 # condition, the matching part is largely common-mode.
 # ---------------------------------------------------------------------------
+
+# The bath every tier-3 correction of record was measured in, and so the one
+# axis on which a correction is checked for being inside the domain it was
+# validated on (lab record, task 225). Outside it a correction is still made
+# and still applied at tier 3 -- a warning travels with it, nothing is
+# refused. `T_gas_tol_K` reads "298 K" as stated, to the kelvin.
+TIER3_DOMAIN = {"gas": "n2", "T_gas": T_GAS, "T_gas_tol_K": 0.5,
+                "source": "lab record, task 225 (every store entry, sidecar "
+                          "and licence measured in N2 at the package's T_GAS)"}
+DOMAIN_KEY = "domain"                     # the sidecar key the verdict sits at
+OUT_OF_DOMAIN_SOURCE = "OUT OF DOMAIN ({}, {:g} K) -- "
+
+
+def domain_verdict(gas="n2", T_gas=T_GAS):
+    """Whether a bath (`gas`, `T_gas` in K) is inside `TIER3_DOMAIN`.
+
+    Returns `{"gas", "T_gas", "in_domain", "warning"}`; `warning` is `None`
+    inside the domain and otherwise one sentence naming each axis that is
+    off. A warning, never a refusal: tier 3 goes through either way.
+    """
+    gas = str(gas).lower()
+    T_gas = float(T_gas)
+    off = []
+    if gas != TIER3_DOMAIN["gas"]:
+        off.append("gas {} (validated: {})".format(gas, TIER3_DOMAIN["gas"]))
+    if abs(T_gas - TIER3_DOMAIN["T_gas"]) > TIER3_DOMAIN["T_gas_tol_K"]:
+        off.append("T_gas {:g} K (validated: {:g} K)".format(
+            T_gas, TIER3_DOMAIN["T_gas"]))
+    warning = None if not off else (
+        "tier-3 correction outside its validated domain: {}. The store, the "
+        "licence and the band were all measured in N2 at 298 K; this f is the "
+        "model's own and has not been tested against them (lab record, task "
+        "225).".format("; ".join(off)))
+    return {"gas": gas, "T_gas": T_gas, "in_domain": not off,
+            "warning": warning}
+
 
 class Correction:
     """One condition's measured exogenous-driving error (a tier-3 licence).
@@ -797,6 +839,27 @@ class Correction:
         """True for a result measured below the store's run sizes
         (`measure_correction(run_sizes=...)`): a smoke test, never an entry."""
         return bool(getattr(self, "extra", {}).get("toy_size", False))
+
+    @property
+    def domain(self):
+        """The bath this correction was measured in, judged against
+        `TIER3_DOMAIN`: `domain_verdict`'s record plus `recorded`.
+
+        Read from the sidecar's `domain` key (`measure_correction` writes it)
+        and re-judged on load, so the verdict always follows the constant. An
+        entry without the key -- every store entry, every sidecar written
+        before the key existed -- reads as N2 at `T_GAS`, `recorded: False`:
+        until then `measure_correction` could run no other bath.
+        """
+        rec = getattr(self, "extra", {}).get(DOMAIN_KEY)
+        if rec is None:
+            return dict(domain_verdict(), recorded=False)
+        return dict(domain_verdict(rec["gas"], rec["T_gas"]), recorded=True)
+
+    @property
+    def domain_warning(self):
+        """`domain["warning"]`: `None` inside `TIER3_DOMAIN`."""
+        return self.domain["warning"]
 
     @property
     def sig_total(self):
@@ -2349,81 +2412,97 @@ RUN_SIZES_PROD = {"n_ens": N_ENS_PROD, "n_coll": N_COLL_PROD,
 TOY_SIZE_SOURCE = "TOY SIZE, not a store entry -- "
 
 
-def _v2_target(T_amb_E, m_da, mg=MG):
+def _v2_target(T_amb_E, m_da, mg=MG, T_gas=T_GAS):
     mi = m_da * DA
     mu = mi * mg / (mi + mg)
-    return 3.0 * KB * T_amb_E / mu - 3.0 * KB * T_GAS / mg
+    return 3.0 * KB * T_amb_E / mu - 3.0 * KB * T_gas / mg
 
 
-def _base_amp(v2_tgt, m_da, mg=MG):
+def _base_amp(v2_tgt, m_da, mg=MG, T_gas=T_GAS):
     """First-guess zero-drag velocity amplitude for a coherent drive."""
     mi = m_da * DA
-    a2 = 2.0 * (v2_tgt - 3.0 * KB * T_GAS / mi) / (1.0 + mg / mi)
+    a2 = 2.0 * (v2_tgt - 3.0 * KB * T_gas / mi) / (1.0 + mg / mi)
     return float(np.sqrt(max(a2, 1.0)))
 
 
 def model_rates(T_target, v2_target, m_da, nu_ref=NU_REF_DEFAULT, mg=MG,
-                pseudoatom_mass_fn=pseudoatom_mass_n2):
+                pseudoatom_mass_fn=pseudoatom_mass_n2, T_gas=T_GAS):
     """(nu_coll, gamma_drag, nu_drag) of the model at this driving level.
 
     The model's own drag rate is what a requested `omega/nu_drag` placement is
     set against, so that matching the ratio also matches collisions per drive
     period -- the dimensionless geometry a real condition is being compared to.
-    `mg` / `pseudoatom_mass_fn` select the bath gas, as in `run()`.
+    `mg` / `pseudoatom_mass_fn` / `T_gas` select the bath, as in `run()`.
     """
     mi = m_da * DA
     v_typ = np.sqrt(v2_target)
-    mrs0 = float(mean_rel_speed(1e-9, T_GAS, mg))
-    nu_coll = nu_ref * float(mean_rel_speed(v_typ, T_GAS, mg)) / mrs0
+    mrs0 = float(mean_rel_speed(1e-9, T_gas, mg))
+    nu_coll = nu_ref * float(mean_rel_speed(v_typ, T_gas, mg)) / mrs0
     ma = float(pseudoatom_mass_fn(np.array([T_target]),
                                   np.array([v_typ]))[0]) * DA
     gamma = 2.0 * ma * mg / ((ma + mg) * mi)
     return nu_coll, gamma, gamma * nu_coll
 
 
+def _bath(gas, T_gas):
+    """(mg kg, mg_da, pseudoatom_mass_fn, T_gas) for a `physics.GASES` key."""
+    from . import physics
+    try:
+        g = physics.GASES[str(gas).lower()]
+    except KeyError:
+        raise ValueError("unknown gas {!r}; the stepper knows {}".format(
+            gas, sorted(physics.GASES))) from None
+    return g["mg_da"] * DA, g["mg_da"], g["pseudoatom_mass"], float(T_gas)
+
+
 def tune_amplitude(m_da, hc, omega, T_target, stream_fn, label, n_iter=2,
-                   n_ens=None, n_coll=None, headline=None, verbose=True):
+                   n_ens=None, n_coll=None, headline=None, verbose=True,
+                   gas="n2", T_gas=T_GAS):
     """Multiplicative amplitude tune of a coherent drive to `T_target`.
 
     Two iterations suffice deep in the coherent regime; the near-crossover
     placement is sublinear (a stronger drive raises its own collision rate and
     so its own drag), so pass `n_iter=4` there. `stream_fn(label)` supplies a
     fresh named generator per iteration. `n_ens`/`n_coll` default to the
-    store's tuning settings; override them only for a smoke test.
+    store's tuning settings; override them only for a smoke test. `gas`
+    (a `physics.GASES` key) and `T_gas` select the bath, default N2 at
+    `T_GAS`.
     """
     headline = HEADLINE if headline is None else headline
     n_ens = N_ENS_TUNE if n_ens is None else n_ens
     n_coll = N_COLL_TUNE if n_coll is None else n_coll
-    v2_tgt = _v2_target(T_target, m_da)
-    exc_tgt = v2_tgt - 3.0 * KB * T_GAS / (m_da * DA)
+    mg, _, pa_fn, T_gas = _bath(gas, T_gas)
+    v2_tgt = _v2_target(T_target, m_da, mg, T_gas)
+    exc_tgt = v2_tgt - 3.0 * KB * T_gas / (m_da * DA)
     scale = 1.0
     for it in range(n_iter):
         rng = stream_fn("{}:tune:{}".format(label, it))
-        amp = _base_amp(v2_tgt, m_da) * np.sqrt(scale)
+        amp = _base_amp(v2_tgt, m_da, mg, T_gas) * np.sqrt(scale)
         drv = CoherentDrive(amp, omega, rng, n_ens)
         T_tr0 = m_da * DA * v2_tgt / (3.0 * KB)
         out = run(m_da, hc, drv, rng, n_ens=n_ens, n_coll_target=n_coll,
                   T_tr0=T_tr0, T_int0=T_target, burn_frac=0.5, snap_every=31,
-                  **headline)
-        exc = out["v2_amb"] - 3.0 * KB * T_GAS / (m_da * DA)
+                  T_gas=T_gas, mg=mg, pseudoatom_mass_fn=pa_fn, **headline)
+        exc = out["v2_amb"] - 3.0 * KB * T_gas / (m_da * DA)
         scale *= exc_tgt / exc
         if verbose:
             print("  tune {} it{}: T_amb_E {:7.2f} -> scale {:.4f}".format(
-                label, it, T_amb_E_from_v2(out["v2_amb"], m_da), scale),
-                flush=True)
-    return _base_amp(v2_tgt, m_da) * float(np.sqrt(scale))
+                label, it, T_amb_E_from_v2(out["v2_amb"], m_da, mg, T_gas),
+                scale), flush=True)
+    return _base_amp(v2_tgt, m_da, mg, T_gas) * float(np.sqrt(scale))
 
 
-def qhet_tracks(track, tau_s, min_samples=20, mg=MG):
+def qhet_tracks(track, tau_s, min_samples=20, mg=MG, T_gas=T_GAS):
     """Per-ion noise-corrected CV^2 of the local temperature proxy.
 
     `pyrometer.metric.heterogeneity`'s logic applied to the model's own per-ion
     time series (`run(track_n=...)`), so the model's heterogeneity can be
     compared with a real file's at matched dwell windows. `mg` is the bath
-    gas the run was driven in (the relative-speed offset depends on it).
+    gas the run was driven in (the relative-speed offset depends on it), and
+    `T_gas` its temperature.
     """
     t, v2 = track["t"], track["v2"]           # (n_samples, track_n)
-    y_all = v2 + 3.0 * KB * T_GAS / mg
+    y_all = v2 + 3.0 * KB * T_gas / mg
     qs = []
     for i in range(t.shape[1]):
         ti, yi = t[:, i], y_all[:, i]
@@ -2451,18 +2530,19 @@ def _chain_job(job):
     the exogenous estimator on that shard's own ambient pool."""
     from . import mc
     (m_da, hc, spec, stream_fn, label, exog_label, n, n_exog, mc_steps,
-     kw) = job
+     kw, ex_kw) = job
     out = _run_job((m_da, hc, spec, stream_fn, label, n, kw))
     u, _, _, _ = mc.simulate(out["pools"]["amb"], m_da * DA, hc,
                              stream_fn(exog_label), n_ens=n_exog,
-                             n_steps=mc_steps)
+                             n_steps=mc_steps, **ex_kw)
     return out, u
 
 
 def sc_vs_exogenous(m_da, hc, omega, amp, T_target, stream_fn, label,
                     n_ens=None, n_coll=None, headline=None,
                     track_n=None, track_every=None, verbose=True,
-                    n_shards=None, workers=1, mc_ens=None, mc_steps=None):
+                    n_shards=None, workers=1, mc_ens=None, mc_steps=None,
+                    gas="n2", T_gas=T_GAS):
     """One production run: the self-consistent truth and the estimator's gap.
 
     Runs the stepper at (`omega`, `amp`), then the exogenous estimator on
@@ -2485,8 +2565,16 @@ def sc_vs_exogenous(m_da, hc, omega, amp, T_target, stream_fn, label,
     replicas of the residual itself: `resid_exog_frac_excess_replica_se` is
     `sd(f_k) / sqrt(K)` over the shards' own residuals. `workers` as in
     `pyrometer.shard`.
+
+    `gas` (a `physics.GASES` key) and `T_gas` select the bath of both the
+    self-consistent run and the exogenous estimator; the defaults, N2 at
+    `T_GAS`, are the store's.
     """
     from . import mc, physics
+    mg, mg_da, pa_fn, T_gas = _bath(gas, T_gas)
+    bath_kw = {"T_gas": T_gas, "mg": mg, "pseudoatom_mass_fn": pa_fn}
+    ex_kw = {"T0": T_gas, "T_gas": T_gas, "mg": mg,
+             "pseudoatom_mass_fn": pa_fn}
     headline = HEADLINE if headline is None else headline
     n_ens = N_ENS_PROD if n_ens is None else n_ens
     n_coll = N_COLL_PROD if n_coll is None else n_coll
@@ -2495,7 +2583,7 @@ def sc_vs_exogenous(m_da, hc, omega, amp, T_target, stream_fn, label,
     mc_ens = MC_ENS if mc_ens is None else mc_ens
     mc_steps = MC_STEPS if mc_steps is None else mc_steps
     t0 = time.time()
-    T_tr_est = T_GAS + MG * (amp ** 2 / 2.0) / (3.0 * KB)
+    T_tr_est = T_gas + mg * (amp ** 2 / 2.0) / (3.0 * KB)
     sharded = n_shards is not None and int(n_shards) >= 2
     if sharded:
         from . import shard
@@ -2507,12 +2595,12 @@ def sc_vs_exogenous(m_da, hc, omega, amp, T_target, stream_fn, label,
                 track_n, sizes[0]))
         kw = dict(n_coll_target=n_coll, T_tr0=T_tr_est, T_int0=T_target,
                   burn_frac=0.3, snap_every=61, track_every=track_every,
-                  **headline)
+                  **bath_kw, **headline)
         jobs = [(m_da, hc, ("coherent", amp, omega), stream_fn,
                  shard.shard_label(label, k),
                  shard.shard_label(label + ":exog", k), n, ex_sizes[k],
                  mc_steps, dict(kw, max_pool_rows=2_500_000 // K,
-                      track_n=(track_n if k == 0 else 0)))
+                      track_n=(track_n if k == 0 else 0)), ex_kw)
                 for k, n in enumerate(sizes)]
         chains = shard.map_shards(_chain_job, jobs, workers)
         out = merge_runs([c[0] for c in chains], hc, m_da)
@@ -2523,7 +2611,7 @@ def sc_vs_exogenous(m_da, hc, omega, amp, T_target, stream_fn, label,
         out = run(m_da, hc, drv, rng, n_ens=n_ens, n_coll_target=n_coll,
                   T_tr0=T_tr_est, T_int0=T_target, burn_frac=0.3,
                   snap_every=61, track_n=track_n, track_every=track_every,
-                  **headline)
+                  **bath_kw, **headline)
     amb = out["pools"]["amb"]
     rec = {k: out[k] for k in
            ("n_ens", "n_coll_mean", "acceptance", "clip_count", "T_int",
@@ -2531,9 +2619,9 @@ def sc_vs_exogenous(m_da, hc, omega, amp, T_target, stream_fn, label,
             "se_v2_amb")}
     rec.update(label=label, omega=float(omega), amp=float(amp),
                T_target=float(T_target), n_amb=int(amb.shape[0]))
-    rec["T_amb_E"] = float(T_amb_E_from_v2(out["v2_amb"], m_da))
+    rec["T_amb_E"] = float(T_amb_E_from_v2(out["v2_amb"], m_da, mg, T_gas))
     rec["T_steady_amb"] = float(physics.recoil_correct(
-        physics.wannier_T_from_v2(out["v2_amb"]), m_da))
+        physics.wannier_T_from_v2(out["v2_amb"], T_gas, mg), m_da, mg_da))
     rec["target_miss_K"] = rec["T_amb_E"] - float(T_target)
 
     if sharded:
@@ -2541,13 +2629,14 @@ def sc_vs_exogenous(m_da, hc, omega, amp, T_target, stream_fn, label,
     else:
         u, _, _, _ = mc.simulate(amb, m_da * DA, hc,
                                  stream_fn(label + ":exog"),
-                                 n_ens=mc_ens, n_steps=mc_steps)
-    T_u, sig_ratio_ex, sigma_T_ex = mc.steady_state_report(u, hc, m_da)
+                                 n_ens=mc_ens, n_steps=mc_steps, **ex_kw)
+    T_u, sig_ratio_ex, sigma_T_ex = mc.steady_state_report(u, hc, m_da,
+                                                           mg_da)
     rec["T_u_amb"] = float(T_u)
     rec["sig_ratio_exog"] = float(sig_ratio_ex)
     rec["sigma_T_exog"] = float(sigma_T_ex)
 
-    excess = rec["T_int"] - T_GAS
+    excess = rec["T_int"] - T_gas
     rec["resid_exog"] = rec["T_u_amb"] - rec["T_int"]
     rec["resid_exog_frac_excess"] = rec["resid_exog"] / excess
     rec["resid_analytic"] = rec["T_steady_amb"] - rec["T_int"]
@@ -2555,8 +2644,8 @@ def sc_vs_exogenous(m_da, hc, omega, amp, T_target, stream_fn, label,
     if sharded:
         f_k = []
         for (o, _), ue in zip(chains, u_ex):
-            T_k = float(mc.steady_state_report(ue, hc, m_da)[0])
-            f_k.append((T_k - o["T_int"]) / (o["T_int"] - T_GAS))
+            T_k = float(mc.steady_state_report(ue, hc, m_da, mg_da)[0])
+            f_k.append((T_k - o["T_int"]) / (o["T_int"] - T_gas))
         f_k = np.array(f_k)
         rec["n_shards"] = K
         rec["resid_exog_frac_excess_shards"] = f_k.tolist()
@@ -2584,7 +2673,8 @@ def measure_correction(case, licence, hc, m_da, T_u_real, stream_fn,
                        T_u_ci95_real=None, seeds=SEEDS, ladder=OMEGA_LADDER,
                        nu_coll_real=None, dwell_taus_us=(0.9, 8.0),
                        source="measured in this session", verbose=True,
-                       n_shards=None, workers=1, run_sizes=None):
+                       n_shards=None, workers=1, run_sizes=None,
+                       gas="n2", T_gas=T_GAS):
     """Tune, match and measure one condition's correction; return a `Correction`.
 
     `licence` is a `license_condition` record for the same condition: it
@@ -2621,6 +2711,19 @@ def measure_correction(case, licence, hc, m_da, T_u_real, stream_fn,
     `toy_size: True` and the sizes (so the stamp survives `to_dict` and
     `load_correction`), and `Correction.toy_size` reads it.
 
+    `gas` (a `physics.GASES` key) and `T_gas` are the bath the model runs in:
+    the amplitude tune, every self-consistent run and the exogenous estimator
+    all take it, so the defaults (N2 at `T_GAS`) are the protocol every
+    stored entry was measured with and any other bath really is that bath.
+    The bath is judged against `TIER3_DOMAIN` (`domain_verdict`) and the
+    verdict written into `.extra["domain"]`, so it survives `to_dict` and
+    `load_correction` and `Correction.domain` reads it. Outside the domain
+    the measurement is still made and returned (lab record, task 225): the
+    warning is printed (whatever `verbose` says) and raised as a
+    `UserWarning`, and `source` gets an `OUT_OF_DOMAIN_SOURCE` prefix. The
+    licence is the caller's and is N2 by construction (`license_condition`),
+    which is part of what the warning means.
+
     Returns `(Correction, detail)` -- `detail` carries every run and the
     settings, for archiving next to the store entry.
     """
@@ -2630,6 +2733,9 @@ def measure_correction(case, licence, hc, m_da, T_u_real, stream_fn,
                          "{}".format(sorted(unknown), sorted(RUN_SIZES_PROD)))
     sizes = dict(RUN_SIZES_PROD, **(run_sizes or {}))
     toy = sizes != RUN_SIZES_PROD
+    mg, _, pa_fn, T_gas = _bath(gas, T_gas)
+    bath = {"gas": str(gas).lower(), "T_gas": T_gas}
+    verdict = domain_verdict(**bath)
     tune_kw = {"n_ens": sizes["n_ens_tune"], "n_coll": sizes["n_coll_tune"]}
     run_kw = {k: sizes[k] for k in ("n_ens", "n_coll", "mc_ens", "mc_steps",
                                     "track_n", "track_every")}
@@ -2649,8 +2755,13 @@ def measure_correction(case, licence, hc, m_da, T_u_real, stream_fn,
     nu_coll_real = licence["nu_coll_s"] if nu_coll_real is None \
         else nu_coll_real
 
-    v2_tgt = _v2_target(T_target, m_da)
-    nu_coll_m, gamma_m, nu_drag_m = model_rates(T_target, v2_tgt, m_da)
+    if verdict["warning"] is not None:
+        import warnings
+        print("WARNING {}: {}".format(case, verdict["warning"]), flush=True)
+        warnings.warn("{}: {}".format(case, verdict["warning"]), stacklevel=2)
+    v2_tgt = _v2_target(T_target, m_da, mg, T_gas)
+    nu_coll_m, gamma_m, nu_drag_m = model_rates(
+        T_target, v2_tgt, m_da, mg=mg, pseudoatom_mass_fn=pa_fn, T_gas=T_gas)
     ratios = (ratio_primary,) + tuple(ladder)
     if verbose:
         print("{}: target T_amb_E {:.2f} +/- {:.2f} K; model nu_drag "
@@ -2661,7 +2772,7 @@ def measure_correction(case, licence, hc, m_da, T_u_real, stream_fn,
     amps = {r: tune_amplitude(m_da, hc, r * nu_drag_m, T_target, stream_fn,
                               "{}:r{:g}".format(case, r),
                               n_iter=(4 if r < 3.0 else 2), verbose=verbose,
-                              **tune_kw)
+                              **tune_kw, **bath)
             for r in ratios}
 
     runs = []
@@ -2669,23 +2780,25 @@ def measure_correction(case, licence, hc, m_da, T_u_real, stream_fn,
         runs.append(sc_vs_exogenous(
             m_da, hc, ratio_primary * nu_drag_m, amps[ratio_primary],
             T_target, stream_fn, "{}:primary:s{}".format(case, seed),
-            verbose=verbose, n_shards=n_shards, workers=workers, **run_kw))
+            verbose=verbose, n_shards=n_shards, workers=workers, **run_kw,
+            **bath))
         runs[-1]["role"] = "primary"
-    exc_tgt = v2_tgt - 3.0 * KB * T_GAS / (m_da * DA)
+    exc_tgt = v2_tgt - 3.0 * KB * T_gas / (m_da * DA)
     for sign, role in ((+1, "target+"), (-1, "target-")):
         T_edge = T_target + sign * sd_target
-        exc_edge = _v2_target(T_edge, m_da) - 3.0 * KB * T_GAS / (m_da * DA)
+        exc_edge = (_v2_target(T_edge, m_da, mg, T_gas)
+                    - 3.0 * KB * T_gas / (m_da * DA))
         amp_edge = amps[ratio_primary] * float(np.sqrt(exc_edge / exc_tgt))
         runs.append(sc_vs_exogenous(
             m_da, hc, ratio_primary * nu_drag_m, amp_edge, T_edge, stream_fn,
             "{}:{}".format(case, role), verbose=verbose, n_shards=n_shards,
-            workers=workers, **run_kw))
+            workers=workers, **run_kw, **bath))
         runs[-1]["role"] = role
     for r in ladder:
         runs.append(sc_vs_exogenous(
             m_da, hc, r * nu_drag_m, amps[r], T_target, stream_fn,
             "{}:omega{:g}".format(case, r), verbose=verbose,
-            n_shards=n_shards, workers=workers, **run_kw))
+            n_shards=n_shards, workers=workers, **run_kw, **bath))
         runs[-1]["role"] = "omega{:g}".format(r)
 
     # the model's own heterogeneity at dwell windows matched, in collision
@@ -2694,7 +2807,8 @@ def measure_correction(case, licence, hc, m_da, T_u_real, stream_fn,
         for tau_us in dwell_taus_us:
             n_coll_eq = tau_us * 1e-6 * nu_coll_real
             q, n_ok = qhet_tracks(rec["track"], n_coll_eq
-                                  / rec["nu_coll_model_s"])
+                                  / rec["nu_coll_model_s"], mg=mg,
+                                  T_gas=T_gas)
             rec["Q_het_model_{}us_eq".format(tau_us)] = q
             rec["Q_het_model_{}us_eq_nions".format(tau_us)] = n_ok
         rec.pop("track", None)
@@ -2719,6 +2833,8 @@ def measure_correction(case, licence, hc, m_da, T_u_real, stream_fn,
     d_omega = max(abs(v - f_mean) for v in f_rungs.values())
     sig_match = float(np.hypot(d_target, d_omega))
 
+    if verdict["warning"] is not None:
+        source = OUT_OF_DOMAIN_SOURCE.format(bath["gas"], T_gas) + source
     corr = Correction(
         case, f=f_mean, sig_stat=sig_stat, sig_match=sig_match,
         licensed=True, source=(TOY_SIZE_SOURCE + source if toy else source),
@@ -2734,8 +2850,9 @@ def measure_correction(case, licence, hc, m_da, T_u_real, stream_fn,
                  # before the field existed, all read on the de-weighted
                  # collision stream
                  "ambient_path": licence.get("ambient_path")})
+    corr.extra = {DOMAIN_KEY: dict(verdict)}
     if toy:
-        corr.extra = {"toy_size": True, "run_sizes": dict(sizes)}
+        corr.extra.update({"toy_size": True, "run_sizes": dict(sizes)})
     detail = {
         "case": case, "T_target": T_target, "sd_target": sd_target,
         "ambient_path": licence.get("ambient_path"),
@@ -2750,14 +2867,16 @@ def measure_correction(case, licence, hc, m_da, T_u_real, stream_fn,
                      "n_coll": sizes["n_coll"], "mc_ens": sizes["mc_ens"],
                      "mc_steps": sizes["mc_steps"],
                      "run_sizes": dict(sizes), "toy_size": toy,
-                     "n_shards": n_shards,
+                     "n_shards": n_shards, "gas": bath["gas"],
+                     "T_gas": T_gas,
                      "ratios": [float(r) for r in ratios]},
+        "domain": dict(verdict),
         "runs": runs,
     }
     if T_u_real is not None:
-        detail["T_u_corrected"] = float(corr.apply(T_u_real))
+        detail["T_u_corrected"] = float(corr.apply(T_u_real, T_gas))
         detail["sd_T_u_corrected"] = float(np.hypot(
-            corr.uncertainty_K(T_u_real),
+            corr.uncertainty_K(T_u_real, T_gas),
             0.0 if T_u_ci95_real is None else T_u_ci95_real / 1.96))
     if verbose:
         print("{}: f = {:+.4f} (stat {:.4f}, match {:.4f})  {}".format(
@@ -2801,6 +2920,8 @@ __all__ = ["NoDrive", "CoherentDrive", "DriftDrive", "NoiseDrive", "run",
            "model_rates", "tune_amplitude", "qhet_tracks",
            "sc_vs_exogenous", "measure_correction", "zero_field_control",
            "RUN_SIZES_PROD", "TOY_SIZE_SOURCE",
+           "TIER3_DOMAIN", "DOMAIN_KEY", "OUT_OF_DOMAIN_SOURCE",
+           "domain_verdict",
            "make_drive", "run_sharded", "merge_runs",
            "Q_HET_WIDTH_THRESHOLD", "Q_HET_LICENCE_MAX",
            "BIMODALITY_LICENCE_MAX", "BIMODALITY_MIN_SPAN_US",

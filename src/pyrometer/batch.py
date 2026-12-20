@@ -72,6 +72,11 @@ Columns of the CSV, in order (`COLUMNS`):
   T_u_sd_mc_K
   tier              the correction tier `T_u_K` is reported at (2 here)
   tier_name         its name in `physics.CORRECTION_TIERS`
+  domain_warning    empty unless the row is at tier 3 with a correction
+                      measured or applied outside `sc.TIER3_DOMAIN` (N2 at
+                      298 K), when it is that warning; tier 3 is kept, not
+                      refused (lab record, task 225). Always empty here,
+                      where every row is N2 at tier 2
   dT_sys_lo_K,      the tier-2 systematic, K: the shift the pooled band
   dT_sys_hi_K         (`sc.BAND`, a fraction of the excess over T_gas) would
                       take off if it held at this condition. Both are
@@ -165,7 +170,7 @@ PARAMS = ("m_da", "natoms", "clock_lo_us", "clock_hi_us", "n_ions",
 
 COLUMNS = (("file", "path", "sha256", "status", "error",
             "T_u_K", "T_u_sd_K", "T_u_ci95_K", "T_u_sd_rec_K", "T_u_sd_mc_K",
-            "tier", "tier_name", "dT_sys_lo_K", "dT_sys_hi_K",
+            "tier", "tier_name", "domain_warning", "dT_sys_lo_K", "dT_sys_hi_K",
             "sigma_T_spread_K", "T_amb_E_K", "T_amb_E_sd_K",
             "licensed", "failing_gates", "shape_verdict", "n_events",
             "ambient_path", "n_time_rows")
@@ -325,6 +330,7 @@ def estimate_file(path, *, m_da, natoms, clock_lo_us, clock_hi_us, n_ions=1,
         T_u_sd_rec_K=rec["error"]["sd_rec_K"],
         T_u_sd_mc_K=rec["error"]["sd_mc_K"],
         tier=rec["tier"], tier_name=rec["tier_name"],
+        domain_warning=rec.get("domain_warning") or "",
         dT_sys_lo_K=min(sys_k) if sys_k[0] is not None else None,
         dT_sys_hi_K=max(sys_k) if sys_k[0] is not None else None,
         sigma_T_spread_K=rec["sigma_T"],

@@ -545,8 +545,9 @@ correction's own uncertainty says how large what remains is.
 
 **Where it enters:** `pyrometer.physics.CORRECTION_TIERS`, `pyrometer.physics.tier`,
 `pyrometer.mc.tiered_report`, `pyrometer.mc.apply_tier`, `pyrometer.mc.resolve_tier`,
-`pyrometer.mc.tiered_report_set`, `pyrometer.sc.correction`, `pyrometer.sc.load_correction`; the
-`tier` and `tier_name` columns of `pyrometer.batch`.
+`pyrometer.mc.tiered_report_set`, `pyrometer.sc.correction`, `pyrometer.sc.load_correction`,
+`pyrometer.sc.TIER3_DOMAIN`, `pyrometer.sc.domain_verdict`; the `tier`, `tier_name` and
+`domain_warning` columns of `pyrometer.batch`.
 
 **Report as:** the tier number and name beside every temperature, and one tier stated once for a
 whole table or fit. An internal temperature is tier 2 at least, by construction.
@@ -554,7 +555,15 @@ whole table or fit. An internal temperature is tier 2 at least, by construction.
 **Valid when:** tier 3 needs both the width licence and a measurement for exactly this condition,
 in the store or in the condition's own sidecar, and an explicit request for a tier a member of a
 set cannot reach is refused rather than quietly downgraded. Time-resolved reports stop at tier 2 (`pyrometer.timeseries.TIER_CAP`),
-because every stored correction was measured at steady state.
+because every stored correction was measured at steady state. Every correction was also measured
+in N2 at 298 K, and that bath is tier 3's validated domain (`pyrometer.sc.TIER3_DOMAIN`). A
+correction measured in another gas or at another `T_gas` (`pyrometer.sc.measure_correction` takes
+both), or applied at another `T_gas`, is still reported at tier 3, with a warning: it is printed
+when measured, written into the sidecar, carried in `pyrometer.mc.resolve_tier`'s per-case record
+and reason and in the report's `domain_warning`, and raised once per call. Quote the warning beside
+the number. The guard checks the bath only; it does not test the drive, whose band reads several
+times wider on DC drift than on coherent driving (Systematic band, below), nor the ion's mass or
+heat capacity, so a tier-3 number without a warning is still only as good as its licence.
 
 ### Systematic band
 *Also:* the band, pooled band, tier-2 systematic, `dT_sys_lo_K`, `dT_sys_hi_K`

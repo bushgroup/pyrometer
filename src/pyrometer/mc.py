@@ -765,7 +765,15 @@ def resolve_tier(cases, tier="auto"):
     A set is of one geometry (`sc.geometry_of`): cases that span the stock
     arrays and the hold region raise `ValueError`, at every tier, because no
     table holds both.
+
+    A correction measured outside `sc.TIER3_DOMAIN` (`Correction.domain`;
+    lab record, task 225) keeps tier 3 -- the guard warns, it does not
+    refuse. Its per-case record carries `domain_warning` (`None` for every
+    in-domain case) and its reason says so; the returned dict carries
+    `domain_warnings`, `{case: warning}`, and when the set resolves to tier 3
+    with any of them a single `UserWarning` is raised for the call.
     """
+    import warnings
     from . import physics, sc
     cases = list(cases)
     per_case = {}
@@ -795,6 +803,7 @@ def resolve_tier(cases, tier="auto"):
         in_zone = (c in sc.ONSET_ZONE_REALIZATION_DEPENDENT
                    or (corr is not None
                        and corr.licence.get(sc.ONSET_ZONE_REASON, False)))
+        dom = None if corr is None else corr.domain_warning
         if corr is None and c in refused:
             per_case[c] = {"available": 2, "reason": refused[c]}
         elif corr is None:
@@ -804,7 +813,11 @@ def resolve_tier(cases, tier="auto"):
             per_case[c] = {"available": 2,
                            "reason": zone_reason if in_zone else "not licensed"}
         else:
-            per_case[c] = {"available": 3, "reason": "licensed and measured"}
+            per_case[c] = {"available": 3, "reason": "licensed and measured"
+                           + ("; " + dom if dom else "")}
+        per_case[c]["domain_warning"] = dom
+    domain_warnings = {c: d["domain_warning"] for c, d in per_case.items()
+                       if d["domain_warning"]}
     reachable = min([d["available"] for d in per_case.values()], default=2)
 
     if tier == "auto":
@@ -837,12 +850,17 @@ def resolve_tier(cases, tier="auto"):
                 "fit is what the one-tier rule forbids.".format(
                     t.level, short, reachable))
         level, reason = t.level, None
+    if level >= 3 and domain_warnings:
+        warnings.warn("reported at tier 3 outside the validated domain: "
+                      + "; ".join("{}: {}".format(c, w) for c, w
+                                  in domain_warnings.items()), stacklevel=2)
     return {"level": level, "requested": tier, "per_case": per_case,
-            "reachable": reachable, "fallback_reason": reason}
+            "reachable": reachable, "fallback_reason": reason,
+            "domain_warnings": domain_warnings}
 
 
 def apply_tier(T_u, case=None, tier="auto", T_u_ci95=None, T_gas=T_GAS,
-               resolved=None):
+               resolved=None, mg_da=MG_DA):
     """Report an already-computed tier-2 `T_u` at a declared correction tier.
 
     Returns a dict carrying the temperature, the tier it is reported at, what
@@ -851,6 +869,12 @@ def apply_tier(T_u, case=None, tier="auto", T_u_ci95=None, T_gas=T_GAS,
     `resolve_tier`) when reporting one member of a set, so every member is
     stamped with the set's shared tier. `case` is a store key, `None`, or an
     `sc.Correction` (a sidecar); the record's `case` is always the name.
+
+    `domain_warning` (lab record, task 225) is `None` unless a tier-3
+    correction is outside `sc.TIER3_DOMAIN`: measured there
+    (`Correction.domain`, which `resolve_tier` has already warned of), or
+    applied there -- `T_gas` or the bath mass `mg_da` off the domain, which
+    raises its own `UserWarning`. Tier 3 is kept either way.
     """
     from . import physics, sc
     if resolved is None:
@@ -877,6 +901,16 @@ def apply_tier(T_u, case=None, tier="auto", T_u_ci95=None, T_gas=T_GAS,
         rec["correction_licence"] = corr.licence
         rec["systematic_frac_excess"] = None
         rec["systematic_K"] = None
+        gas = next((k for k, g in physics.GASES.items()
+                    if g["mg_da"] == mg_da), "mg_da={:g}".format(mg_da))
+        applied = sc.domain_verdict(gas, T_gas)["warning"]
+        if applied is not None:
+            import warnings
+            warnings.warn("{} applied outside the validated domain: {}".format(
+                case, applied), stacklevel=2)
+        msgs = [m for m in (corr.domain_warning,
+                            applied and "applied: " + applied) if m]
+        rec["domain_warning"] = " | ".join(msgs) if msgs else None
     else:
         rec["T_u"] = float(T_u)
         rec["dT_correction_K"] = 0.0
@@ -886,6 +920,7 @@ def apply_tier(T_u, case=None, tier="auto", T_u_ci95=None, T_gas=T_GAS,
         rec["systematic_K"] = tuple(
             -excess * f / (1.0 + f) for f in sc.BAND)
         rec["systematic_note"] = sc.BAND_NOTE
+        rec["domain_warning"] = None
     return rec
 
 
@@ -899,7 +934,7 @@ def tiered_report(u, hc, m_da, case=None, tier="auto", mg_da=MG_DA,
     """
     T_u, sig_ratio, sigma_T = steady_state_report(u, hc, m_da, mg_da)
     rec = apply_tier(T_u, case=case, tier=tier, T_gas=T_gas,
-                     resolved=resolved)
+                     resolved=resolved, mg_da=mg_da)
     rec["sig_ratio"] = sig_ratio
     rec["sigma_T"] = sigma_T
     rec["m_da"] = m_da

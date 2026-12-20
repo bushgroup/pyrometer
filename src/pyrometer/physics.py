@@ -430,7 +430,10 @@ CORRECTION_TIERS = (
                  "which neither tests) and a measurement for this exact "
                  "condition: an entry of pyrometer.sc.CORRECTIONS, or a "
                  "sidecar loaded with pyrometer.sc.load_correction, whose "
-                 "recorded licence is the licence of record.",
+                 "recorded licence is the licence of record. Validated in N2 "
+                 "at 298 K only (pyrometer.sc.TIER3_DOMAIN): a correction "
+                 "measured or applied in another bath keeps tier 3 and "
+                 "carries a domain warning (lab record, task 225).",
         note="Preferred over the tier-2 band wherever available, and required "
              "above ~740 K of driving, where the measured residuals start to "
              "cross the pooled band's ceiling."),

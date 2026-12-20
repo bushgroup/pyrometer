@@ -2006,6 +2006,99 @@ else:
                _ctr.f == _ct.f and _ctr.sig_total == _ct.sig_total
                and _ctr.toy_size and _ctr.source == _ct.source
                and _rtoy["level"] == 3 and "toy-coherent" in _rtoy["per_case"])
+
+    # The domain guard (lab record, task 225): one axis, the bath, against
+    # sc.TIER3_DOMAIN; outside it the correction warns and is kept at tier 3.
+    import contextlib as _ctxl
+    import io as _io
+    import warnings as _warnings
+    check_true("the validated tier-3 domain is N2 at T_GAS, with its source",
+               sc.TIER3_DOMAIN["gas"] == "n2" and sc.TIER3_DOMAIN["T_gas"] == T_GAS
+               and "task 225" in sc.TIER3_DOMAIN["source"]
+               and sc.domain_verdict()["in_domain"]
+               and sc.domain_verdict()["warning"] is None
+               and not sc.domain_verdict("he")["in_domain"]
+               and not sc.domain_verdict("n2", T_GAS + 20.0)["in_domain"]
+               and "T_gas" in sc.domain_verdict("n2", T_GAS + 20.0)["warning"])
+    check_true("an in-domain measurement records its verdict, without a warning",
+               _ct.domain["recorded"] and _ct.domain["in_domain"]
+               and _ct.domain_warning is None
+               and _ctr.extra[sc.DOMAIN_KEY] == _ct.extra[sc.DOMAIN_KEY]
+               and _dt["domain"]["gas"] == "n2"
+               and _rtoy["per_case"]["toy-coherent"]["domain_warning"] is None
+               and _rtoy["domain_warnings"] == {})
+    with _warnings.catch_warnings(record=True) as _w_he:
+        _warnings.simplefilter("always")
+        _out_he = _io.StringIO()
+        with _ctxl.redirect_stdout(_out_he):
+            _che, _dhe = sc.measure_correction(
+                "toy-coherent-he", _lic_t3, hc, M_DA, 480.0, _streams,
+                T_u_ci95_real=1.0, run_sizes=_TOY, verbose=False, gas="he")
+    check_true("an out-of-domain measurement is made, printed with a warning, "
+               "warned of, and stamped",
+               "WARNING toy-coherent-he" in _out_he.getvalue()
+               and sum(issubclass(x.category, UserWarning) for x in _w_he) == 1
+               and _che.domain["recorded"] and not _che.domain["in_domain"]
+               and "gas he" in _che.domain_warning
+               and _che.source.startswith(sc.TOY_SIZE_SOURCE + "OUT OF DOMAIN (he,")
+               and _dhe["settings"]["gas"] == "he" and np.isfinite(_che.f)
+               and _che.licensed)
+    # the bath is the run's, not a label: the same streams in He give another f
+    check_true("the bath reaches the runs (same streams, He gives another f)",
+               _che.f != _ct.f and _dhe["nu_drag_model_s"] != _dt["nu_drag_model_s"])
+    _he_tmp = tempfile.mkdtemp(prefix="pyrometer-toy-he-sidecar-")
+    try:
+        _he_path = os.path.join(_he_tmp, "toy-he.correction.json")
+        with open(_he_path, "w", encoding="utf-8") as _fh:
+            json.dump(_che.to_dict(), _fh)
+        _cher = sc.load_correction(_he_path)
+    finally:
+        shutil.rmtree(_he_tmp, ignore_errors=True)
+    with _warnings.catch_warnings(record=True) as _w_rt:
+        _warnings.simplefilter("always")
+        _rhe = mc.resolve_tier([_cher])
+        _ahe = mc.apply_tier(600.0, case=_cher, resolved=_rhe)
+    _pc_he = _rhe["per_case"]["toy-coherent-he"]
+    check_true("its verdict round-trips; resolve_tier keeps tier 3, records the "
+               "warning in the case and its reason, and warns once per call",
+               _cher.extra[sc.DOMAIN_KEY] == _che.extra[sc.DOMAIN_KEY]
+               and _cher.domain_warning == _che.domain_warning
+               and _rhe["level"] == 3 and _pc_he["available"] == 3
+               and _pc_he["domain_warning"] == _che.domain_warning
+               and _che.domain_warning in _pc_he["reason"]
+               and _rhe["domain_warnings"] == {"toy-coherent-he": _che.domain_warning}
+               and sum(issubclass(x.category, UserWarning) for x in _w_rt) == 1
+               and _ahe["tier"] == 3 and _ahe["T_u"] != 600.0
+               and _che.domain_warning in _ahe["domain_warning"])
+    with _warnings.catch_warnings(record=True) as _w_ap:
+        _warnings.simplefilter("always")
+        _a_in = mc.apply_tier(600.0, case=_measured)
+        _a_hot = mc.apply_tier(600.0, case=_measured, T_gas=T_GAS + 20.0)
+        _a_t2 = mc.apply_tier(600.0, case=None, T_gas=T_GAS + 20.0)
+    check_true("a stored correction applied at another T_gas warns, keeps tier 3; "
+               "in domain, or at tier 2, nothing",
+               _a_in["domain_warning"] is None and _a_t2["domain_warning"] is None
+               and _a_hot["tier"] == 3
+               and _a_hot["domain_warning"].startswith("applied: ")
+               and sum(issubclass(x.category, UserWarning) for x in _w_ap) == 1)
+    with _warnings.catch_warnings(record=True) as _w_st:
+        _warnings.simplefilter("always")
+        for _g in ("stock", "hold"):
+            _rst = mc.resolve_tier(sc.measured_cases(_g))
+            check_true("the stored {} entries resolve with no domain warning"
+                       .format(_g), _rst["domain_warnings"] == {})
+    check_true("every stored entry and sidecar reads as in domain, by default, "
+               "and warns of nothing",
+               all(c.domain["in_domain"] and not c.domain["recorded"]
+                   and c.domain_warning is None for c in sc.CORRECTIONS.values())
+               and _side.domain_warning is None and not _side.domain["recorded"]
+               and sc.Correction.from_dict(sc.CORRECTIONS[_measured].to_dict())
+               .domain_warning is None
+               and not _w_st)
+    check_true("pyrometer.batch carries a domain_warning column",
+               "domain_warning" in _batch.COLUMNS
+               and _batch.COLUMNS.index("domain_warning")
+               == _batch.COLUMNS.index("tier_name") + 1)
     print("     (tier-3 toy workflow: {:.1f} s)".format(_time.time() - _t0_toy))
 
     print()
