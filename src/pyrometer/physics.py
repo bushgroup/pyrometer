@@ -298,8 +298,8 @@ REPORTED = {
     "tier_note": "every reported quantity states its correction tier. Tier 1 "
                  "(ambient) is the mandatory floor, bar the continuity column "
                  "(tier 0 by construction, bias stated); tier 2 is the standing "
-                 "default for T_u_amb; tier 3 applies where the condition is "
-                 "licensed and its correction measured. See CORRECTION_TIERS "
+                 "default for T_u_amb; tier 3 applies wherever the condition's "
+                 "correction is measured. See CORRECTION_TIERS "
                  "and pyrometer.mc.tiered_report.",
     "tier_rule": "one tier per table or fit -- all points or none; a set "
                  "falls back to the highest tier every member can reach.",
@@ -319,8 +319,8 @@ REPORTED = {
 # The project already applied this ladder implicitly -- the recorded pool is
 # never reported, the pipe weighting is always removed, `recoil_correct` is
 # always applied to the exogenous MC steady state, and (lab record, task 50)
-# a per-condition self-consistent correction is now defensible where it is
-# licensed. Declaring it makes two things structural rather than advisory:
+# a per-condition self-consistent correction is defensible where it is
+# measured. Declaring it makes two things structural rather than advisory:
 # a report states its tier, and a table or fit uses **one** tier throughout.
 #
 # The one-tier rule is a measurement, not tidiness. Propagating corrections
@@ -423,15 +423,22 @@ CORRECTION_TIERS = (
                  "conditions measured",),
         leaves=("the self-consistent model class's own scope: the "
                 "pseudo-atom transfer function stays common-mode, and the "
-                "reference truth is that model's steady state, not nature's",),
-        validity="requires a licence (Q_het low and decaying at dwell "
-                 "windows, AND no unexplained bimodal driven component -- "
-                 "neither gate alone; both presuppose a deterministic drive, "
-                 "which neither tests) and a measurement for this exact "
-                 "condition: an entry of pyrometer.sc.CORRECTIONS, or a "
-                 "sidecar loaded with pyrometer.sc.load_correction, whose "
-                 "recorded licence is the licence of record. Validated in N2 "
-                 "at 298 K only (pyrometer.sc.TIER3_DOMAIN): a correction "
+                "reference truth is that model's steady state, not nature's",
+                "the model-class term of f: |tone - ou| <= 0.003 on the 6+ "
+                "ubiquitin test ion in the hold region (<= 0.006 on its B2 "
+                "neighbour); the tone high by 0.007-0.014 on the 1+ arm "
+                "class; not measured on the 2+ bradykinin axis, where no "
+                "surrogate is accepted (0.007-0.014, the nearest class's "
+                "size; lab record, task 230)",),
+        validity="a measurement for this exact condition by the store's "
+                 "protocol: an entry of pyrometer.sc.CORRECTIONS, or a "
+                 "sidecar loaded with pyrometer.sc.load_correction. A "
+                 "warning, never a refusal, on shape class mixture or Q_het "
+                 "at the longest dwell window above "
+                 "pyrometer.sc.Q_HET_WARN_MAX: the tier-2 residual can change "
+                 "sign on a pooled or gated window, where a per-condition f "
+                 "is not defined (lab record, task 230). Validated in N2 at "
+                 "298 K only (pyrometer.sc.TIER3_DOMAIN): a correction "
                  "measured or applied in another bath keeps tier 3 and "
                  "carries a domain warning (lab record, task 225).",
         note="Preferred over the tier-2 band wherever available, and required "

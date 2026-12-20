@@ -8,7 +8,7 @@ with a "Not to be confused with" line.
 
 The reported quantities (`T_u`, `T_amb_E`, `T_lsq`, `σ_T`, the canonical width `σ_u/σ_B`, `Z_K`,
 `excess_K`, `dT_coll`, `Q_het`, `CV_T`, `T_rate`, the correction tiers, the systematic band and
-the width licence with its gates) are defined in a companion document,
+the condition diagnostics with their one warning) are defined in a companion document,
 [reported-quantities.md](reported-quantities.md), and [reporting-guide.md](reporting-guide.md) says
 which of them to quote for a given condition and which caveats travel with them. Where an entry
 here needs one of the quantities, it names it and links to its definition there.
@@ -502,10 +502,13 @@ Conditions whose speed distribution is tail-deficient because a deterministic dr
 near a fixed speed along one axis.
 
 Every real condition measured in this project sits on it. That alone does not make the internal
-energy canonical: whether it is canonical is certified condition by condition by the
-[width licence](reported-quantities.md#width-licence), not by placement, and some real conditions fail it.
+energy canonical: under its own time-ordered driving the ion's internal width is 1.4 to 2.1 times
+canonical on the record's axis (the [ordered width](reported-quantities.md#ordered-width); lab
+record, task 125), and the condition [diagnostics](reported-quantities.md#diagnostics) report the
+drive-axis bimodality, `Q_het` and the shape class of each condition rather than placing it by its
+drive frequency.
 
-**Where it enters:** `pyrometer.benchmark.coherent_ambient`, `pyrometer.sc.license_condition`.
+**Where it enters:** `pyrometer.benchmark.coherent_ambient`, `pyrometer.sc.diagnose_condition`.
 
 ### Stochastic branch
 *Also:* DC arm, DC drift, drift-tube arm
@@ -752,9 +755,9 @@ plateau that is a small fraction of the flight.
 A window is a fixed-width slice of one plateau for a time-resolved estimate; a dwell window is one
 long enough for the internal energy to follow what happens inside it.
 
-Time-resolved temperatures are computed independently in each window. The heterogeneity gate of the
-width licence is evaluated over a ladder of window lengths and treats those at or above a stated
-minimum as dwell windows.
+Time-resolved temperatures are computed independently in each window. The heterogeneity statistic
+`Q_het` of the condition diagnostics is evaluated over a ladder of window lengths and treats those
+at or above a stated minimum as dwell windows.
 
 **Not to be confused with** an acquisition dwell time.
 
@@ -770,8 +773,8 @@ The gate period is the square wave's programmed period. When it is long compared
 relaxation time and short compared with the hold, the ion alternates between two steady states and
 the condition is on the tail-heavy branch.
 
-**Not to be confused with** an IM-MS ion gate, which admits a packet of ions, with the gates of the
-width licence, or with the acquisition gate below.
+**Not to be confused with** an IM-MS ion gate, which admits a packet of ions, or with the
+acquisition gate below.
 
 **Where it enters:** `pyrometer.data.BK_GATES`, `pyrometer.data.bk_gate_key`.
 
@@ -929,8 +932,7 @@ occupancy integrated over the precursor's window, file by file. Because it teste
 not a ratio, it selected the same durations for every survival yield column. On the record it is
 replaced by the gate of record.
 
-**Not to be confused with** the gates of the width licence, or with the noise floor of an
-internal width.
+**Not to be confused with** the noise floor of an internal width.
 
 **Where it enters:** no public entry point (lab record, task 96).
 
@@ -945,7 +947,7 @@ the detector state of the campaign, so the gate and a row's Poisson variance are
 ions. Like the floor rule before it, the gate tests the precursor and not a ratio, so the retained
 rows are the acquisition's and not the column's.
 
-**Not to be confused with** the gates of the width licence, or with the acquisition gate.
+**Not to be confused with** the acquisition gate.
 
 **Where it enters:** no public entry point (lab record, task 146).
 
@@ -968,7 +970,7 @@ construction.
 It is set by the time offset the acquisition stores, and the lightest product ions of the
 calibrant lie wholly below it.
 
-**Not to be confused with** a gated guard, the gates of the width licence, or the floor rule.
+**Not to be confused with** a gated guard or the floor rule.
 
 **Where it enters:** `pyrometer.uimf.UimfFile.global_params`, which carries the time offset, and
 `pyrometer.uimf.MzCalibrator`, which maps it to m/z; for a clockwork run, `pyrometer.runs.Provenance`

@@ -385,9 +385,11 @@ print(metric.detect_pooling(v, tof))
 
 That is set by what you mean to report, and each reported quantity states its own floor. The
 error bar of `T_u` depends on the recording's span ([error bar of
-`T_u`](reported-quantities.md#error-bar-of-t_u-t_u_sd)). The width licence needs dwell windows for
-its [heterogeneity gate](reported-quantities.md#heterogeneity-gate) and a minimum span for its
-[bimodality gate](reported-quantities.md#bimodality-gate). `Z_K` is not comparable between pools of
+`T_u`](reported-quantities.md#error-bar-of-t_u-t_u_sd)). The condition diagnostics need dwell
+windows for [`Q_het`](reported-quantities.md#dwell-window-heterogeneity-q_het_longest_window), about
+150 µs at least, and 3200 µs (`pyrometer.sc.BIMODALITY_MIN_SPAN_US`) for the [drive-axis
+bimodality](reported-quantities.md#drive-axis-bimodality-bimodality_ambient), which is reported as
+undetermined on anything shorter. `Z_K` is not comparable between pools of
 different size ([shape significance](reported-quantities.md#shape-significance-z_k)), and
 `T_rate` needs an effective sample size ([rate-matching
 temperature](reported-quantities.md#rate-matching-temperature-t_rate)). Read the entries for what

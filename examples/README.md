@@ -5,7 +5,7 @@ gzipped recording export the whole way: self-describing Parquet, then three
 effective temperatures that disagree, the primary one reported at correction
 tier 3. The reporting companion follows `docs/reporting-guide.md` section by
 section on both files. The tier-3 notebook follows `docs/tier3-guide.md`:
-the driver that measures a correction from a trajectory file, its refusal of
+the driver that measures a correction from a trajectory file, its dry run on
 the short shipped file, a toy-size measurement on a synthetic stand-in, and
 the stored correction of the 2+ file reported at tier 3.
 
@@ -31,7 +31,7 @@ when it is absent.
 | `data/bradykinin-2plus-35Vguard.txt.gz` | the 2+ SIMION recording export, 3.9 MiB |
 | `data/bradykinin-2plus-35Vguard.condition.json` | what the ion and the instrument were |
 | `data/bradykinin-2plus-35Vguard.workbench.json` | what the columns and rows mean |
-| `data/bradykinin-2plus-35Vguard.correction.json` | its tier-3 correction, and the licence of record it was measured under |
+| `data/bradykinin-2plus-35Vguard.correction.json` | its tier-3 correction, and the diagnostics of the flight it was measured on |
 | `data/bradykinin-1plus-35Vguard.txt.gz` | the 1+ SIMION recording export, 3.2 MiB |
 | `data/bradykinin-1plus-35Vguard.condition.json` | as above, for the 1+ file |
 | `data/bradykinin-1plus-35Vguard.workbench.json` | as above, for the 1+ file |
@@ -88,10 +88,13 @@ The two `T_u` values are the correction tiers at work. Tier 2 states a band
 for the known overestimate of the exogenous estimator. Tier 3 removes this
 condition's own measured share of it, 18 K here.
 
-**And to show what the licence is for.** The 1+ file reads a width ratio as
-close to 1 as the 2+ file does, and its internal-energy distribution looks
-just as canonical. The licence refuses it all the same. The companion shows
-the two side by side, and shows that a table holding both is a tier-2 table.
+**And to show what a width near 1 does not say.** The 1+ file reads a width
+ratio as close to 1 as the 2+ file does, and its internal-energy distribution
+looks just as canonical, while its drive-axis bimodality reads high. Neither
+ratio is the ion's own width: that is the ordered width, which independent
+resampling erases. The 1+ file carries no measured correction, so the
+companion shows the two side by side, and shows that a table holding both is
+a tier-2 table.
 
 ## What it is not
 
@@ -110,13 +113,13 @@ one realization of a stochastic collision simulation. Specifically:
   task 131), and the least-squares baseline draws its gas partners fresh on
   every call. Re-running moves the numbers above by a kelvin or two; the
   *differences* between them on one pool are much steadier.
-- **Not a place to read a licence off a short pool.** The licence refuses
-  the 2+ file's own 436 µs pool as shorter than the bimodality gate's
-  3200 µs floor: that statistic follows where the ion sits, and a pool this
-  short samples the ion's position only a few times over, so whether it
-  reads high or low there is down to where the ion happened to sit, whatever
-  its event count. Its licence of record was taken on ten times the
-  length. The walkthrough shows both.
+- **Not a place to read the drive-axis bimodality off a short pool.** On the
+  2+ file's own 436 µs pool that reading is undetermined, the pool being
+  shorter than the 3200 µs it was calibrated on: the statistic follows where
+  the ion sits, and a pool this short samples the ion's position only a few
+  times over, so whether it reads high or low there is down to where the ion
+  happened to sit, whatever its event count. The diagnostics in its sidecar
+  were taken on ten times the length. The walkthrough shows both.
 - **Not safe to extend without re-checking.** The 2+ ion was flown at this
   condition for ten times the file's length without reaching the board. Held
   continuously at its own condition, the 1+ ion reaches the board at around

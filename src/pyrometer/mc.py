@@ -283,7 +283,7 @@ def steady_state_report(u, hc, m_da, mg_da=MG_DA):
 # noise as well as the Monte Carlo noise, and `combined_error` splits them.
 # ---------------------------------------------------------------------------
 
-#: Contiguous blocks per bootstrap resample -- the count `sc.license_condition`
+#: Contiguous blocks per bootstrap resample -- the count `sc.diagnose_condition`
 #: uses for the `T_amb_E` sd, so the two error bars of one row are commensurable.
 N_BLOCKS = 50
 
@@ -737,7 +737,7 @@ def recorded_pool_report(v_ion, m_da, hc, label, *, n_ens=10000,
 # A `case` is a store key (`sc.CORRECTIONS`), `None` (no measured
 # correction), or an `sc.Correction` object -- the last for a condition
 # outside the store that carries its own sidecar (`sc.load_correction`). An
-# object's recorded licence is the licence of record, exactly as a key's is.
+# object's diagnostics are judged on load exactly as a key's are.
 # A key names its geometry: a bare name is the stock arrays', a `hold-` name
 # (or a `pyrometer.data` key with `-hold `) the hold region's (lab record,
 # task 171), and a set may not span two.
@@ -899,7 +899,7 @@ def apply_tier(T_u, case=None, tier="auto", T_u_ci95=None, T_gas=T_GAS,
         rec["correction_sig_match"] = corr.sig_match
         rec["correction_sd_K"] = corr.uncertainty_K(T_u, T_gas)
         rec["correction_source"] = corr.source
-        rec["correction_licence"] = corr.licence
+        rec["correction_diagnostics"] = dict(corr.diagnostics)
         rec["systematic_frac_excess"] = None
         rec["systematic_K"] = None
         gas = next((k for k, g in physics.GASES.items()

@@ -55,10 +55,13 @@ For one segmented condition, quote these, in this order.
 2. **`T_amb_E`**, at tier 1, with its contiguous-block bootstrap standard deviation. It is always
    printed beside `T_u`, because it is the number two-temperature theory and every Wannier-type
    estimate is comparable with.
-3. **The width licence verdict**, and the failing gates if any. On a licensed condition, quote
-   `σ_u/σ_B` as the i.i.d. width with the canonical band of ±0.015 (lab record, task 14), the
-   ordered width beside it where `pyrometer.sc.ORDERED_WIDTHS` holds one (lab record, task 125),
-   and `σ_T` labelled as a spread. On an exposed condition quote neither as a width.
+3. **The width, and the diagnostics beside it.** The ion's own width is the ordered width: quote
+   it where `pyrometer.sc.ORDERED_WIDTHS` holds an entry for the condition (lab record, task 125).
+   Quote `σ_u/σ_B` only as the i.i.d. width, a control on the estimator, with the canonical band
+   of ±0.015 (lab record, task 14), and `σ_T` labelled as a spread. Beside them put the condition's
+   [diagnostics](reported-quantities.md#diagnostics): its shape class, `Q_het` at the longest
+   dwell window, and the drive-axis bimodality with its pool span and path, and the diagnostics
+   warning if one fired.
 4. **`T_lsq`**, only where a comparison with published least-squares values is wanted: fitted on
    the recorded pool, as published values are, with its recording bias `T_lsq − T_amb_E` beside
    it and the fit grid stated (lab record, task 104). It is the one reported quantity taken from
@@ -68,12 +71,13 @@ For one segmented condition, quote these, in this order.
 6. **`T_rate`**, where a dissociation threshold is known and a width is being quoted, with its
    threshold energy and effective sample size.
 
-The batch queue, `pyrometer.batch`, writes one row per file carrying items 1 to 3 except `σ_u/σ_B`,
-at tier 2 with the band in kelvin, and with `T_u`'s within-recording error and its two terms,
-which the queue does not yet calibrate. A
+The batch queue, `pyrometer.batch`, writes one row per file carrying items 1 to 3 except `σ_u/σ_B` and the ordered width,
+at tier 2 with the band in kelvin, with `T_u`'s within-recording error and its two terms,
+which the queue does not yet calibrate, and with the diagnostics and their warning. A
 time-resolved trace from `pyrometer.timeseries.window_report` carries the same items per window,
-stops at tier 2 (`pyrometer.timeseries.TIER_CAP`), and takes the licence once per segment rather
-than per window.
+stops at tier 2 (`pyrometer.timeseries.TIER_CAP`), reports the i.i.d. width in every window, and
+reads the drive-axis bimodality once per segment rather than per window
+(`pyrometer.timeseries.segment_diagnostics`).
 
 ## One tier per table or fit
 
@@ -84,8 +88,8 @@ reach rather than downgrading that member quietly. The reason is structural. A f
 differences between its points, so a correction applied at some points and not at others moves
 the fitted slope by an amount that belongs to the correction scheme rather than to the ion, and on
 the kinetics fit where it was measured, mixing the two schemes moved the fitted barrier enthalpy
-further than either consistent scheme did (lab record, task 97). So a set with one exposed or
-unmeasured member is a tier-2 set.
+further than either consistent scheme did (lab record, task 97). So a set with one unmeasured
+member is a tier-2 set.
 
 ## Standing caveats
 
@@ -96,44 +100,51 @@ reader of a paper or a report needs, and the reference entries carry the detail.
 model, which moves the ion under the drive and lets it recoil at every collision, the tier-2 `T_u`
 overestimates the steady-state internal temperature by +2.3 to +4.7 % (`pyrometer.sc.BAND`) of the
 excess over the gas temperature on coherent and Boltzmann-type driving. That band is quoted beside
-a tier-2 number as a systematic and is never applied to it. Where a condition is licensed and its
-own residual has been measured, tier 3 removes it instead; 70 conditions (`pyrometer.sc.CORRECTIONS`)
+a tier-2 number as a systematic and is never applied to it. Where a condition's own residual has
+been measured, tier 3 removes it instead; 70 conditions (`pyrometer.sc.CORRECTIONS`)
 carry such a measurement, all on one 2+ bradykinin guard axis flown in two geometries: 28 in the
 stock potential arrays, and 42 in the hold region (region 5 of SLIMPHONY's boards with both of its
 junctions), whose case names begin `hold-`. The geometry is read off the name
 (`pyrometer.sc.geometry_of`), and a table or fit holds rows of one geometry only:
 `pyrometer.mc.resolve_tier` refuses a set that spans two. A condition outside the store can
-carry its own measurement in a sidecar file (`pyrometer.sc.load_correction`), whose recorded
-licence is the licence of record in the same way; the worked example below does. Above about 740 K of driving in
+carry its own measurement in a sidecar file (`pyrometer.sc.load_correction`), whose diagnostics
+are judged on load in the same way; the worked example below does. A measured `f` is applied
+wherever it exists. On shape class `mixture`, or on `Q_het` at the longest dwell window above
+0.00225 (`pyrometer.sc.Q_HET_WARN_MAX`), the number keeps tier 3 and carries the
+[diagnostics warning](reported-quantities.md#diagnostics-warning-diagnostics_warning), which is
+quoted beside it: the window may pool conditions or be gated, where the tier-2 residual can
+change sign and a per-condition `f` is not defined (lab record, task 230). A tier-3 number also
+leaves the model-class term of `f`, which is not measured on the 2+ bradykinin axis and is taken
+there at the nearest model class's size, 0.007 to 0.014
+(`pyrometer.physics.CORRECTION_TIERS[3].leaves`). Above about 740 K of driving in
 the stock potential arrays, and at 785 K in the hold region, the measured residuals start to exceed
 the band's ceiling (lab record, tasks 130 and 175), so there a tier-3 number is the right one to
 quote and a tier-2 number understates its own systematic. The band does
 not hold on DC drift, where the residual rises to +12 to +14 % (`pyrometer.sc.BAND_NOTE`) near the
 arm's ceiling.
 
-**A width near 1 is a width only on a licensed condition, and the licence presupposes a
-deterministic drive.** The exogenous estimator reads close to 1 whether or not the internal
-energy is canonical, so `σ_u/σ_B` and `σ_T` need the width licence, i.e., both of its gates. The
-local temperature must not wander at the dwell windows, at or below 0.00225 (`pyrometer.sc.Q_HET_LICENCE_MAX`)
-and decaying, and the driven velocity component on the ambient pool must not be bimodal, at or
-below 1.2 (`pyrometer.sc.BIMODALITY_LICENCE_MAX`). Neither gate alone certifies a condition, and
-together they still do not test whether the drive is deterministic: a white-noise drive passes
-both at a true width of 1.50 to 1.54 in nitrogen (lab record, task 60). For the conditions this
-package's corrections cover, stochastic heating is excluded because the drive is a programmed
-radiofrequency waveform whose coherent component is measured, not because the gates passed. Note
-that the licence is a condition on the second moment only, so `T_u`, `T_amb_E` and the tier-3
-corrections do not move when a width is withdrawn. The bimodality gate also needs time, not events:
-the statistic follows where the ion sits, and a pool of a few hundred microseconds sees a near-fixed
-micromotion amplitude, so 436 µs windows of a condition whose full plateau reads 1.00 cross the
-ceiling three times in seven while the same plateau thinned to a tenth of its events does not (lab
-record, tasks 105, 107 and 131). The licence therefore refuses any pool shorter than 3200 µs
-(`pyrometer.sc.BIMODALITY_MIN_SPAN_US`) as undetermined. Even at that length a verdict near the
-onset of the bimodal regime belongs to the one realization it was read on, and two flights at the
-same voltages can disagree (lab record, task 107). What the licence certifies is the i.i.d. width:
-the ion's own, under its time-ordered driving, is 1.4 to 2.1 across the 2+ bradykinin axis with the
-licensed arm included, measured with SIMION's dynamics in the file's own field while the exogenous
-estimator reads 1.00 on the same pools (`pyrometer.sc.ORDERED_WIDTHS`, lab record, task 125). Quote
-the i.i.d. width only beside the ordered one where it exists.
+**A width near 1 from replayed velocities is not evidence of a canonical width.** The exogenous
+estimator reads close to 1 whether or not the internal energy is canonical: 0.98 to 1.01 on model
+pools whose true width is 1.2 to 1.85 (lab record, tasks 54, 56 and 125). So `σ_u/σ_B` is quoted
+only as the i.i.d. width, a control on the estimator, and `σ_T`, which comes from the same
+ensemble, only as a spread. The ion's own width, under its time-ordered driving, is the ordered
+width, 1.4 to 2.1 across the 2+ bradykinin axis, measured with SIMION's dynamics in the file's own
+field while the exogenous estimator reads 1.00 on the same pools (`pyrometer.sc.ORDERED_WIDTHS`,
+`pyrometer.sc.ordered_width`; lab record, task 125). Quote the i.i.d. width only beside the ordered
+one where it exists. No diagnostic turns the i.i.d. width into the ion's width, and none withholds
+it: the condition's diagnostics are reported beside it and gate nothing (lab record, task 230).
+They do not test whether the drive is deterministic either: a white-noise drive reads unremarkably
+on `Q_het` and on the drive-axis bimodality at a true width of 1.50 to 1.54 in nitrogen (lab
+record, task 60). For the conditions this package's corrections cover, stochastic heating is
+excluded because the drive is a programmed radiofrequency waveform whose coherent component is
+measured, not because of any diagnostic reading. The drive-axis bimodality also needs time, not
+events: the statistic follows where the ion sits, and a pool of a few hundred microseconds sees a
+near-fixed micromotion amplitude, so 436 µs windows of a condition whose full plateau reads 1.00
+read above 1.2 in three of seven while the same plateau thinned to a tenth of its events does not (lab record,
+tasks 105, 107 and 131). On a pool shorter than 3200 µs (`pyrometer.sc.BIMODALITY_MIN_SPAN_US`)
+the reading is therefore marked undetermined. Even at that length a reading near the onset of the
+bimodal regime belongs to the one realization it was read on, and two flights at the same voltages
+can disagree (lab record, task 107).
 
 **The temperature-mixture branch is real, but only under a gated guard.** A guard switched between
 two voltages with a period long against the ion's internal relaxation time produces a genuine
@@ -144,7 +155,8 @@ rather than of the voltages: the same pair of voltages gated fast enough reads c
 gated condition, report `T_u` and `T_amb_E`, take the width from
 `pyrometer.timeseries.ordered_width_report` at the programmed period, driven by the flight's time
 stream where it has one, weight the two levels by the time each is held rather than by their
-collision counts, and do not read a `Z_K` sign as a verdict.
+collision counts, and do not read a `Z_K` sign as a verdict. Expect the diagnostics warning there:
+on the gated set of record it fires on all three files (lab record, task 231).
 
 **The recording bias is removed, never reported.** A trajectory file writes a row when a collision
 happens, so fast ions are over-represented on the ion side only. Every reported number starts from
@@ -164,19 +176,18 @@ To show every step above on one real trajectory, the example notebook,
 `examples/trajectory-walkthrough.ipynb`, flies a single condition: 2+ bradykinin at 35 V guard with
 a 10 V traveling-wave bias, 15 V peak-to-peak wave, 3.0 Torr N₂, one ion, 436 µs, one row per
 collision, each row the velocity before its collision. It is the 35 V hold of a guard sweep, flown on its own from start to finish. The
-notebook's section 7 computes the temperatures and section 8 the diagnostics, the licence and the
-tier. Its last cell in section 8 prints the condition's reported line:
+notebook's section 7 computes the temperatures and section 8 the diagnostics and the tier. Its last cell in section 8 prints the condition's reported line:
 
 ```text
 T_u      690.7 K  tier 3 (per-condition self-consistent)  correction -17.9 K, sd 0.9 K  [tier 2: 708.6 K, systematic -9.2 to -18.4 K]
 T_amb_E  721.7 K  tier 1  block-bootstrap sd 6.6 K
-width    licensed on the 4360 us licence flight: sigma_u/sigma_B 0.984 (band +/-0.015), sigma_T 42.7 K (a spread)
+width    i.i.d. sigma_u/sigma_B 0.984 (a control), sigma_T 42.7 K (a spread); ordered width 1.94 +/- 0.20
 shape    excess_K -0.0430  Z_K -15 (coherent)  dT_coll -5.22 K
 ```
 
 The companion notebook, `examples/reporting-companion.ipynb`, follows this guide's sections in
-order on the same file, with the 1+ bradykinin example beside it as a condition the licence
-refuses. It is the long form of each step below; its section names are given where they apply.
+order on the same file, with the 1+ bradykinin example beside it as a condition that carries no
+measured correction and whose drive-axis bimodality reads high. It is the long form of each step below; its section names are given where they apply.
 
 Read the line against the order above.
 
@@ -194,21 +205,23 @@ Read the line against the order above.
    the arithmetic in the open.
 2. **`T_amb_E` is 721.7 ± 6.6 K**, above `T_u`, the ordering expected at this driving level: the
    internal temperature sits a few percent of the excess below its mean-field limit. This is the
-   value the licence computes from the reweighted second moment, the one the batch queue reports;
+   value `pyrometer.sc.diagnose_condition` computes from the reweighted second moment, the one the batch queue reports;
    section 7's estimate from a gas draw reads 722.3 K, inside that standard deviation. The
    companion's "`T_u` against `T_amb_E`" subsection gives the difference four ways, including the
    three quantities that are all called "the Wannier temperature".
-3. **The width is licensed, on the licence of record.** `σ_u/σ_B` = 0.984 is quoted as the i.i.d.
-   width, with its canonical band (the i.i.d. width is 1 by construction, so its distance from 1
-   here is the Monte Carlo's noise at this ensemble size, not a property of the ion), with the ordered width at this condition beside it,
-   1.94 ± 0.20 (`pyrometer.sc.ORDERED_WIDTHS`; lab record, task 125), and `σ_T` = 42.7 K as the ion-to-ion spread. The licence is the one
-   recorded in the sidecar, taken on the 4 360 µs flight, not a re-run on this file. On its own
-   436 µs pool this file's bimodality gate reads 1.06, under its ceiling of 1.2, and the licence
-   refuses the pool all the same, as shorter than its 3200 µs floor: the statistic follows the
+3. **The ion's width is the ordered width, 1.94 ± 0.20** at this condition
+   (`pyrometer.sc.ORDERED_WIDTHS`; lab record, task 125). `σ_u/σ_B` = 0.984 is quoted beside it
+   only as the i.i.d. width, a control, with its canonical band (the i.i.d. width is 1 by
+   construction, so its distance from 1 here is the Monte Carlo's noise at this ensemble size, not
+   a property of the ion), and `σ_T` = 42.7 K as a spread of the exogenous ensemble. The
+   diagnostics beside them are the ones recorded in the sidecar, taken on the 4 360 µs flight, not
+   a re-run on this file: shape class `coherent`, `Q_het` at the longest dwell window 0.00012, and a
+   drive-axis bimodality of 1.00, so no warning fires. On this file's own 436 µs pool the
+   bimodality is undetermined, the pool being shorter than 3200 µs: the statistic follows the
    ion's position, which a pool this short samples only a few times over. The same condition's
-   full sweep plateau reads 1.00, and 436 µs windows cut from it fail the ceiling three times in
-   seven (lab record, tasks 105, 107 and 131). The companion shows both licence records, and shows the
-   1+ example refused at every pool size.
+   full sweep plateau reads 1.00, and 436 µs windows cut from it read above 1.2 in three of seven
+   (lab record, tasks 105, 107 and 131). The companion shows both readings, and shows the 1+
+   example's bimodality reading high at every pool size.
 4. **`T_lsq` is 844.3 K on the recorded pool**, the number to set beside a published
    least-squares value, with its bias against `T_amb_E` of +122.0 K stated beside it. Most of that
    is the recording rule alone: the same fit on the ambient pool reads 744.2 K, 100.1 K lower, and
@@ -220,10 +233,11 @@ Read the line against the order above.
 
 As a single sentence in a methods or results section, that becomes: "`T_u` = 690.7 K (correction
 tier 3; correction −17.9 ± 0.9 K; tier 2: 708.6 K), `T_amb_E` = 721.7 ± 6.6 K; the internal-energy
-distribution is canonical in i.i.d. width (`σ_u/σ_B` = 0.984, ordered 1.94 ± 0.20, band ±0.015; `σ_T` = 42.7 K); the
-relative-speed distribution is tail-deficient (`excess_K` = −0.043)."
+width under time-ordered driving is 1.94 ± 0.20 of canonical (i.i.d. control `σ_u/σ_B` = 0.984,
+band ±0.015; exogenous spread `σ_T` = 42.7 K); the relative-speed distribution is tail-deficient
+(`excess_K` = −0.043)."
 
-If this line joined a table with a condition that cannot reach tier 3, every row of that table
+If this line joined a table with a condition that has no measured correction, every row of that table
 would be reported at tier 2, this one included. The companion's "All points or none" subsection
 does exactly that with the 1+ example.
 

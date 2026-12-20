@@ -34,7 +34,7 @@ The reported set is declared in code as `pyrometer.physics.REPORTED`:
   `Q_shape` partitioning its mechanism (`pyrometer.metric`).
 - **`T_u(t)` and `u(t)`**, the same internal temperature and energy as functions of time:
   `pyrometer.timeseries.window_report` runs the estimator independently per fixed-width time
-  window, with per-window quality gates and the tier stamp on every window. Time-resolved
+  window, with a per-window event floor and the tier stamp on every window. Time-resolved
   reports cap at tier 2, because the per-condition corrections are steady-state measurements.
   `pyrometer.timeseries.model_series` and `pyrometer.sc.condition_clock` expose the
   self-consistent model's own trajectories on a condition's physical clock.
@@ -106,14 +106,14 @@ that 844 K is pure recording artefact**. `examples/README.md` says what the
 file is and, at more length, what it is not.
 
 `examples/reporting-companion.ipynb` follows `docs/reporting-guide.md`
-section by section on the same file, beside a 1+ bradykinin file that the
-width licence refuses, so the two correction tiers can be seen side by side.
+section by section on the same file, beside a 1+ bradykinin file that
+carries no measured correction, so the two correction tiers can be seen side by side.
 
 ## Running a series of files
 
 `tools/tint_queue.py` runs a directory of trajectory files through the worked example's recipe
 and writes one CSV with one row per file: `T_u` with its correction tier and systematic band,
-`T_amb_E`, and the licence verdict. It needs this repository and `external/`, nothing else.
+`T_amb_E`, and the condition's diagnostics. It needs this repository and `external/`, nothing else.
 
 ```
 git clone https://github.com/bushgroup/pyrometer
@@ -169,31 +169,38 @@ default Monte Carlo sizes.
   standard deviation over contiguous blocks of the trajectory. That standard deviation (4.7 K on
   the 1+ example) is a measure of how much a trajectory of this length limits any temperature
   taken from it.
-- `licensed` and `failing_gates`: whether the condition passed the licence that gates width
-  claims, and which gates it failed.
+- `shape_class`, `Q_het_longest_window`, `bimodality_ambient` and `bimodality_undetermined`: the
+  condition's diagnostics: its shape class, `Q_het` at the longest dwell window, and the
+  drive-axis bimodality, marked undetermined (`yes`) on a window shorter than 3200 µs. They gate
+  nothing.
+- `diagnostics_warning`: empty unless the shape class is `mixture` or `Q_het` at the longest
+  dwell window is above `pyrometer.sc.Q_HET_WARN_MAX`, when it is the warning that the window
+  may pool conditions or be gated. A warning, not a refusal. A CSV written before the licence
+  was retired (lab record, task 231), with `licensed` and `failing_gates` columns, still reads
+  with `pyrometer.batch.read_csv`, but a queue will not append to it.
 
 ### What a row cannot tell you
 
-**An unlicensed row still carries a valid `T_u`.** The licence decides whether the internal-energy
-distribution may be described by its width, so on a row with `licensed` = `no` the spread and any
-statement that the distribution is canonical do not stand, and `T_u` does. On a CLOCK window
-shorter than about 150 µs the licence cannot take its two `Q_het` gates at all, and
-`failing_gates` marks them `(undetermined)` rather than failed.
+**No row says the internal-energy distribution is canonical.** `sigma_T_spread_K` comes from
+independently resampled driving, and the ion's own width under its time-ordered driving is wider
+(`pyrometer.sc.ORDERED_WIDTHS`; lab record, task 125), so quote it as a spread and nothing more.
+The diagnostics do not change that, and they do not move `T_u`. On a CLOCK window shorter than
+about 150 µs `Q_het_longest_window` cannot be read and is empty.
 
 **One CLOCK window must hold one condition.** A window that pools several conditions, such as an
-activation sequence taken whole, produces a `T_u` that belongs to none of them. A failed licence
-is the signal that something in the window is not one steady, deterministic drive. A passed
-licence is not proof that the window was segmented correctly.
+activation sequence taken whole, produces a `T_u` that belongs to none of them.
+`diagnostics_warning` is the signal that something in the window is not one steady, deterministic
+drive. An empty one is not proof that the window was segmented correctly.
 
-**N2 only.** Any other `--gas` is refused, because the licence and the shape metrics have no
-other branch.
+**N2 only.** Any other `--gas` is refused, because the condition diagnostics and the shape
+metrics have no other branch.
 
 ## Layout
 
 ```
 src/pyrometer/   constants, dataset registry, the trajectory storage format and its
                  ingestion, heat capacity, physics primitives, internal-energy MC, the
-                 self-consistent MC with its correction store and licensing workflow, the
+                 self-consistent MC with its correction store and condition diagnostics, the
                  non-Boltzmann metric, the benchmark-case registry, windowed time-resolved
                  reporting, the resumable batch queue, and figure/results conventions
 tools/           bootstrap.py (fetches external/), simion_to_parquet.py (the converter CLI),

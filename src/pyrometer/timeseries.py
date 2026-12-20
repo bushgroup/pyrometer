@@ -46,7 +46,7 @@ own pre-registered gates (lab record, tasks 58, 59). Three channels:
 flight may carry a `row_is: timestep` companion beside its collision file
 (`pyrometer.data.open_flight`). Every entry point here takes it as
 `timestep=(v, tof, ticks)`: `window_report`'s per-window driver and
-`T_amb_E`, `segment_gate`'s and `window_gates`'s bimodality, and the ordered
+`T_amb_E`, `segment_diagnostics`'s and `window_gates`'s bimodality, and the ordered
 replay's drive then read the time stream -- a plain `ticks`-weighted mean,
 updates at the file's own rate -- and the de-weighted collision rows
 otherwise, which is every file of record without a companion. The event
@@ -81,10 +81,10 @@ Structural caveats a caller must know (all measured, lab record, task 18):
 
 * **The drive-axis bimodality is a property of the condition, not of the
   window** -- it is read once, on the whole segment's ambient pool
-  (`segment_gate`), and every window carries the same reading. Per-window
+  (`segment_diagnostics`), and every window carries the same reading. Per-window
   `bimodality_ambient` is still reported, a diagnostic like the segment's:
   at window scale it is duration-driven, the same trap the windowed `Z_K`
-  falls into, arrived at from the other direction. See `segment_gate` for
+  falls into, arrived at from the other direction. See `segment_diagnostics` for
   the measurement that settled it.
 
 """
@@ -128,42 +128,39 @@ WINDOW_N_BLOCKS = 10
 # Time-resolved reports cap at tier 2 -- see resolve_tier().
 TIER_CAP = 2
 
-# The same ambient-pool drive-axis gate the tier-3 licence uses
-# (sc.license_condition); shared, not duplicated, so the two cannot drift.
-GATE_BIMODALITY_MAX = sc.BIMODALITY_LICENCE_MAX
-# ...and its duration floor: a segment shorter than the plateaus the
-# threshold was set on leaves the verdict undetermined (lab record, task 107).
+# The duration floor of the drive-axis bimodality: a segment shorter than
+# the plateaus it was calibrated on leaves the reading undetermined (lab
+# record, task 107). The ceiling that once gated the width channel left the
+# package with the licence (lab record, task 230).
 GATE_MIN_SPAN_US = sc.BIMODALITY_MIN_SPAN_US
 
 
-def segment_gate(v_ion, rng, *, bimodality_max=None,
-                 drive_axis=1, T_gas=T_GAS, mg_da=MG_DA, span_us=None,
-                 min_span_us=GATE_MIN_SPAN_US, ticks=None):
-    """The width-trust verdict for a whole segmented condition.
+def segment_diagnostics(v_ion, rng, *, drive_axis=1, T_gas=T_GAS,
+                        mg_da=MG_DA, span_us=None,
+                        min_span_us=GATE_MIN_SPAN_US, ticks=None):
+    """The drive-axis bimodality of a whole segmented condition.
 
     `sc.bimodality` of the ambient-resampled `drive_axis` component of the
-    **entire** input pool, against the tier-3 licence's own threshold. This is
-    `sc.license_condition`'s bimodality leg, computed at the scale it was
-    calibrated at; `window_report` evaluates it once and stamps every window
-    of the segment with the result.
+    **entire** input pool: `sc.diagnose_condition`'s bimodality, read at the
+    scale it was calibrated at; `window_report` reads it once and stamps every
+    window of the segment with it. It gates nothing (lab record, task 230;
+    until task 231 this was `segment_gate`, which judged it against a
+    ceiling).
 
     `ticks` (lab record, task 138): given, `v_ion` is the segment's **time
     stream** and `ticks` its row weights; the statistic is then read on
-    that sample directly, no resample, and judged against the time stream's
-    own ceiling, `sc.BIMODALITY_LICENCE_MAX_TIME`, which is not the
-    resample's (`sc.bimodality_ceiling`; the comment above that constant
-    says why). `bimodality_max` overrides the path's ceiling when given.
-    The verdict carries `ambient_path`.
+    that sample directly, no resample. The time stream reads a little higher
+    than the resample near 1.2 (`sc.bimodality`). The reading carries
+    `ambient_path`.
 
     `span_us`, if given, is the segment's duration, and a segment shorter
-    than `min_span_us` is returned **undetermined** (`passed` False,
-    `undetermined` True): the statistic follows the ion's positional
+    than `min_span_us` is marked **undetermined**: the statistic follows the ion's positional
     history, which decorrelates over 45-500 us, so a short segment sees a
     near-fixed micromotion amplitude and reads bimodal whatever its event
     count, while a long one averages over amplitudes (lab record, task 107;
     `sc.BIMODALITY_MIN_SPAN_US`). `window_report` passes its trace span.
     Without `span_us` the floor is not applied -- for a pool whose time base
-    is synthetic, or a verdict the caller has already placed at segment
+    is synthetic, or a reading the caller has already placed at segment
     scale.
 
     **Why it is not evaluated per window** (lab record, task 57, which
@@ -171,8 +168,8 @@ def segment_gate(v_ion, rng, *, bimodality_max=None,
     The statistic only converges to 1 on a thermal component over many
     independent samples of the drive axis, and the events inside one window
     are not independent -- they are consecutive points on one continuous
-    trajectory. On the real conditions the licence *certifies* (segment-scale
-    1.00-1.05), per-window values at the default window read 1.07-1.83 in the
+    trajectory. On the real conditions the retired licence passed
+    (segment-scale 1.00-1.05), per-window values at the default window read 1.07-1.83 in the
     median and to 3.0 in the tail, while equal-sized samples drawn from
     across the same segment read 1.02-1.20: the excess is temporal, not a
     small-sample effect. Thinning windows to a fixed event count confirms it
@@ -189,12 +186,13 @@ def segment_gate(v_ion, rng, *, bimodality_max=None,
     windows while missing 12 % of exposed ones (AUC 0.81), and the overlap
     survives to 800 us windows. At segment scale the same statistic separates
     the two classes completely (certified <= 1.05, exposed >= 1.28 across
-    those 20 conditions), which is where the gate belongs.
+    those 20 conditions), which is where the reading belongs.
 
-    Returns a dict carrying the value, the threshold and the verdict; pass it
-    to `window_gates`, or hand `window_report` one measured elsewhere (the
-    `bimodality_ambient` of `sc.license_condition` on the same pool is this
-    same quantity).
+    Returns a dict carrying the value, the path, the span and
+    `undetermined`; pass it to `window_gates`, or hand `window_report` one
+    measured elsewhere (`sc.diagnose_condition`'s
+    `diagnostics["bimodality_ambient"]` on the same pool is this same
+    quantity).
     """
     v_ion = np.asarray(v_ion)
     if ticks is None:
@@ -205,29 +203,25 @@ def segment_gate(v_ion, rng, *, bimodality_max=None,
     else:
         path = physics.AMBIENT_PATH_TIME
         bim = float(sc.bimodality(v_ion[:, drive_axis], ticks=ticks))
-    if bimodality_max is None:
-        bimodality_max = sc.bimodality_ceiling(path)
     undetermined = bool(span_us is not None
                         and float(span_us) < float(min_span_us) - 1e-6)
     return {"n_events": int(v_ion.shape[0]),
             "bimodality_ambient": bim,
-            "bimodality_max": float(bimodality_max),
             "ambient_path": path,
             "drive_axis": int(drive_axis),
             "span_us": None if span_us is None else float(span_us),
             "min_span_us": float(min_span_us),
-            "undetermined": undetermined,
-            "passed": bool(bim <= float(bimodality_max)) and not undetermined}
+            "undetermined": undetermined}
 
 
 def window_gates(v_w, rng, segment, *, min_events=MIN_EVENTS, drive_axis=1,
                  T_gas=T_GAS, mg_da=MG_DA, timestep_w=None):
     """Evaluate one window's quality gates. -> (gates, v_amb, diag)
 
-    `segment` is the condition-level verdict from `segment_gate`. It is
-    required, and it is the only thing the bimodality gate consults: the
-    width-trust decision cannot be made from one window's events at all (see
-    `segment_gate` for the measurement that settled that).
+    `segment` is the condition-level reading from `segment_diagnostics`,
+    required and carried as a diagnostic: the drive-axis bimodality cannot be
+    read from one window's events at all (see `segment_diagnostics` for the
+    measurement that settled that).
 
     `timestep_w` (lab record, task 138): the window's rows of the flight's
     time stream, `(v, ticks)`, when the flight has one. The event floor is
@@ -257,7 +251,6 @@ def window_gates(v_w, rng, segment, *, min_events=MIN_EVENTS, drive_axis=1,
              "bimodality_ambient": float("nan"),
              "thresholds": {
                  "min_events": int(min_events),
-                 "bimodality_max": float(segment["bimodality_max"]),
                  "segment_bimodality":
                      float(segment["bimodality_ambient"]),
                  "segment_span_us": segment.get("span_us"),
@@ -300,7 +293,7 @@ def resolve_tier(case, tier="auto"):
     measured against a steady-state self-consistent run (lab record, tasks
     18, 50), and nothing establishes that the residual of a *transient*
     window is the same fraction. So an explicit request for a tier above 2
-    raises, and `tier="auto"` on a licensed condition resolves to 2 with the
+    raises, and `tier="auto"` on a measured condition resolves to 2 with the
     cap recorded in `fallback_reason` -- never silently to 3. Tier 0 and
     tier 1 requests are refused by `mc.resolve_tier` itself, unchanged.
     """
@@ -363,8 +356,7 @@ def _slice_timestep(timestep, lo, hi):
 
 def window_report(v_ion, tof, m_da, hc, case=None, label=None,
                   window_us=WINDOW_US, tier="auto", gate_mode="mask",
-                  min_events=MIN_EVENTS, bimodality_max=None,
-                  segment=None, drive_axis=1, n_ens=MC_N_ENS,
+                  min_events=MIN_EVENTS, segment=None, drive_axis=1, n_ens=MC_N_ENS,
                   n_steps=MC_N_STEPS, mg_da=MG_DA, T_gas=T_GAS,
                   n_shards=WINDOW_N_SHARDS, n_blocks=WINDOW_N_BLOCKS,
                   workers=1, timestep=None):
@@ -397,8 +389,7 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
     their `ticks`, blocks of time) and its `T_amb_E` -- and the de-weighted
     recorded events otherwise. The windows are still cut on `tof`, the
     `min_events` floor is still the window's recorded-event count, and every
-    record carries `ambient_path`. `bimodality_max` defaults to the path's
-    own ceiling (`sc.bimodality_ceiling`).
+    record carries `ambient_path`.
 
     `gate_mode="mask"` (default): a window failing `min_events` gets NaN
     values, plus `gates["failed"]` naming it, so the trace stays plottable
@@ -406,11 +397,11 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
     reported wherever computable and the flags travel with the record.
 
     **The drive-axis bimodality is read once for the whole trace**, by
-    `segment_gate` on the entire input pool (`segment_gate` says why it
+    `segment_diagnostics` on the entire input pool (`segment_diagnostics` says why it
     cannot be per-window), and travels with every window as a diagnostic;
     it masks nothing (lab record, task 230). Pass `segment=` a reading dict
     to skip the extra ambient resample -- e.g. one built from an
-    `sc.license_condition` run on the same pool. A trace shorter than
+    `sc.diagnose_condition` run on the same pool. A trace shorter than
     `GATE_MIN_SPAN_US` gets an **undetermined** reading (lab record, task
     107); a precomputed `segment=` carries its own. The segmentation
     prerequisite stands: hand this function a pooled activation sequence
@@ -430,7 +421,7 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
 
     Returns `{"windows": [...], "resolved": ..., "segment": ...,
     "settings": ..., "n_windows": int, "n_masked": int}` -- `n_masked`
-    counts masked windows, and `"segment"` is the `segment_gate` reading
+    counts masked windows, and `"segment"` is the `segment_diagnostics` reading
     every window was stamped with.
     """
     if gate_mode not in ("mask", "flag"):
@@ -444,22 +435,20 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
     mu = mi * mg / (mi + mg)
     ambient_path = (physics.AMBIENT_PATH_DEWEIGHTED if timestep is None
                     else physics.AMBIENT_PATH_TIME)
-    if bimodality_max is None:
-        bimodality_max = sc.bimodality_ceiling(ambient_path)
 
     resolved = resolve_tier(case, tier)
     t0, t1 = float(tof.min()), float(tof.max())
     if segment is None:
         if timestep is None:
-            segment = segment_gate(
+            segment = segment_diagnostics(
                 v_ion, stream("timeseries:{}:segment".format(label)),
-                bimodality_max=bimodality_max, drive_axis=drive_axis,
+                drive_axis=drive_axis,
                 T_gas=T_gas, mg_da=mg_da, span_us=t1 - t0)
         else:
             v_ts, _, tk_s = _slice_timestep(timestep, t0, t1 + 1e-6)
-            segment = segment_gate(
+            segment = segment_diagnostics(
                 v_ts, stream("timeseries:{}:segment".format(label)),
-                bimodality_max=bimodality_max, drive_axis=drive_axis,
+                drive_axis=drive_axis,
                 T_gas=T_gas, mg_da=mg_da, span_us=t1 - t0, ticks=tk_s)
 
     n_win = max(1, int((t1 - t0) / float(window_us)))
@@ -519,7 +508,7 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
                        ambient_path=ambient_path)
         sig_ratio, sigma_T = rec["sig_ratio"], rec["sigma_T"]
 
-        # the tier-1 pool-level channel, at the licence's own estimator:
+        # the tier-1 pool-level channel, at the condition record's own estimator:
         # the ambient mean on the window's own path -- the time rows at
         # their ticks, or the ambient-weighted recorded window (never the
         # resample).
@@ -552,7 +541,6 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
         "n_windows": len(rows), "n_masked": n_masked,
         "settings": {"window_us": float(window_us), "n_ens": int(n_ens),
                      "n_steps": int(n_steps), "min_events": int(min_events),
-                     "bimodality_max": float(bimodality_max),
                      "ambient_path": ambient_path,
                      "gate_mode": gate_mode, "drive_axis": int(drive_axis),
                      "mg_da": float(mg_da), "T_gas": float(T_gas),
@@ -983,11 +971,11 @@ def ordered_width_report(v_ion, tof, m_da, hc, period_us, *, label=None,
     width, read rate-weighted (1.47-2.49 on stationary plateaus at 5-70 V
     where the fold reads 0.98-1.02; lab record, tasks 35, 142).
 
-    Gate interactions: `segment` is a `segment_gate` verdict, computed here
-    if not passed, and attached as **context that decides nothing**. On a
-    gated condition it fails by construction -- the ambient pool is a
-    duty-weighted mixture -- and that failure is precisely why this channel
-    is the estimator of record there; likewise `metric.detect_pooling`
+    Diagnostics: `segment` is a `segment_diagnostics` reading, computed
+    here if not passed, and attached as **context that decides nothing**. On
+    a gated condition it reads high by construction -- the ambient pool is a
+    duty-weighted mixture -- and that is precisely why this channel is the
+    estimator of record there; likewise `metric.detect_pooling`
     flagging a gated hold is the correct answer, not a defect (lab record,
     task 35). Nothing is masked: the folded number is a valid lower bound
     everywhere.
@@ -1028,12 +1016,12 @@ def ordered_width_report(v_ion, tof, m_da, hc, period_us, *, label=None,
 
     if segment is None:
         if timestep is None:
-            segment = segment_gate(
+            segment = segment_diagnostics(
                 v_ion, stream("timeseries:ordered:{}:segment".format(label)),
                 drive_axis=drive_axis, T_gas=T_gas, mg_da=mg_da,
                 span_us=t_last - t_first)
         else:
-            segment = segment_gate(
+            segment = segment_diagnostics(
                 np.asarray(timestep[0]),
                 stream("timeseries:ordered:{}:segment".format(label)),
                 drive_axis=drive_axis, T_gas=T_gas, mg_da=mg_da,
@@ -1270,10 +1258,26 @@ def transition_lag(t_ref, y_ref, t_probe, y_probe, tmid_guess, *,
 
 __all__ = ["WINDOW_US", "MC_N_ENS", "MC_N_STEPS", "MIN_EVENTS", "TIER_CAP",
            "WINDOW_N_SHARDS", "WINDOW_N_BLOCKS",
-           "GATE_BIMODALITY_MAX", "GATE_MIN_SPAN_US", "segment_gate",
+           "GATE_MIN_SPAN_US", "segment_diagnostics",
            "window_gates",
            "resolve_tier", "window_report", "model_series",
            "ORDERED_N_ENS", "ORDERED_TRACE_N_ENS", "ORDERED_PHASE_BINS",
            "ORDERED_BURN_CYCLES", "ORDERED_BURN_MIN_US", "ORDERED_MIN_CYCLES",
            "ORDERED_RECORD_US", "ORDERED_N_SHARDS", "OrderedRecord", "ordered_width_report",
            "ordered_trace", "transition_lag"]
+
+
+_RETIRED = {"segment_gate": "segment_diagnostics (it gates nothing)",
+            "GATE_BIMODALITY_MAX": "nothing: the bimodality ceilings left the "
+                                   "package (lab record, task 230)"}
+
+
+def __getattr__(name):
+    """A retired gate name raises `sc.LicenceRetiredError` naming what
+    replaced it (lab record, task 231)."""
+    if name in _RETIRED:
+        raise sc.LicenceRetiredError(
+            "{!r} is retired with the width licence (lab record, task 230): "
+            "use {}".format(name, _RETIRED[name]))
+    raise AttributeError("module {!r} has no attribute {!r}".format(
+        __name__, name))

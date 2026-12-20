@@ -36,12 +36,13 @@ The recipe, per file:
    `tier="auto"`). A file outside the package's registry has no store key, so
    `mc.resolve_tier` resolves it to **tier 2** by construction, and the row
    carries the tier-2 systematic rather than a correction.
-5. Decide the width licence (`sc.license_condition`: the shape statistics on
-   the recorded pool, the ambient legs on the same path as step 2), which
-   also gives `T_amb_E` with its contiguous-block bootstrap sd.
+5. Read the condition's diagnostics (`sc.diagnose_condition`: the shape
+   statistics on the recorded pool, the ambient readings on the same path as
+   step 2), which also gives `T_amb_E` with its contiguous-block bootstrap
+   sd.
 
-The licence record gates nothing (lab record, task 230): its legs are
-reported, and every row gets its `T_u` and `sigma_T`.
+The diagnostics gate nothing (lab record, task 230): they are reported, the
+warning travels with the row, and every row gets its `T_u` and `sigma_T`.
 
 **N2 only.** Every call above is the N2 branch; any other gas is refused.
 
@@ -89,15 +90,20 @@ Columns of the CSV, in order (`COLUMNS`):
                       time-ordered width is wider (`sc.ORDERED_WIDTHS`)
   T_amb_E_K         ambient mean-relative-energy temperature, K
   T_amb_E_sd_K      its contiguous-block bootstrap sd, K
-  licensed          `yes` if every licence gate passed, else `no`
-  failing_gates     the gates that failed, `;`-separated, else empty; a
-                      gate the window was too short to take is marked
-                      `(undetermined)` -- the `Q_het` gates below ~150 us,
-                      the bimodality gate below 3200 us
-                      (`sc.BIMODALITY_MIN_SPAN_US`), whose companion reason
-                      `pool_spans_calibration_duration` then fails
-  shape_verdict     `metric.classify` on the recorded pool (boltzmann /
+  shape_class       `metric.classify` on the recorded pool (boltzmann /
                       coherent / mixture)
+  Q_het_longest_window
+                    `Q_het` at the longest dwell window (50 us); empty
+                      (`nan`) on a window too short for it (below ~150 us)
+  bimodality_ambient
+                    the drive-axis bimodality of the ambient pool
+  bimodality_undetermined
+                    `yes` on a window shorter than
+                      `sc.BIMODALITY_MIN_SPAN_US` (3200 us), else `no`
+  diagnostics_warning
+                    empty unless shape class `mixture` or `Q_het` at the
+                      longest window above `sc.Q_HET_WARN_MAX` fires
+                      `sc.diagnostics_warning`; a warning, not a refusal
   n_events          events inside the CLOCK window
   ambient_path      which stream the ambient legs read: `time stream` or
                       `de-weighted collision stream`
@@ -124,9 +130,14 @@ commits in one CSV says so. Start a new CSV to recompute under new code.
 
 What a row cannot certify: **one condition per CLOCK window.** A file whose
 window pools several conditions (an activation sequence fitted whole) gets a
-`T_u` belonging to none of them. The licence is the signal that something in
-the window is not one steady deterministic drive; a clean licence is not proof
-that the window was segmented correctly.
+`T_u` belonging to none of them. `diagnostics_warning` is the signal that
+something in the window is not one steady deterministic drive; an empty one is
+not proof that the window was segmented correctly.
+
+A CSV written before lab record, task 231 (`COLUMNS_V1`: `licensed`,
+`failing_gates`, `shape_verdict`) still reads with `read_csv`, its retired
+columns as `legacy_licensed` and `legacy_failing_gates`, `shape_verdict` as
+`shape_class`; a queue will not append to it.
 """
 
 import csv
@@ -154,12 +165,12 @@ HC_PROFILE = "peptide"
 
 #: Fewer events than this in the CLOCK window is an error row, not a number.
 #: A guard against a mistyped window, not a precision criterion: the example
-#: file carries ~160 events per microsecond. The licence has its own, stricter
-#: floors in time rather than events -- its `Q_het` gates need three whole
-#: windows of the longest dwell time (50 us), so on a CLOCK window shorter than
-#: ~150 us they are undetermined, and its bimodality gate needs the plateau
-#: length its ceiling was set on (`sc.BIMODALITY_MIN_SPAN_US`, 3200 us), so a
-#: shorter window cannot be licensed at all; the row says so (`failing_gates`).
+#: file carries ~160 events per microsecond. The diagnostics have their own
+#: floors in time rather than events -- `Q_het` needs three whole windows of
+#: the longest dwell time (50 us), so on a CLOCK window shorter than ~150 us it
+#: is undetermined, and the bimodality needs the plateau length it was
+#: calibrated on (`sc.BIMODALITY_MIN_SPAN_US`, 3200 us); the row says so
+#: (`bimodality_undetermined`). Neither refuses the row.
 MIN_EVENTS = 5000
 
 GASES = ("n2",)
@@ -172,9 +183,19 @@ COLUMNS = (("file", "path", "sha256", "status", "error",
             "T_u_K", "T_u_sd_K", "T_u_ci95_K", "T_u_sd_rec_K", "T_u_sd_mc_K",
             "tier", "tier_name", "domain_warning", "dT_sys_lo_K", "dT_sys_hi_K",
             "sigma_T_spread_K", "T_amb_E_K", "T_amb_E_sd_K",
-            "licensed", "failing_gates", "shape_verdict", "n_events",
+            "shape_class", "Q_het_longest_window", "bimodality_ambient",
+            "bimodality_undetermined", "diagnostics_warning", "n_events",
             "ambient_path", "n_time_rows")
            + PARAMS + ("seed_label", "commit", "elapsed_s", "finished_utc"))
+
+#: The columns before lab record, task 231, and how `read_csv` renames the
+#: retired ones (gating nothing; history).
+COLUMNS_V1 = (COLUMNS[:COLUMNS.index("shape_class")]
+              + ("licensed", "failing_gates", "shape_verdict")
+              + COLUMNS[COLUMNS.index("n_events"):])
+V1_RENAMES = {"licensed": "legacy_licensed",
+              "failing_gates": "legacy_failing_gates",
+              "shape_verdict": "shape_class"}
 
 from .shard import THREAD_VARS as _THREAD_VARS                  # noqa: E402
 
@@ -213,7 +234,7 @@ def check_params(*, m_da, natoms, clock_lo_us, clock_hi_us, n_ions,
         raise ValueError(
             "gas {!r} refused: this queue runs N2 only. The ambient "
             "re-weighting and the MC take a gas mass, but the shape metrics "
-            "and the licence have no other branch, so a row on another gas "
+            "and the diagnostics have no other branch, so a row on another gas "
             "would report N2 physics as if it were that gas.".format(gas))
     if not (m_da > 0 and natoms >= 3 and n_ions >= 1 and n_ens >= 1
             and n_steps >= 1):
@@ -320,9 +341,11 @@ def estimate_file(path, *, m_da, natoms, clock_lo_us, clock_hi_us, n_ions=1,
                                   case=None, tier="auto",
                                   ticks=None if ts is None else ts[2])
 
-    lic = sc.license_condition(v_ion, tof, m_da, rng.stream(label + ":licence"),
-                               drive_axis=drive_axis, n_ions=n_ions,
-                               timestep=ts)
+    # the stream name predates task 231 and is kept, so archived rows reproduce
+    lic = sc.diagnose_condition(v_ion, tof, m_da, rng.stream(label + ":licence"),
+                                drive_axis=drive_axis, n_ions=n_ions,
+                                timestep=ts)
+    dg = lic["diagnostics"]
     sys_k = rec.get("systematic_K") or (None, None)
     row.update(
         status="ok", error="",
@@ -335,31 +358,15 @@ def estimate_file(path, *, m_da, natoms, clock_lo_us, clock_hi_us, n_ions=1,
         dT_sys_hi_K=max(sys_k) if sys_k[0] is not None else None,
         sigma_T_spread_K=rec["sigma_T"],
         T_amb_E_K=lic["T_amb_E"], T_amb_E_sd_K=lic["sd_T_amb_E"],
-        licensed="yes" if lic["licensed"] else "no",
-        failing_gates=_failing(lic),
-        shape_verdict=lic["verdict"], n_events=n,
+        shape_class=dg["shape_class"],
+        Q_het_longest_window=dg["Q_het_longest_window"],
+        bimodality_ambient=dg["bimodality_ambient"],
+        bimodality_undetermined="yes" if dg["bimodality_undetermined"] else "no",
+        diagnostics_warning=lic["warning"] or "", n_events=n,
         ambient_path=rec["ambient_path"],
         n_time_rows=0 if ts is None else int(ts[0].shape[0]),
         elapsed_s=time.perf_counter() - t0)
     return row
-
-
-def _failing(lic):
-    """The licence gates that did not pass, `;`-separated. A gate the window
-    was too short to evaluate is named `...(undetermined)`, because it did
-    not fail -- it could not be taken: the `Q_het` gates below ~150 us
-    (fewer than three of the longest dwell windows), the bimodality gate
-    below `sc.BIMODALITY_MIN_SPAN_US` (the `pool_spans_calibration_duration`
-    reason then fails in its place)."""
-    q_undetermined = not np.isfinite(lic["Q_het_longest_window"])
-    b_undetermined = bool(lic.get("bimodality_undetermined", False))
-    out = []
-    for k, ok in lic["reasons"].items():
-        if not ok:
-            und = ((q_undetermined and k.startswith("Q_het"))
-                   or (b_undetermined and k == "no_bimodal_driven_component"))
-            out.append(k + ("(undetermined)" if und else ""))
-    return ";".join(out)
 
 
 # ---------------------------------------------------------------------------
@@ -419,12 +426,15 @@ def _coerce(k, v):
     return v
 
 
-def read_csv(out_csv):
+def read_csv(out_csv, current_only=False):
     """Complete rows of an existing summary CSV, in file order.
 
     A row cut short by an interrupted write (missing fields, or a status that
-    is neither `ok` nor `error`) is ignored. A header that is not `COLUMNS`
-    is refused: the CSV belongs to another version of this tool.
+    is neither `ok` nor `error`) is ignored. A CSV written before lab record,
+    task 231 (`COLUMNS_V1`) reads with its retired columns renamed
+    (`V1_RENAMES`), unless `current_only`; any other header is refused: the
+    CSV belongs to another version of this tool. A queue reads with
+    `current_only`, so it never appends to an old CSV.
     """
     if not os.path.exists(out_csv):
         return []
@@ -433,15 +443,18 @@ def read_csv(out_csv):
         header = next(rd, None)
         if header is None:
             return []
-        if tuple(header) != COLUMNS:
+        cols = tuple(header)
+        if cols != COLUMNS and (current_only or cols != COLUMNS_V1):
             raise ValueError(
                 "{} has a different column set from this version of the "
                 "queue; write to a new CSV".format(out_csv))
+        names = tuple(V1_RENAMES.get(c, c) for c in cols) \
+            if cols == COLUMNS_V1 else cols
         rows = []
         for vals in rd:
-            if len(vals) != len(COLUMNS):
+            if len(vals) != len(names):
                 continue
-            row = dict(zip(COLUMNS, vals))
+            row = dict(zip(names, vals))
             if row["status"] in ("ok", "error"):
                 rows.append(row)
     return rows
@@ -487,7 +500,7 @@ def _compact(out_csv):
 
 def plan(paths, out_csv, params):
     """Split `paths` into (to_run, skipped) against an existing CSV."""
-    rows = read_csv(out_csv)
+    rows = read_csv(out_csv, current_only=True)
     probe = dict(params)
     done = {}
     for r in rows:
@@ -573,11 +586,12 @@ def run_queue(paths, out_csv, workers=None, progress=print, **params):
             summary["n_ok" if ok else "n_error"] += 1
             if ok:
                 msg = ("T_u {:.1f} +/- {:.1f} K (95 %; tier {}, sys {:+.1f} "
-                       "to {:+.1f} K)  licensed {}  {} events".format(
+                       "to {:+.1f} K)  shape class {}  {} events{}".format(
                            row["T_u_K"], row["T_u_ci95_K"], row["tier"],
                            row["dT_sys_lo_K"] or 0.0,
-                           row["dT_sys_hi_K"] or 0.0, row["licensed"],
-                           row["n_events"]))
+                           row["dT_sys_hi_K"] or 0.0, row["shape_class"],
+                           row["n_events"],
+                           "  WARNS" if row["diagnostics_warning"] else ""))
             else:
                 msg = row["error"]
             progress("[{}/{}] {:5s} {}  {:.0f} s  {}".format(

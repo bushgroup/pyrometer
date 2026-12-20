@@ -34,8 +34,8 @@ def _plateau(text):
 def parse(argv):
     p = argparse.ArgumentParser(
         prog="tier3_correction.py",
-        description="One trajectory file and its plateau in; a licence and, "
-                    "when licensed, a tier-3 correction sidecar out.")
+        description="One trajectory file and its plateau in; its diagnostics and "
+                    "a tier-3 correction sidecar out.")
     p.add_argument("file", help="a pyrometer.traj collision file (or its "
                                 "time-stream companion)")
     p.add_argument("--plateau", required=True, type=_plateau,
@@ -66,7 +66,7 @@ def parse(argv):
     p.add_argument("--n-shards", type=int)
     p.add_argument("--workers", type=int, default=1)
     p.add_argument("--dry-run", action="store_true",
-                   help="stop after the licence and the cost estimate")
+                   help="stop after the diagnostics and the cost estimate")
     p.add_argument("--quiet", action="store_true")
     return p.parse_args(argv)
 

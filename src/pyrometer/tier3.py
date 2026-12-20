@@ -3,7 +3,7 @@
 `measure_trajectory(path, plateau, ...)` is the whole tier-3 workflow for a
 condition outside the store: it reads a `pyrometer.traj` collision file (and
 its time-stream companion, if it names one), windows the plateau, estimates
-`T_u` there, licenses the condition (`sc.license_condition`), prints what the
+`T_u` there, reads its diagnostics (`sc.diagnose_condition`), prints what the
 measurement will cost, measures the correction (`sc.measure_correction`) and
 writes it as a JSON sidecar beside the trajectory, `<stem>.correction.json`,
 which `sc.load_correction` reads and `pyrometer.mc` reports at tier 3. A
@@ -50,8 +50,8 @@ the call warns (`sc.diagnostics_warning`) and still measures. A plateau
 shorter than `sc.BIMODALITY_MIN_SPAN_US` is measured too; its bimodality
 reading is marked undetermined.
 
-What this does not change. The licence is N2 by construction
-(`sc.license_condition`); the measurement runs in the file's own bath and
+What this does not change. The condition record is N2 by construction
+(`sc.diagnose_condition`); the measurement runs in the file's own bath and
 stamps its own domain verdict (`sc.measure_correction`, lab record, task 225),
 so a correction measured off N2 at 298 K is flagged, never refused, and is a
 model `f` tuned to an N2-derived target. The measurement models a coherent
@@ -116,9 +116,9 @@ class Refusal(ValueError):
 # 18-core workstation, store run sizes, unsharded. Its eight
 # self-consistent-vs-exogenous runs took 225-272 s, mean 250.5 s; its ten
 # amplitude-tune iterations the rest of the 2384 s measurement, 38 s each.
-# The licence stage (the `T_u` estimate and the licence) is this module's own,
-# measured on the same file by this task (T_u 52-60 s on either stream, the
-# licence 9 s, plus the read). Other run sizes scale these
+# The diagnostics stage (the `T_u` estimate and the condition record) is this
+# module's own, measured on the same file by this task (T_u 52-60 s on either
+# stream, the record 9 s, plus the read). Other run sizes scale these
 # linearly in ion-collisions, which is rough; sharding divides only the runs
 # (the tune is unsharded), and assumes a free physical core per worker.
 # ---------------------------------------------------------------------------
@@ -128,7 +128,7 @@ COST_SOURCE = ("lab record, tasks 225 and 226: hold-BK-sweep-20V at the "
 COST_S_PER_RUN = 250.5
 COST_S_PER_TUNE_ITER = 38.0
 COST_S_T_U = 55.0
-COST_S_LICENCE = 10.0
+COST_S_DIAGNOSTICS = 10.0
 
 
 def _tune_iters(ratio):
@@ -141,9 +141,9 @@ def cost_estimate(run_sizes=None, n_shards=None, workers=1, ratio_primary=None,
     """Wall-time estimate of one `measure_trajectory` call, in seconds.
 
     -> dict with the run count, the tune iterations, the per-run and
-    per-iteration times (`COST_S_*`, scaled to `run_sizes`), the licence
-    stage, and `serial_s` / `wall_s` (with `n_shards` and `workers`).
-    `ratio_primary` None (before the licence) assumes the near-crossover
+    per-iteration times (`COST_S_*`, scaled to `run_sizes`), the
+    diagnostics stage, and `serial_s` / `wall_s` (with `n_shards` and `workers`).
+    `ratio_primary` None (before the diagnostics) assumes the near-crossover
     tune, four iterations: an upper bound.
     """
     sizes = dict(sc.RUN_SIZES_PROD, **(run_sizes or {}))
@@ -162,7 +162,7 @@ def cost_estimate(run_sizes=None, n_shards=None, workers=1, ratio_primary=None,
     s_tu = 0.0 if T_u_given else COST_S_T_U * (
         tu["n_ens"] * tu["n_steps"]
         / (T_U_SIZES["n_ens"] * T_U_SIZES["n_steps"]))
-    s_lic = s_tu + COST_S_LICENCE
+    s_lic = s_tu + COST_S_DIAGNOSTICS
     par = 1
     if n_shards is not None and int(n_shards) >= 2:
         w = 1 if workers is None else max(int(getattr(workers, "_processes",
@@ -172,7 +172,7 @@ def cost_estimate(run_sizes=None, n_shards=None, workers=1, ratio_primary=None,
     wall = s_lic + tune * s_tune + n_runs * s_run / par
     return {"n_runs": n_runs, "tune_iterations": tune,
             "s_per_run": s_run, "s_per_tune_iteration": s_tune,
-            "s_licence_stage": s_lic, "parallel_runs": par,
+            "s_diagnostics_stage": s_lic, "parallel_runs": par,
             "serial_s": serial, "wall_s": wall,
             "toy_size": sizes != p, "upper_bound": ratio_primary is None,
             "source": COST_SOURCE}
@@ -181,10 +181,10 @@ def cost_estimate(run_sizes=None, n_shards=None, workers=1, ratio_primary=None,
 def format_cost(c):
     """One paragraph a user reads before committing an hour of CPU."""
     lines = [
-        "cost estimate{}: licence stage {:.1f} min; then {} measurement runs "
+        "cost estimate{}: diagnostics stage {:.1f} min; then {} measurement runs "
         "x {:.1f} min + {} tune iterations x {:.2f} min".format(
-            " (upper bound, before the licence)" if c["upper_bound"] else "",
-            c["s_licence_stage"] / 60, c["n_runs"], c["s_per_run"] / 60,
+            " (upper bound, before the diagnostics)" if c["upper_bound"] else "",
+            c["s_diagnostics_stage"] / 60, c["n_runs"], c["s_per_run"] / 60,
             c["tune_iterations"], c["s_per_tune_iteration"] / 60),
         "  serial {:.1f} min on one core; {}".format(
             c["serial_s"] / 60,
@@ -362,7 +362,9 @@ def measure_trajectory(path, plateau, *, omega_rad_s=None, drive_axis=None,
     `"auto"` uses the file's companion when it names one, `False` the
     collision rows only (every store entry's path), `True` requires one.
 
-    Streams: the licence draws `rng.stream("<prefix>:license:<label>")`, the
+    Streams: the condition record draws `rng.stream("<prefix>:license:<label>")`
+    (the stream name predates task 231 and is kept, so every archived record
+    reproduces), the
     estimator `"<prefix>:T_u:<label>"`, and the measurement
     `"<prefix>:<case>:..."`; `label` defaults to the file's `flight_id` (else
     its stem) and `case` to `label`. Pass the store entry's own prefix and
@@ -371,12 +373,12 @@ def measure_trajectory(path, plateau, *, omega_rad_s=None, drive_axis=None,
     `run_sizes`, `n_shards`, `workers` are `sc.measure_correction`'s; a run
     size off the store's stamps the result toy-size. The cost estimate
     (`cost_estimate`) is printed before the estimator runs and again, exact,
-    after the licence. `dry_run` stops after the licence. `sidecar`: True
+    after the condition record. `dry_run` stops after the record. `sidecar`: True
     writes beside the trajectory (`sidecar_path`), a path writes there,
     False writes nothing; an existing sidecar is a refusal, raised before
     anything runs, never an overwrite.
 
-    Returns a dict: `licence` (the condition record),
+    Returns a dict: `condition` (`sc.diagnose_condition`'s record),
     `diagnostics_warning` (`sc.diagnostics_warning`, None unless a trigger
     fires), `correction` (None on a dry run), `detail` (`measure_correction`'s), `sidecar` (the path
     written, or None), `inputs` (the inventory), `cost`, `clock`
@@ -467,7 +469,7 @@ def measure_trajectory(path, plateau, *, omega_rad_s=None, drive_axis=None,
     wall["T_u"] = time.time() - t0
 
     t0 = time.time()
-    lic = sc.license_condition(
+    lic = sc.diagnose_condition(
         v_ion, tof, m_da, rng.stream("{}:license:{}".format(stream_prefix,
                                                             label)),
         T_u_est=T_u, drive_axis=inp["drive_axis"]["value"],
@@ -475,7 +477,7 @@ def measure_trajectory(path, plateau, *, omega_rad_s=None, drive_axis=None,
         metric_kwargs=(benchmark.METRIC_SETTINGS if metric_kwargs is None
                        else metric_kwargs),
         timestep=ts)
-    wall["licence"] = time.time() - t0
+    wall["diagnostics"] = time.time() - t0
     clock = sc.condition_clock(flight=fl, m_da=m_da, n_ions=n_ions,
                                span_us=span, T_u_est=T_u,
                                omega_rad_s=inp["omega_rad_s"]["value"],
@@ -483,22 +485,22 @@ def measure_trajectory(path, plateau, *, omega_rad_s=None, drive_axis=None,
     cost = cost_estimate(run_sizes, n_shards, workers,
                          ratio_primary=lic["omega_over_nu_drag"],
                          T_u_given=True)
-    result = {"path": cpath, "case": case, "licence": lic, "correction": None,
+    result = {"path": cpath, "case": case, "condition": lic, "correction": None,
               "detail": None, "sidecar": None, "inputs": inp, "cost": cost,
               "clock": clock, "wall_s": wall, "dry_run": bool(dry_run)}
-    result["diagnostics_warning"] = sc.diagnostics_warning(
-        lic["verdict"], lic["Q_het_longest_window"])
+    dg = lic["diagnostics"]
+    result["diagnostics_warning"] = lic["warning"]
     if verbose:
         print("{}: shape class {}, Q_het(longest dwell window) {:.2g}, "
               "drive-axis bimodality {:.3f}{} -- T_u {:.2f} K, T_amb_E "
               "{:.2f} +/- {:.2f} K, omega/nu_drag {:.3f} ({})".format(
-                  case, lic["verdict"], lic["Q_het_longest_window"],
-                  lic["bimodality_ambient"],
+                  case, dg["shape_class"], dg["Q_het_longest_window"],
+                  dg["bimodality_ambient"],
                   " (undetermined: pool shorter than {:g} us)".format(
                       sc.BIMODALITY_MIN_SPAN_US)
-                  if lic["bimodality_undetermined"] else "",
+                  if dg["bimodality_undetermined"] else "",
                   T_u, lic["T_amb_E"], lic["sd_T_amb_E"],
-                  lic["omega_over_nu_drag"], lic["ambient_path"]), flush=True)
+                  lic["omega_over_nu_drag"], dg["ambient_path"]), flush=True)
     if dry_run:
         result["wall_s"]["total"] = time.time() - t_start
         if verbose:

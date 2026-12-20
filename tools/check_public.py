@@ -139,19 +139,57 @@ check_true("REPORTED carries the tier vocabulary",
 check_true("tier() resolves by level and by name",
            physics.tier(3) is physics.tier("per-condition self-consistent"))
 
-# The store: every entry must be a licensed, provenance-stamped reduction of
-# the excess, and its two uncertainties must be smaller than the correction.
+# The store: every entry must be a provenance-stamped reduction of the
+# excess with its diagnostics, and its two uncertainties must be smaller than
+# the correction. Until task 231 every entry carried a licence verdict and an
+# unlicensed one its onset-zone reason; since task 230 the verdict is history,
+# `legacy_licensed` (14 False: ten stock zone entries, hold 43-46 V).
 from pyrometer import mc, sc   # noqa: E402
-check_true("every stored correction is stamped, and an unlicensed one says why",
+check_true("every stored correction is stamped, with a shape class and its "
+           "retired verdict as history; 14 were unlicensed",
            bool(sc.CORRECTIONS) and all(
-               c.source and c.licence
-               and (c.licensed or c.licence.get(sc.ONSET_ZONE_REASON))
-               for c in sc.CORRECTIONS.values()))
+               c.source and c.diagnostics.get("shape_class")
+               in ("boltzmann", "coherent", "mixture")
+               and isinstance(c.diagnostics.get("legacy_licensed"), bool)
+               for c in sc.CORRECTIONS.values())
+           and sorted(k for k, c in sc.CORRECTIONS.items()
+                      if not c.diagnostics["legacy_licensed"])
+           == sorted(sc.LEGACY_UNLICENSED) and len(sc.LEGACY_UNLICENSED) == 14)
+# The retired licence's names (lab record, tasks 230 and 231): asking for one
+# raises LicenceRetiredError naming its replacement -- not an AttributeError,
+# so getattr with a default and hasattr cannot swallow it.
+
+
+def _retired_error(fn):
+    try:
+        fn()
+    except sc.LicenceRetiredError:
+        return True
+    except Exception:
+        return False
+    return False
+
+
+_c35 = sc.CORRECTIONS["BK-sweep-35V"]
+check_true("a retired licence name raises LicenceRetiredError, on the module, "
+           "an entry and its constructor",
+           _retired_error(lambda: _c35.licensed)
+           and _retired_error(lambda: _c35.licence)
+           and _retired_error(lambda: getattr(_c35, "licensed", None))
+           and _retired_error(lambda: hasattr(_c35, "licensed"))
+           and _retired_error(lambda: sc.license_condition)
+           and _retired_error(lambda: sc.Q_HET_LICENCE_MAX)
+           and _retired_error(lambda: sc.ONSET_ZONE_REALIZATION_DEPENDENT)
+           and _retired_error(lambda: sc.bimodality_ceiling)
+           and _retired_error(lambda: sc.Correction("x", 0.03, 0.001, 0.001,
+                                                    licensed=True))
+           and not hasattr(sc, "not_a_name_at_all"))
 # The onset zone (lab record, tasks 124 and 130): since task 230 a stored f
 # there is applied like any other (measured means applied) -- tier 3, its
-# replication numbers kept as data -- and a volt with no stored f is tier 2
-# because nothing was measured. Until task 231 the stored ten read tier 2.
-_zone = sorted(sc.ONSET_ZONE_REALIZATION_DEPENDENT)
+# replication numbers kept as data (`BIMODALITY_REPLICATIONS`, task 231) --
+# and a volt with no stored f is tier 2 because nothing was measured. Until
+# task 231 the stored ten read tier 2.
+_zone = sorted(k for k in sc.BIMODALITY_REPLICATIONS if sc.geometry_of(k) == "stock")
 check_true("the onset zone: a stored f reaches tier 3, an unmeasured volt is "
            "tier 2 for want of one",
            bool(_zone) and all(
@@ -159,15 +197,18 @@ check_true("the onset zone: a stored f reaches tier 3, an unmeasured volt is "
                and mc.resolve_tier([k])["per_case"][k]["reason"]
                == ("measured" if k in sc.CORRECTIONS else "no measured correction")
                for k in _zone)
-           and all(sc.CORRECTIONS[k].licence["replication"]["n"] >= 4
+           and all(sc.CORRECTIONS[k].diagnostics["replication"]
+                   == sc.BIMODALITY_REPLICATIONS[k]
+                   and sc.CORRECTIONS[k].diagnostics["replication"]["n"] >= 4
                    for k in _zone if k in sc.CORRECTIONS)
            and set(sc.measured_cases()) == set(sc.CORRECTIONS) - set(
                k for k in sc.CORRECTIONS if sc.geometry_of(k) != "stock")
+           and len(_zone) == 14
            and sum(k in sc.CORRECTIONS for k in _zone) == 10)
 # The one warning left of the retired verdict (lab record, task 230): shape
 # class mixture or Q_het at the longest dwell window above threshold. No
 # stored entry raises it; each trigger alone does; it never refuses.
-_wq = sc.Q_HET_LICENCE_MAX
+_wq = sc.Q_HET_WARN_MAX
 check_true("diagnostics_warning: no store entry warns; each trigger alone fires",
            all(c.diagnostics_warning is None for c in sc.CORRECTIONS.values())
            and sc.diagnostics_warning("mixture", 0.0) is not None
@@ -182,8 +223,8 @@ check_true("stored uncertainties are smaller than the corrections",
 # The ordered-width store (lab record, task 125): every accepted entry sits
 # above the canonical band by two uncertainties while the i.i.d. width and
 # the shuffled control on the same pools sit inside 1 +/- 0.03; every entry
-# that is not accepted carries a floor above the band; the licensed arm is
-# among the accepted, so the licence's width claim is the i.i.d. one.
+# that is not accepted carries a floor above the band; the arm the retired
+# licence passed ("licensed arm", the stored role) is among the accepted.
 _ow = {k: e for k, e in sc.ORDERED_WIDTHS.items() if sc.geometry_of(k) == "stock"}
 check_true("ordered widths: 27 stock entries, 20 accepted, the licensed arm among them",
            len(_ow) == 27 and sum(e["accepted"] for e in _ow.values()) == 20
@@ -232,17 +273,19 @@ except ValueError:
 check_true("resolve_tier refuses a set that spans the stock arrays and the hold region",
            _mixed_refused
            and mc.resolve_tier(["hold-BK-sweep-20V", "hold-BK-sweep-35V"])["level"] == 3)
-# 39 V (lab record, task 177): refused on one CLOCK plateau of two, licensed by
-# replication; the entry carries the replication and its own plateau's value.
+# 39 V (lab record, task 177): its CLOCK plateau read 1.23, four replicated
+# flights every S 1.000; the entry carries the replication and its own
+# plateau's value (`HOLD_REPLICATED` until task 231).
 _r39 = mc.resolve_tier(["hold-BK-sweep-35V", "hold-BK-sweep-39V"])
 _e39 = sc.CORRECTIONS.get("hold-BK-sweep-39V")
-check_true("hold 39 V: licensed by replication, stored, the set at tier 3; nothing refused",
-           _e39 is not None and _e39.licensed
-           and _e39.licence.get(sc.LICENSED_BY_REPLICATION_REASON) is True
-           and _e39.licence["replication"]["verdict"] == "licensed"
-           and _e39.licence["bimodality_ambient"] > sc.BIMODALITY_LICENCE_MAX
-           and sc.HOLD_REPLICATED["hold-BK-sweep-39V"]["f_w_3200us"] <= 1 / 9
-           and sc.REALIZATION_REFUSED == {}
+check_true("hold 39 V: stored with its replication and its plateau's 1.23, "
+           "the set at tier 3",
+           _e39 is not None and _e39.diagnostics["legacy_licensed"]
+           and _e39.diagnostics["replication"]
+           == sc.BIMODALITY_REPLICATIONS["hold-BK-sweep-39V"]
+           and _e39.diagnostics["replication"]["legacy_verdict"] == "licensed"
+           and _e39.diagnostics["replication"]["f_w_3200us"] <= 1 / 9
+           and abs(_e39.diagnostics["bimodality_ambient"] - 1.2325) < 1e-4
            and _r39["level"] == 3)
 # The onset zone's f at 43-46 V (lab record, task 190): stored, the mean of
 # two realizations, flagged unlicensed by the retired verdict; since task 230
@@ -250,9 +293,9 @@ check_true("hold 39 V: licensed by replication, stored, the set at tier 3; nothi
 _zone = ["hold-BK-sweep-{}V".format(v) for v in (43, 44, 45, 46)]
 _rz = mc.resolve_tier(["hold-BK-sweep-35V", "hold-BK-sweep-44V"])
 check_true("hold zone 43-46 V: f stored with both realizations; the set at tier 3",
-           all(k in sc.CORRECTIONS and not sc.CORRECTIONS[k].licensed
-               and sc.CORRECTIONS[k].licence.get(sc.ONSET_ZONE_REASON) is True
-               and set(sc.CORRECTIONS[k].licence["realizations"]) == {"r0", "r1"}
+           all(k in sc.CORRECTIONS
+               and sc.CORRECTIONS[k].diagnostics["legacy_licensed"] is False
+               and set(sc.CORRECTIONS[k].diagnostics["realizations"]) == {"r0", "r1"}
                for k in _zone)
            and sc.correction("BK-hold 44Vgact r1") is sc.CORRECTIONS["hold-BK-sweep-44V"]
            and _rz["level"] == 3)
@@ -343,7 +386,8 @@ finally:
     shutil.rmtree(_rt_tmp, ignore_errors=True)
 check_true("a sidecar round-trips, extra keys kept, none dropped",
            _rt.f == _obj.f and _rt.sig_total == _obj.sig_total
-           and _rt.licence == _obj.licence
+           and _rt.diagnostics == _obj.diagnostics
+           and "licence" not in _obj.to_dict() and "licensed" not in _obj.to_dict()
            and _rt.extra == {"where_measured": {"flight_us": 1.0}}
            and sc.correction("outside-the-store") is None)
 _r1 = mc.resolve_tier([_rt])
@@ -353,17 +397,32 @@ check_true("a sidecar alone reaches tier 3; beside an unmeasured member the "
            "set falls back together",
            _r1["level"] == 3 and "outside-the-store" in _r1["per_case"]
            and _res["level"] == 2 and {r["tier"] for r in _rows} == {2})
-_unl = sc.Correction.from_dict(dict(_obj.to_dict(), case="u", licensed=False))
-# Until task 231 such a sidecar read tier 2; measured means applied (task 230).
-check_true("a sidecar marked unlicensed reaches tier 3; the flag gates nothing",
-           mc.resolve_tier([_unl])["level"] == 3)
+# A pre-change sidecar (a `licence` block, a top-level `licensed`; lab
+# record, task 231) loads: the block becomes `diagnostics`, the verdict
+# `legacy_licensed`, gating nothing. Until task 231 an unlicensed one read
+# tier 2; measured means applied (task 230).
+_old = {k: v for k, v in _obj.to_dict().items() if k != "diagnostics"}
+_old.update(case="u", licensed=False,
+            licence={"verdict": "coherent", "Q_het_longest_window": 1e-4,
+                     "onset_zone_realization_dependent": True,
+                     "realizations": {"r0": {"f": 0.04, "plateau_licensed": True}}})
+_unl = sc.Correction.from_dict(_old)
+check_true("a pre-change sidecar loads: its licence block reads as diagnostics, "
+           "its verdict as history, and it reaches tier 3",
+           _unl.diagnostics["shape_class"] == "coherent"
+           and _unl.diagnostics["legacy_licensed"] is False
+           and _unl.diagnostics["legacy_onset_zone"] is True
+           and _unl.diagnostics["realizations"]["r0"]
+           == {"f": 0.04, "legacy_plateau_licensed": True}
+           and "licence" not in _unl.to_dict()
+           and mc.resolve_tier([_unl])["level"] == 3)
 
 print()
 print("--- time-resolved reporting: tier cap, gates, clock " + "-" * 22)
 # Structural rules of the windowed pathway (pyrometer.timeseries), data-free.
 from pyrometer import benchmark, timeseries   # noqa: E402
 
-# The cap: tier 3 is never available time-resolved, even on a licensed
+# The cap: tier 3 is never available time-resolved, even on a measured
 # condition -- its correction f is a steady-state measurement.
 try:
     timeseries.resolve_tier(_measured, tier=3)
@@ -371,7 +430,7 @@ try:
 except ValueError:
     check_true("time-resolved tier 3 request is refused", True)
 _r = timeseries.resolve_tier(_measured, "auto")
-check_true("auto caps a licensed condition at tier 2 with the reason stated",
+check_true("auto caps a measured condition at tier 2 with the reason stated",
            _r["level"] == 2 and _r["reachable"] == 3
            and "not validated on transient" in (_r["fallback_reason"] or ""))
 check_true("an explicit tier-2 request resolves unchanged",
@@ -384,36 +443,44 @@ try:
 except ValueError:
     check_true("tier 0 stays prohibited time-resolved", True)
 
-# The gates, on pools with known character. The synthetic generators drive
-# axis 0 (benchmark.coherent_ambient), hence drive_axis=0.
+# The segment's drive-axis bimodality, on pools with known character. The
+# synthetic generators drive axis 0 (benchmark.coherent_ambient), hence
+# drive_axis=0. Until task 231 a ceiling (1.2) passed the thermal segment
+# and failed the coherent one; since task 230 the reading is a diagnostic
+# (timeseries.segment_diagnostics), and the two still read apart.
 g = rng.stream("check-public-ts-gates")
 v_th, _ = benchmark.record(benchmark.thermal_ambient(90_000, MI, 485.0, g), g)
-check_true("gate-check pool is licence-scale", v_th.shape[0] >= 35_000)
-_seg_th = timeseries.segment_gate(v_th, g, drive_axis=0)
-check_true("a thermal segment passes the licence gate",
-           _seg_th["passed"] and _seg_th["bimodality_ambient"]
-           <= timeseries.GATE_BIMODALITY_MAX)
+check_true("diagnostics-check pool is plateau-scale", v_th.shape[0] >= 35_000)
+_seg_th = timeseries.segment_diagnostics(v_th, g, drive_axis=0)
+check_true("a thermal segment reads near 1 (1.10 here), no verdict attached",
+           _seg_th["bimodality_ambient"] < 1.15
+           and not _seg_th["undetermined"]
+           and "passed" not in _seg_th and "bimodality_max" not in _seg_th)
 _gates, _v_amb, _diag = timeseries.window_gates(v_th[:35_000], g, _seg_th,
                                                 drive_axis=0)
-check_true("a window of a certified segment passes both gates",
+check_true("a window of a thermal segment passes its one gate",
            _gates["passed"] and _v_amb is not None)
-check_true("the threshold applied is the segment's verdict",
+check_true("the window carries the segment's reading, and no ceiling",
            _gates["thresholds"]["segment_bimodality"]
            == _seg_th["bimodality_ambient"]
-           and _gates["thresholds"]["bimodality_max"]
-           == timeseries.GATE_BIMODALITY_MAX)
-# The verdict is the segment's at every window size -- a small window of a
-# certified segment keeps its width however noisy its own statistic is. That
-# statistic is duration-driven at window scale, which is why the per-window
-# threshold this replaced could not work (see timeseries.segment_gate).
+           and "bimodality_max" not in _gates["thresholds"])
+# The reading is the segment's at every window size; the window's own
+# statistic is duration-driven at window scale, which is why a per-window
+# threshold could not work (see timeseries.segment_diagnostics).
 _g5, _, _ = timeseries.window_gates(v_th[:5000], g, _seg_th, drive_axis=0)
-check_true("a small window of a certified segment still passes",
+check_true("a small window of a thermal segment still passes",
            _g5["passed"] and not _g5["failed"])
 v_co, _ = benchmark.record(
     benchmark.coherent_ambient(40_000, MI, 900.0, 1.0, g), g)
-_seg_co = timeseries.segment_gate(v_co, g, drive_axis=0)
-check_true("a fully coherent segment fails the licence gate",
-           not _seg_co["passed"])
+_seg_co = timeseries.segment_diagnostics(v_co, g, drive_axis=0)
+check_true("a fully coherent segment reads bimodal (3.27 here)",
+           _seg_co["bimodality_ambient"] > 2.0)
+_retired_ts = False
+try:
+    timeseries.segment_gate
+except sc.LicenceRetiredError:
+    _retired_ts = True
+check_true("timeseries.segment_gate is retired by name", _retired_ts)
 _gates_co, _, _ = timeseries.window_gates(v_co[:5000], g, _seg_co,
                                           drive_axis=0)
 # Until task 231 such a window failed a "bimodality" gate; since task 230 the
@@ -894,19 +961,13 @@ check_true("ambient_source: the de-weighted collision rows without a time "
 check_true("ambient_source refuses a time row of zero ticks",
            _refuses(lambda: physics.ambient_source(
                _vc_fx, (_tv, _tt, np.zeros_like(_tk)))))
-check_true("AMBIENT_PATHS states a sentence per path, and the bimodality "
-           "ceilings are keyed by the same two paths",
+# Until task 231 the bimodality ceilings (1.2, 1.23 on the time stream)
+# were keyed by these two paths and checked here; they left the package with
+# the licence (lab record, task 230).
+check_true("AMBIENT_PATHS states a sentence per path",
            set(physics.AMBIENT_PATHS) == {physics.AMBIENT_PATH_TIME,
                                           physics.AMBIENT_PATH_DEWEIGHTED}
-           == set(_sc.BIMODALITY_CEILING_BY_PATH)
            and all(len(s) > 80 for s in physics.AMBIENT_PATHS.values()))
-check_true("bimodality_ceiling: 1.2 on the de-weighted stream, the time "
-           "stream's own above it, an unknown path refused",
-           _sc.bimodality_ceiling(physics.AMBIENT_PATH_DEWEIGHTED)
-           == _sc.BIMODALITY_LICENCE_MAX == 1.2
-           and _sc.bimodality_ceiling(physics.AMBIENT_PATH_TIME)
-           == _sc.BIMODALITY_LICENCE_MAX_TIME > _sc.BIMODALITY_LICENCE_MAX
-           and _refuses(lambda: _sc.bimodality_ceiling("resample")))
 _vy_fx = _tv[:, 1]
 check_true("bimodality(ticks=) is the statistic on the rows repeated by "
            "their ticks, and refuses ticks below 1",
@@ -914,16 +975,14 @@ check_true("bimodality(ticks=) is the statistic on the rows repeated by "
            == _sc.bimodality(np.repeat(_vy_fx, _tk))
            and _refuses(lambda: _sc.bimodality(_vy_fx,
                                                ticks=_tk - 1)))
-_sg_d = _tsm.segment_gate(_vc_fx, rng.stream("check-public-sg-path"),
-                          drive_axis=0)
-_sg_t = _tsm.segment_gate(_tv, rng.stream("check-public-sg-path"),
-                          drive_axis=0, ticks=_tk)
-check_true("segment_gate names its path and judges each against its own "
-           "ceiling; the time path reads the ticks-weighted statistic",
+_sg_d = _tsm.segment_diagnostics(_vc_fx, rng.stream("check-public-sg-path"),
+                                 drive_axis=0)
+_sg_t = _tsm.segment_diagnostics(_tv, rng.stream("check-public-sg-path"),
+                                 drive_axis=0, ticks=_tk)
+check_true("segment_diagnostics names its path; the time path reads the "
+           "ticks-weighted statistic",
            _sg_d["ambient_path"] == physics.AMBIENT_PATH_DEWEIGHTED
-           and _sg_d["bimodality_max"] == _sc.BIMODALITY_LICENCE_MAX
            and _sg_t["ambient_path"] == physics.AMBIENT_PATH_TIME
-           and _sg_t["bimodality_max"] == _sc.BIMODALITY_LICENCE_MAX_TIME
            and _sg_t["bimodality_ambient"]
            == _sc.bimodality(_tv[:, 0], ticks=_tk))
 _nu_fx = 1.0e8
@@ -1772,7 +1831,7 @@ print("--- the worked examples: records, and the anti-rot guard " + "-" * 16)
 # What is checked here is that the shipped *records* are intact -- the
 # notebook execution below is a separate, optional check. Two examples ship:
 # the 2+ file the walkthrough runs on, which carries its own tier-3
-# correction, and the 1+ file the companion notebook keeps as the unlicensed
+# correction, and the 1+ file the companion notebook keeps as the bimodal
 # contrast.
 _EX = os.path.join(pyrometer.EXAMPLE_DIR, "data")
 _STEMS = ("bradykinin-2plus-35Vguard", "bradykinin-1plus-35Vguard")
@@ -1823,22 +1882,32 @@ for _stem in _STEMS:
                len([h.strip(' "') for h in _hl.split(",")]) == 14
                and "Ion N" in _hl)
 
-# The 2+ example's tier-3 sidecar: it loads, it is licensed and stamped, it
-# reduces the excess by more than its own uncertainty, it names where its
-# licence was taken, and it sits with the store's entry for the same
-# condition -- the agreement it was required to show before it shipped.
+# The 2+ example's tier-3 sidecar: it loads, it is stamped with its
+# diagnostics, it reduces the excess by more than its own uncertainty, it
+# names where its diagnostics were read, and it sits with the store's entry
+# for the same condition -- the agreement it was required to show before it
+# shipped. Rewritten in the new form by task 231; its pre-change copy is
+# tools/fixtures/, and it must still load to the same correction.
 _side = sc.load_correction(os.path.join(_EX, _STEM + ".correction.json"))
+_side_v1 = sc.load_correction(os.path.join(
+    pyrometer.ROOT, "tools", "fixtures", _STEM + ".correction-v1.json"))
 _st35 = sc.CORRECTIONS["BK-sweep-35V"]
-check_true("the 2+ sidecar is a licensed, stamped, storable correction",
-           _side.licensed and _side.licence and _side.source
+check_true("the 2+ sidecar is a stamped, storable correction with its diagnostics",
+           _side.diagnostics["shape_class"] == "coherent" and _side.source
+           and _side.diagnostics_warning is None
            and 0.0 < _side.sig_total < _side.f
            and T_GAS < _side.apply(600.0) < 600.0)
-check_true("the 2+ sidecar records where its licence was taken and why the "
-           "shipped file's own pool is not it",
-           {"licence_pool", "shipped_file"} <= set(_side.extra)
-           and _side.extra["licence_pool"]["flight_us"]
+check_true("the 2+ sidecar records where its diagnostics were read and why "
+           "the shipped file's own pool is not it",
+           {"diagnostics_pool", "shipped_file"} <= set(_side.extra)
+           and _side.extra["diagnostics_pool"]["flight_us"]
            > _side.extra["shipped_file"]["flight_us"]
-           and _side.extra["shipped_file"]["licensed_on_own_pool"] is False)
+           and _side.extra["shipped_file"]["bimodality_undetermined"] is True)
+check_true("its pre-change copy (a licence block) loads to the same "
+           "correction and the same diagnostics",
+           _side_v1.f == _side.f and _side_v1.sig_total == _side.sig_total
+           and _side_v1.diagnostics == _side.diagnostics
+           and _side_v1.extra["licence_pool"] == _side.extra["diagnostics_pool"])
 check_true("the 2+ sidecar agrees with the store's BK-sweep-35V within both "
            "total uncertainties (z = {:+.2f})".format(
                (_side.f - _st35.f) / np.hypot(_side.sig_total,
@@ -1928,7 +1997,7 @@ else:
 
     print()
     print("--- tier-3 measurement: the whole workflow at toy size " + "-" * 19)
-    # sc.license_condition -> sc.measure_correction -> Correction.to_dict ->
+    # sc.diagnose_condition -> sc.measure_correction -> Correction.to_dict ->
     # a sidecar -> sc.load_correction -> mc.resolve_tier, on a synthetic
     # coherent condition, with every run size cut to seconds (lab record,
     # task 224). The numbers mean nothing at these sizes; what is checked is
@@ -1941,16 +2010,22 @@ else:
     _vt, _tt = benchmark.record(
         benchmark.coherent_ambient(60_000, MI, 485.0, 0.3, g), g)
     _mk = dict(n_blocks=10, n_boot=30, n_gas=2, n_null=3)
-    _lic_np = sc.license_condition(_vt, _tt, M_DA, rng.stream("check-public-tier3-lic"),
-                                   drive_axis=0, span_us=sc.BIMODALITY_MIN_SPAN_US,
-                                   metric_kwargs=_mk)
+    _lic_np = sc.diagnose_condition(_vt, _tt, M_DA, rng.stream("check-public-tier3-lic"),
+                                    drive_axis=0, span_us=sc.BIMODALITY_MIN_SPAN_US,
+                                    metric_kwargs=_mk)
     # the oscillator placed at the model's own crossover, omega/nu_drag = 1
-    _lic_t3 = sc.license_condition(_vt, _tt, M_DA, rng.stream("check-public-tier3-lic"),
-                                   drive_axis=0, span_us=sc.BIMODALITY_MIN_SPAN_US,
-                                   metric_kwargs=_mk, omega_rad_s=_lic_np["nu_drag_s"])
-    check_true("the synthetic coherent condition is licensed, with a placement",
-               _lic_t3["licensed"] and abs(_lic_t3["omega_over_nu_drag"] - 1.0) < 1e-12
-               and _lic_np["licensed"] and _lic_np["omega_over_nu_drag"] is None)
+    _lic_t3 = sc.diagnose_condition(_vt, _tt, M_DA, rng.stream("check-public-tier3-lic"),
+                                    drive_axis=0, span_us=sc.BIMODALITY_MIN_SPAN_US,
+                                    metric_kwargs=_mk, omega_rad_s=_lic_np["nu_drag_s"])
+    # Until task 231 this read "is licensed"; since task 230 the record's
+    # diagnostics gate nothing, and this condition fires no warning.
+    check_true("the synthetic coherent condition warns of nothing, with a placement",
+               _lic_t3["warning"] is None
+               and abs(_lic_t3["omega_over_nu_drag"] - 1.0) < 1e-12
+               and _lic_np["warning"] is None and _lic_np["omega_over_nu_drag"] is None
+               and isinstance(_lic_t3, sc.ConditionRecord)
+               and _retired_error(lambda: _lic_t3["licensed"])
+               and _retired_error(lambda: _lic_t3["reasons"]))
     _TOY = dict(n_ens=24, n_coll=200, n_ens_tune=16, n_coll_tune=120,
                 mc_ens=32, mc_steps=300, track_n=8, track_every=4)
     _streams = lambda label: rng.stream("check-public-tier3:" + label)  # noqa: E731
@@ -1978,7 +2053,10 @@ else:
                and abs(_ct.sig_stat - _dt["sig_stat_seed_spread"]) < 1e-15
                and abs(_ct.sig_match - np.hypot(_dt["d_target"],
                                                 _dt["d_omega_full"])) < 1e-15
-               and np.isfinite(_ct.f) and _ct.licensed
+               and np.isfinite(_ct.f)
+               and _ct.diagnostics["shape_class"]
+               == _lic_t3["diagnostics"]["shape_class"]
+               and _ct.diagnostics["warning_when_measured"] is None
                and _ct.omega_over_nu_drag == 1.0)
     check_true("a toy-size result is stamped, and no store entry carries the stamp",
                _ct.toy_size and _ct.source.startswith(sc.TOY_SIZE_SOURCE)
@@ -1998,14 +2076,15 @@ else:
     with _warn_mc.catch_warnings(record=True) as _wl_mc:
         _warn_mc.simplefilter("always")
         _cw, _ = sc.measure_correction(
-            "toy-flagged", dict(_lic_t3, licensed=False, verdict="mixture"),
+            "toy-flagged", dict(_lic_t3, diagnostics=dict(
+                _lic_t3["diagnostics"], shape_class="mixture")),
             hc, M_DA, 480.0, _streams, run_sizes=_TOY, verbose=False)
     check_true("measure_correction measures a flagged condition and warns once",
                np.isfinite(_cw.f) and _cw.diagnostics_warning is not None
                and sum("shape class mixture" in str(w.message)
                        for w in _wl_mc) == 1)
     for _name, _call in (
-            ("a licence without a placement",
+            ("a condition record without a placement",
              lambda: sc.measure_correction("toy-unplaced", _lic_np, hc, M_DA,
                                            480.0, _streams, run_sizes=_TOY,
                                            verbose=False)),
@@ -2018,7 +2097,7 @@ else:
             check_true("measure_correction refuses " + _name, False)
         except ValueError as _e:
             check_true("measure_correction refuses " + _name,
-                       {"a licence without a placement": "omega/nu_drag",
+                       {"a condition record without a placement": "omega/nu_drag",
                         "an unknown run-size key": "run_sizes"}[_name] in str(_e))
     _toy_tmp = tempfile.mkdtemp(prefix="pyrometer-toy-sidecar-")
     try:
@@ -2070,7 +2149,7 @@ else:
                and "gas he" in _che.domain_warning
                and _che.source.startswith(sc.TOY_SIZE_SOURCE + "OUT OF DOMAIN (he,")
                and _dhe["settings"]["gas"] == "he" and np.isfinite(_che.f)
-               and _che.licensed)
+               and _che.diagnostics_warning is None)
     # the bath is the run's, not a label: the same streams in He give another f
     check_true("the bath reaches the runs (same streams, He gives another f)",
                _che.f != _ct.f and _dhe["nu_drag_model_s"] != _dt["nu_drag_model_s"])
@@ -2134,10 +2213,10 @@ else:
     # pyrometer.tier3.measure_trajectory and tools/tier3_correction.py (lab
     # record, task 226): files only, every input from the file's metadata or
     # a named argument, refusals named before any Monte Carlo, a cost
-    # estimate before the measurement, a dry run that stops at the licence,
-    # and a sidecar that is never overwritten. The shipped example is too
-    # short to license (436 us against the 3200 us floor), so the licensed
-    # path runs on the synthetic coherent pool above, written as a file whose
+    # estimate before the measurement, a dry run that stops at the condition
+    # record, and a sidecar that is never overwritten. The shipped example is
+    # shorter than the 3200 us the bimodality reading needs, so the full path
+    # runs on the synthetic coherent pool above, written as a file whose
     # times are stretched to a 3400 us plateau.
     import importlib.util as _ilu
     from pyrometer import tier3
@@ -2173,7 +2252,7 @@ else:
         check_true("the shipped example is not refused: a dry run reads it, its "
                    "bimodality undetermined on a 436 us pool, nothing written",
                    _dry_ex["correction"] is None
-                   and _dry_ex["licence"]["bimodality_undetermined"]
+                   and _dry_ex["condition"]["diagnostics"]["bimodality_undetermined"]
                    and "plateau_shorter_than_bimodality_floor" not in tier3.REFUSALS
                    and not os.path.exists(tier3.sidecar_path(_ex_pq)))
         with _ctxl.redirect_stdout(_io.StringIO()):
@@ -2216,15 +2295,19 @@ else:
             _fa, "short", drive_axis="vx", omega_rad_s=1e6, dry_run=True, **_no)
         check_true("a short segment is read, not refused; its bimodality "
                    "undetermined",
-                   _dry_short["licence"]["bimodality_undetermined"]
+                   _dry_short["condition"]["diagnostics"]["bimodality_undetermined"]
                    and _dry_short["correction"] is None)
 
-        # the dry run: the licence and nothing else
+        # the dry run: the condition record and nothing else
         _dry = tier3.measure_trajectory(_fa, "steady", drive_axis="vx",
                                         omega_rad_s=1e6, dry_run=True, **_no)
         _inp = _dry["inputs"]
-        check_true("a dry run returns the licence, measures nothing, writes nothing",
-                   _dry["licence"]["licensed"] and _dry["correction"] is None
+        check_true("a dry run returns the condition record, measures nothing, "
+                   "writes nothing",
+                   "licence" not in _dry and _dry["diagnostics_warning"] is None
+                   and _dry["condition"]["warning"] is None
+                   and _dry["correction"] is None
+                   and "s_diagnostics_stage" in _dry["cost"]
                    and _dry["sidecar"] is None and _dry["dry_run"]
                    and "measure" not in _dry["wall_s"]
                    and not os.path.exists(tier3.sidecar_path(_fa)))
@@ -2241,20 +2324,25 @@ else:
                    and _inp["n_ions"]["value"] == 1
                    and _inp["plateau_us"]["name"] == "steady"
                    and _inp["T_u"]["from"].startswith("mc.recorded_pool_report"))
-        # the driver is the hand chain: the same licence on the same streams
+        # the driver is the hand chain: the same record on the same streams
         _fl = data.open_flight(_fa, tof_range=(0.0, 3400.0))
-        _lic_hand = sc.license_condition(
+        _lic_hand = sc.diagnose_condition(
             _fl.collision[0], _fl.collision[1], M_DA, rng.stream("tier3:license:toy"),
             T_u_est=_inp["T_u"]["value"], drive_axis=0, omega_rad_s=1e6, n_ions=1,
             span_us=3400.0, metric_kwargs=_mk)
-        check_true("the driver's licence is the hand-chained call's, bit for bit",
-                   all(_dry["licence"][k] == _lic_hand[k] for k in
-                       ("licensed", "T_amb_E", "sd_T_amb_E", "omega_over_nu_drag",
-                        "nu_coll_s", "bimodality_ambient", "Q_het_longest_window")))
+        check_true("the driver's condition record is the hand-chained call's, "
+                   "bit for bit",
+                   all(_dry["condition"][k] == _lic_hand[k] for k in
+                       ("T_amb_E", "sd_T_amb_E", "omega_over_nu_drag",
+                        "nu_coll_s", "warning"))
+                   and all(_dry["condition"]["diagnostics"][k]
+                           == _lic_hand["diagnostics"][k] for k in
+                           ("shape_class", "bimodality_ambient",
+                            "Q_het_longest_window")))
         _ck_f = sc.condition_clock(path=_fa, tof_range=(0.0, 3400.0), span_us=3400.0,
                                    T_u_est=_inp["T_u"]["value"], omega_rad_s=1e6)
         check_true("condition_clock takes a file path or a Flight beside the case "
-                   "key, and agrees with the licence's placement",
+                   "key, and agrees with the condition record's placement",
                    _ck_f["case"] == "toy-a.parquet" and _ck_f["m_da"] == M_DA
                    and abs(_ck_f["omega_over_nu_drag"]
                            - _lic_hand["omega_over_nu_drag"]) < 1e-12
@@ -2277,7 +2365,7 @@ else:
 
         # the file carries its drive; the script measures at toy size
         _fb = os.path.join(_drv_tmp, "toy-b.parquet")
-        _nud = _dry["licence"]["nu_drag_s"]
+        _nud = _dry["condition"]["nu_drag_s"]
         traj.write(_fb, _cols_f, workbench=_wb_f, condition=dict(
             _cond_f, drive_axis="vx", drive_omega_rad_s=_nud))
         _sc_b = tier3.sidecar_path(_fb)
@@ -2304,10 +2392,10 @@ else:
                    == "file metadata: condition.drive_omega_rad_s"
                    and _res_b["inputs"]["drive_axis"]["from"]
                    == "file metadata: condition.drive_axis"
-                   and _res_b["licence"]["omega_over_nu_drag"] == 1.0)
+                   and _res_b["condition"]["omega_over_nu_drag"] == 1.0)
         _cb = sc.load_correction(_sc_b)
         _corr_hand, _ = sc.measure_correction(
-            "toy", _dry["licence"] | {"omega_over_nu_drag": 1.0}, hc, M_DA,
+            "toy", _dry["condition"] | {"omega_over_nu_drag": 1.0}, hc, M_DA,
             _inp["T_u"]["value"], lambda lab: rng.stream("tier3:" + lab),
             T_u_ci95_real=_inp["T_u"]["ci95"], run_sizes=_TOY, verbose=False)
         check_true("the sidecar is the hand-chained measurement's, stamped "
@@ -2315,7 +2403,8 @@ else:
                    _cb.f == _res_b["correction"].f == _corr_hand.f
                    and _cb.sig_total == _corr_hand.sig_total
                    and _cb.toy_size and _cb.domain["recorded"]
-                   and _cb.domain_warning is None and _cb.licensed
+                   and _cb.domain_warning is None and _cb.diagnostics_warning is None
+                   and _cb.diagnostics == _corr_hand.diagnostics
                    and _cb.extra["trajectory"]["file"] == "toy-b.parquet"
                    and _cb.extra["trajectory"]["inputs"]["m_da"]["value"] == M_DA
                    and mc.resolve_tier([_cb])["level"] == 3)
@@ -2331,10 +2420,10 @@ else:
                    and _before == _after)
         with _ctxl.redirect_stdout(_io.StringIO()):
             _rc_dry, _res_dry = _t3cli.main(_argv_b + ["--dry-run"], **_kw_b)
-        check_true("a dry run beside an existing sidecar still licenses, and "
-                   "touches nothing",
+        check_true("a dry run beside an existing sidecar still reads the "
+                   "condition, and touches nothing",
                    _rc_dry == 0 and _res_dry["correction"] is None
-                   and _res_dry["licence"]["licensed"])
+                   and _res_dry["condition"]["warning"] is None)
     finally:
         shutil.rmtree(_drv_tmp, ignore_errors=True)
     print("     (tier-3 driver: {:.1f} s)".format(_time.time() - _t0_drv))
@@ -2352,10 +2441,10 @@ else:
         benchmark.thermal_ambient(90_000, MI, 485.0, g), g)
     _span = float(tof_rec[-1] - tof_rec[0])
     # The synthetic time base (benchmark.DT_US) makes these pools a few
-    # hundred us long, below the bimodality gate's duration floor, so the
-    # segment verdict is placed here without the floor (segment_gate's
+    # hundred us long, below the bimodality reading's duration floor, so the
+    # segment reading is placed here without the floor (segment_diagnostics'
     # documented use) and the floor itself is checked below.
-    _seg_rec = timeseries.segment_gate(v_rec, g, drive_axis=0)
+    _seg_rec = timeseries.segment_diagnostics(v_rec, g, drive_axis=0)
     rep = timeseries.window_report(v_rec, tof_rec, M_DA, hc,
                                    window_us=_span / 3.0 * (1.0 - 1e-9),
                                    drive_axis=0, segment=_seg_rec)
@@ -2386,17 +2475,17 @@ else:
     rep0 = timeseries.window_report(v0_rec, tof0, M_DA, hc,
                                     window_us=_span0 / 3.0 * (1.0 - 1e-9),
                                     drive_axis=0,
-                                    segment=timeseries.segment_gate(
+                                    segment=timeseries.segment_diagnostics(
                                         v0_rec, g, drive_axis=0))
     for _i, _r in enumerate(rep0["windows"]):
         check("zero-field window {} T_u".format(_i), _r["T_u"], T_GAS,
               4.0, "K")
         check("  sigma_u/sigma_B", _r["sig_ratio"], 1.0, 0.06)
 
-    # Gate modes. The bimodality gate is a segment-level verdict, so the two
-    # cases are two traces rather than two windows of one: a certified
-    # (thermal) segment and an exposed (coherent) one, each with a thin third
-    # window that min_events must mask on its own.
+    # Gate modes. The bimodality is a segment-level reading, so the two
+    # cases are two traces rather than two windows of one: a thermal segment
+    # and a coherent one, each with a thin third window that min_events must
+    # mask on its own.
     g = rng.stream("check-public-ts-gatemode")
     _va, _ta = benchmark.record(
         benchmark.thermal_ambient(24_000, MI, 485.0, g), g)
@@ -2414,15 +2503,15 @@ else:
 
     _v_ok, _t_ok = _trace(_va, _ta, _va2, _ta2, _va[:200])
     _w = float(_t_ok.max() - _t_ok.min()) / 3.0 * (1.0 - 1e-9)
-    # Segment verdicts placed without the duration floor (synthetic time
+    # Segment readings placed without the duration floor (synthetic time
     # base, see above); the floor has its own block after this one.
-    _seg_ok = timeseries.segment_gate(_v_ok, g, drive_axis=0)
+    _seg_ok = timeseries.segment_diagnostics(_v_ok, g, drive_axis=0)
     rep_ok = timeseries.window_report(_v_ok, _t_ok, M_DA, hc, window_us=_w,
                                       gate_mode="mask", drive_axis=0,
                                       segment=_seg_ok)
     _ro = rep_ok["windows"]
-    check_true("certified segment: only min_events masks, and only its window",
-               rep_ok["segment"]["passed"]
+    check_true("thermal segment: only min_events masks, and only its window",
+               rep_ok["segment"]["bimodality_ambient"] < 1.2
                and np.isfinite(_ro[0]["sig_ratio"])
                and np.isfinite(_ro[1]["sig_ratio"])
                and _ro[0]["gates"]["passed"] and _ro[1]["gates"]["passed"]
@@ -2434,7 +2523,7 @@ else:
                set(_ro[2].keys()) == set(_ro[0].keys()))
 
     _v_ex, _t_ex = _trace(_vb, _tb, _vb2, _tb2, _vb[:200])
-    _seg_ex = timeseries.segment_gate(_v_ex, g, drive_axis=0)
+    _seg_ex = timeseries.segment_diagnostics(_v_ex, g, drive_axis=0)
     rep_m = timeseries.window_report(_v_ex, _t_ex, M_DA, hc, window_us=_w,
                                      gate_mode="mask", drive_axis=0,
                                      segment=_seg_ex)
@@ -2442,7 +2531,9 @@ else:
     # Since task 230 (lab record) a bimodal segment masks nothing: the
     # i.i.d. width is reported, the segment's reading travels beside it.
     check_true("bimodal segment: widths reported, the reading a diagnostic",
-               not rep_m["segment"]["passed"]
+               rep_m["segment"]["bimodality_ambient"] > 2.0
+               and "passed" not in rep_m["segment"]
+               and "bimodality_max" not in rep_m["settings"]
                and np.isfinite(_rm[0]["T_u"])
                and np.isfinite(_rm[0]["sig_ratio"])
                and np.isfinite(_rm[0]["sigma_u"])
@@ -2462,14 +2553,14 @@ else:
                and _rf[0]["gates"]["failed"] == []
                and np.isnan(_rf[2]["T_u"]) and rep_f["n_masked"] == 1)
 
-    # One verdict for the whole trace, which is why the caller must segment:
-    # a half-coherent pool is judged as a pool, not window by window.
+    # One reading for the whole trace, which is why the caller must segment:
+    # a half-coherent pool is read as a pool, not window by window.
     _v_mix, _t_mix = _trace(_va, _ta, _vb, _tb, _va[:200])
     rep_x = timeseries.window_report(_v_mix, _t_mix, M_DA, hc, window_us=_w,
                                      gate_mode="mask", drive_axis=0,
-                                     segment=timeseries.segment_gate(
+                                     segment=timeseries.segment_diagnostics(
                                          _v_mix, g, drive_axis=0))
-    check_true("a pooled trace gets one segment verdict, not per-window ones",
+    check_true("a pooled trace gets one segment reading, not per-window ones",
                len({tuple(w["gates"]["failed"])
                     for w in rep_x["windows"][:2]}) == 1
                and rep_x["windows"][0]["gates"]["thresholds"][
@@ -2478,7 +2569,7 @@ else:
 
     # The duration floor (lab record, task 107). The bimodality statistic
     # follows the ion's positional history, so a segment shorter than the
-    # plateaus its ceiling was calibrated on is unread: the reading is
+    # plateaus it was calibrated on is unread: the reading is
     # undetermined, and since task 230 that withholds nothing. A thermal
     # trace of ~400 us is such a segment; the same pool with its span
     # declared at the floor is not.
@@ -2488,7 +2579,6 @@ else:
     check_true("a trace below the duration floor gets an undetermined segment "
                "reading and keeps its widths",
                rep_s["segment"]["undetermined"]
-               and not rep_s["segment"]["passed"]
                and rep_s["segment"]["span_us"] < timeseries.GATE_MIN_SPAN_US
                and _rs[0]["gates"]["failed"] == []
                and _rs[1]["gates"]["failed"] == []
@@ -2498,51 +2588,47 @@ else:
                and rep_s["n_masked"] == 1)
     check_true("the floor is sc.BIMODALITY_MIN_SPAN_US, shared not duplicated",
                timeseries.GATE_MIN_SPAN_US == sc.BIMODALITY_MIN_SPAN_US)
-    _sg_at = timeseries.segment_gate(_v_ok, g, drive_axis=0,
-                                     span_us=timeseries.GATE_MIN_SPAN_US)
-    _sg_under = timeseries.segment_gate(_v_ok, g, drive_axis=0,
-                                        span_us=timeseries.GATE_MIN_SPAN_US - 1.0)
-    check_true("segment_gate: at the floor the verdict is read, one us under "
-               "it is undetermined, the statistic reported either way",
-               _sg_at["passed"] and not _sg_at["undetermined"]
-               and _sg_under["undetermined"] and not _sg_under["passed"]
+    _sg_at = timeseries.segment_diagnostics(_v_ok, g, drive_axis=0,
+                                            span_us=timeseries.GATE_MIN_SPAN_US)
+    _sg_under = timeseries.segment_diagnostics(
+        _v_ok, g, drive_axis=0, span_us=timeseries.GATE_MIN_SPAN_US - 1.0)
+    check_true("segment_diagnostics: at the floor the reading is determined, "
+               "one us under it undetermined, the statistic reported either way",
+               not _sg_at["undetermined"] and _sg_under["undetermined"]
                and np.isfinite(_sg_under["bimodality_ambient"]))
-    # ...and the licence itself: the same short thermal pool cannot be
-    # licensed on its own evidence, its bimodality reason is flagged
-    # undetermined, and declaring the plateau span restores the leg.
-    _lic_short = sc.license_condition(_va, _ta, M_DA, g, drive_axis=0)
-    _lic_span = sc.license_condition(_va, _ta, M_DA, g, drive_axis=0,
-                                     span_us=sc.BIMODALITY_MIN_SPAN_US)
-    check_true("license_condition refuses a pool below the duration floor on "
-               "that reason, with the bimodality leg flagged undetermined",
-               not _lic_short["licensed"]
-               and not _lic_short["reasons"]["pool_spans_calibration_duration"]
-               and _lic_short["bimodality_undetermined"]
+    # ...and the condition record: the same short thermal pool marks its
+    # bimodality undetermined, and declaring the plateau span clears it.
+    # Until task 231 the short pool was refused a licence on that reason
+    # (`pool_spans_calibration_duration`), and batch named it in
+    # `failing_gates`; since task 230 neither refuses.
+    _lic_short = sc.diagnose_condition(_va, _ta, M_DA, g, drive_axis=0)
+    _lic_span = sc.diagnose_condition(_va, _ta, M_DA, g, drive_axis=0,
+                                      span_us=sc.BIMODALITY_MIN_SPAN_US)
+    check_true("diagnose_condition marks a pool below the duration floor "
+               "undetermined, the statistic still reported",
+               _lic_short["diagnostics"]["bimodality_undetermined"]
                and _lic_short["span_us"] < sc.BIMODALITY_MIN_SPAN_US
-               and _lic_short["gates"]["min_span_us"]
-               == sc.BIMODALITY_MIN_SPAN_US
-               and np.isfinite(_lic_short["bimodality_ambient"]))
-    check_true("with the span declared, the floor reason passes, the flag "
-               "clears and the other reasons are unchanged",
-               _lic_span["reasons"]["pool_spans_calibration_duration"]
-               and not _lic_span["bimodality_undetermined"]
-               and {k: v for k, v in _lic_span["reasons"].items()
-                    if k != "pool_spans_calibration_duration"}
-               == {k: v for k, v in _lic_short["reasons"].items()
-                   if k != "pool_spans_calibration_duration"})
-    from pyrometer import batch as _batch_mod
-    _fail_short = _batch_mod._failing(_lic_short)
-    check_true("batch names the floor reason, and a failing bimodality leg "
-               "below the floor as undetermined rather than failed",
-               "pool_spans_calibration_duration" in _fail_short
-               and ("no_bimodal_driven_component" not in _fail_short
-                    or "no_bimodal_driven_component(undetermined)"
-                    in _fail_short)
-               and "no_bimodal_driven_component(undetermined)" in
-               _batch_mod._failing(dict(
-                   _lic_short, reasons=dict(
-                       _lic_short["reasons"],
-                       no_bimodal_driven_component=False))))
+               and _lic_short["diagnostics"]["span_us"] == _lic_short["span_us"]
+               and np.isfinite(_lic_short["diagnostics"]["bimodality_ambient"]))
+    # the two calls draw the shape statistics from one advancing stream, so
+    # the class is compared as the warning reads it (mixture or not), as the
+    # retired check compared the non-span reasons
+    check_true("with the span declared, the flag clears and the warning's "
+               "readings are unchanged",
+               not _lic_span["diagnostics"]["bimodality_undetermined"]
+               and (_lic_span["diagnostics"]["shape_class"] == "mixture")
+               == (_lic_short["diagnostics"]["shape_class"] == "mixture")
+               and np.allclose([q["Q_het"] for q in _lic_span["diagnostics"]["Q_het_dwell"]],
+                               [q["Q_het"] for q in _lic_short["diagnostics"]["Q_het_dwell"]],
+                               rtol=0.0, atol=0.0, equal_nan=True)
+               and (_lic_span["warning"] is None) == (_lic_short["warning"] is None))
+    _moved = False
+    try:
+        _lic_short["bimodality_ambient"]
+    except KeyError as _e_mv:
+        _moved = "diagnostics" in str(_e_mv)
+    check_true("a key that moved into the diagnostics block says where it went",
+               _moved)
 
     print()
     print("--- ordered-replay channel: the record, on a synthetic replay "
@@ -2588,8 +2674,9 @@ else:
                len(rep["phase_us"]) == len(rep["phase_u"])
                == len(rep["phase_weight"]) == rep["n_phase_bins"]
                and abs(sum(rep["phase_weight"]) - 1.0) < 1e-9)
-    check_true("segment verdict attached as context (it decides nothing)",
-               rep["segment"]["passed"] in (True, False)
+    check_true("segment reading attached as context (it decides nothing)",
+               rep["segment"]["undetermined"] in (True, False)
+               and "passed" not in rep["segment"]
                and "bimodality_ambient" in rep["segment"])
     try:
         timeseries.ordered_width_report(
@@ -2646,27 +2733,24 @@ else:
     _ts2 = benchmark.time_stream(_va2, dt_us=_dt2, t0_us=float(_tr2[0]))
     # the same named stream for both calls: the shape statistics draw from
     # it, and the point of the check is that they do not move with the path
-    _lic_d = sc.license_condition(_vr2, _tr2, M_DA,
+    _lic_d = sc.diagnose_condition(_vr2, _tr2, M_DA,
                                   rng.stream("check-public-two-streams-lic"),
                                   drive_axis=0,
                                   span_us=sc.BIMODALITY_MIN_SPAN_US,
                                   metric_kwargs=dict(n_blocks=10, n_boot=30,
                                                      n_gas=2, n_null=3))
-    _lic_t = sc.license_condition(_vr2, _tr2, M_DA,
+    _lic_t = sc.diagnose_condition(_vr2, _tr2, M_DA,
                                   rng.stream("check-public-two-streams-lic"),
                                   drive_axis=0,
                                   span_us=sc.BIMODALITY_MIN_SPAN_US,
                                   metric_kwargs=dict(n_blocks=10, n_boot=30,
                                                      n_gas=2, n_null=3),
                                   timestep=_ts2)
-    check_true("license_condition names its path and the ceiling it judged "
-               "against",
-               _lic_d["ambient_path"] == physics.AMBIENT_PATH_DEWEIGHTED
-               and _lic_d["gates"]["max_bimodality"]
-               == sc.BIMODALITY_LICENCE_MAX
-               and _lic_t["ambient_path"] == physics.AMBIENT_PATH_TIME
-               and _lic_t["gates"]["max_bimodality"]
-               == sc.BIMODALITY_LICENCE_MAX_TIME
+    # Until task 231 each record also named the ceiling it was judged
+    # against (1.2 / 1.23); the ceilings left the package (task 230).
+    check_true("diagnose_condition names its path",
+               _lic_d["diagnostics"]["ambient_path"] == physics.AMBIENT_PATH_DEWEIGHTED
+               and _lic_t["diagnostics"]["ambient_path"] == physics.AMBIENT_PATH_TIME
                and _lic_t["n_ambient_rows"] == _va2.shape[0]
                and abs(_lic_t["ess_frac"] - 1.0) < 1e-12)
     check("  T_amb_E, time stream vs de-weighted", _lic_t["T_amb_E"],
@@ -2705,23 +2789,19 @@ else:
     _wr_d = timeseries.window_report(_vr2, _tr2, M_DA, hc, window_us=_w3,
                                      drive_axis=0, n_ens=500, n_steps=2000,
                                      n_shards=4, label="check-public-wr-d",
-                                     segment=_tsm.segment_gate(
+                                     segment=_tsm.segment_diagnostics(
                                          _vr2, g, drive_axis=0))
     _wr_t = timeseries.window_report(_vr2, _tr2, M_DA, hc, window_us=_w3,
                                      drive_axis=0, n_ens=500, n_steps=2000,
                                      n_shards=4, label="check-public-wr-t",
                                      timestep=_ts2)
     check_true("window_report: every window on the time path says so, the "
-               "segment verdict is the time stream's against its ceiling",
+               "segment reading is the time stream's",
                _wr_t["settings"]["ambient_path"] == physics.AMBIENT_PATH_TIME
                and all(w["ambient_path"] == physics.AMBIENT_PATH_TIME
                        for w in _wr_t["windows"])
                and _wr_t["segment"]["ambient_path"]
                == physics.AMBIENT_PATH_TIME
-               and _wr_t["segment"]["bimodality_max"]
-               == sc.BIMODALITY_LICENCE_MAX_TIME
-               and _wr_t["settings"]["bimodality_max"]
-               == sc.BIMODALITY_LICENCE_MAX_TIME
                and all(w["ambient_path"] == physics.AMBIENT_PATH_DEWEIGHTED
                        for w in _wr_d["windows"])
                and all(w["n_ambient_rows"] > 0 and w["ambient_ess_frac"] == 1.0
@@ -2968,6 +3048,30 @@ check_true("an empty CLOCK window is refused",
                **dict(_bq_base, clock_lo_us=501.0))))
 check_true("the column list carries every shared parameter",
            all(p in batch.COLUMNS for p in batch.PARAMS))
+# A CSV written before task 231 (licensed / failing_gates / shape_verdict)
+# still reads, its retired columns renamed; a queue will not append to it.
+_v1_tmp = tempfile.mkdtemp(prefix="pyrometer-csv-v1-")
+try:
+    _v1_csv = os.path.join(_v1_tmp, "old.csv")
+    _v1_row = {c: "" for c in batch.COLUMNS_V1}
+    _v1_row.update(file="a.txt.gz", status="ok", licensed="no",
+                   failing_gates="no_bimodal_driven_component",
+                   shape_verdict="coherent")
+    with open(_v1_csv, "w", encoding="utf-8", newline="") as _fh:
+        _fh.write(",".join(batch.COLUMNS_V1) + "\n")
+        _fh.write(",".join(_v1_row[c] for c in batch.COLUMNS_V1) + "\n")
+    _v1_read = batch.read_csv(_v1_csv)
+    _v1_refused = _refuses(lambda: batch.read_csv(_v1_csv, current_only=True))
+finally:
+    shutil.rmtree(_v1_tmp, ignore_errors=True)
+check_true("a pre-change batch CSV reads with its retired columns renamed, "
+           "and a queue refuses to append to it",
+           len(_v1_read) == 1 and _v1_read[0]["legacy_licensed"] == "no"
+           and _v1_read[0]["legacy_failing_gates"] == "no_bimodal_driven_component"
+           and _v1_read[0]["shape_class"] == "coherent"
+           and "licensed" not in _v1_read[0] and _v1_refused
+           and set(batch.COLUMNS_V1) - set(batch.COLUMNS)
+           == {"licensed", "failing_gates", "shape_verdict"})
 
 if not _HAVE_EXTERNAL:
     SKIPPED.append("batch queue run skipped -- needs external/GetIonSPA. "
@@ -3012,13 +3116,16 @@ else:
                    _g.get("tier") == "2" and _g.get("dT_sys_lo_K", "") != ""
                    and float(_g["dT_sys_lo_K"]) < float(_g["dT_sys_hi_K"])
                    < 0.0)
-        check_true("T_u, T_amb_E and the spread are finite; the licence "
-                   "names what failed",
+        # Until task 231 the row carried `licensed` and `failing_gates`;
+        # since then its diagnostics, which gate nothing.
+        check_true("T_u, T_amb_E and the spread are finite; the row carries "
+                   "its diagnostics",
                    all(np.isfinite(float(_g.get(k, "nan"))) for k in
-                       ("T_u_K", "T_amb_E_K", "sigma_T_spread_K"))
-                   and _g.get("licensed") in ("yes", "no")
-                   and (_g.get("licensed") == "yes")
-                   == (_g.get("failing_gates") == ""))
+                       ("T_u_K", "T_amb_E_K", "sigma_T_spread_K",
+                        "bimodality_ambient"))
+                   and _g.get("shape_class") in ("boltzmann", "coherent", "mixture")
+                   and _g.get("bimodality_undetermined") in ("yes", "no")
+                   and "diagnostics_warning" in _g and "licensed" not in _g)
         # Fix the bad file, rerun: the finished row is skipped, the error
         # retried, and the superseded error row compacted away.
         shutil.copy(_bq_src, _bq_bad)
@@ -3082,7 +3189,7 @@ for _name in _unresolved:
 # docs/: every value a public doc quotes from a constant still equals it. The
 # marker form is stated in docs/reported-quantities.md's header: a number (or
 # "A to B"), optionally a unit or %, then the constant's name in parentheses,
-# e.g. 1.2 (`pyrometer.sc.BIMODALITY_LICENCE_MAX`). Subscripts and attributes
+# e.g. 3200 us (`pyrometer.sc.BIMODALITY_MIN_SPAN_US`). Subscripts and attributes
 # after the name are allowed (`...CORRECTION_TIERS[0].leaves`). Compared at the
 # precision printed; a range against a pair or a sequence's min and max; a
 # whole number against a non-text collection's length; anything else by
@@ -3319,14 +3426,18 @@ else:
         check_true("every temperature cell produced a finite number "
                    "({} T_u readings)".format(len(_nums)),
                    bool(_nums) and all(np.isfinite(float(x)) for x in _nums))
-        # The 2+ file reaches tier 3 on its sidecar, whose licence is the one
-        # of record; the live licence on the short pool is shown beside it.
-        check_true("the walkthrough reports at tier 3 on the licence of record",
+        # The 2+ file reaches tier 3 on its sidecar's measured f; the live
+        # diagnostics on the short pool are shown beside the ones of record.
+        # Until task 231 this read "the licence of record".
+        check_true("the walkthrough reports at tier 3 on its measured f, its "
+                   "diagnostics live and of record, and the ordered width",
                    not _missing(_text, (
                        "PRIMARY, tier 3 (per-condition self-consistent)",
                        "reported at tier 3 (per-condition self-consistent)",
-                       "licence of record, from the sidecar: True",
-                       "live licence, on this file's own")))
+                       "diagnostics of record, from the sidecar",
+                       "live diagnostics, on this file's own",
+                       "undetermined: 436 us < 3200 us",
+                       "ordered width at this condition (sc.ORDERED_WIDTHS): 1.94")))
         check_true("its tier-2 companion value is printed beside the tier-3 "
                    "one", "the same, at tier 2 -- its companion value" in _text)
 
@@ -3369,10 +3480,14 @@ else:
                    not _missing(_text, (
                        "1. T_u", "tier 3 (per-condition self-consistent)",
                        "tier 2 (recoil-corrected exogenous)")))
-        check_true("the 1+ contrast is refused its width and the 2+ file is "
-                   "not", not _missing(_text, (
-                       "width    not licensed (ambient bimodality",
-                       "width    licensed: sigma_u/sigma_B")))
+        # Until task 231 the 1+ contrast was refused its width; since task
+        # 230 both report the i.i.d. width as a control, the bimodality beside.
+        check_true("both files report the i.i.d. width as a control, each "
+                   "with its drive-axis bimodality beside it",
+                   not _missing(_text, (
+                       "width    i.i.d. sigma_u/sigma_B",
+                       "drive-axis bimodality 1.00 of record",
+                       "(undetermined)")))
         check_true("the one-tier demonstration: the mixed table resolves to "
                    "tier 2, tier 3 is refused, the 2+ file alone reaches it",
                    not _missing(_text, (
@@ -3393,8 +3508,8 @@ else:
     print()
     print("--- the tier-3 notebook, executed end to end " + "-" * 28)
     # docs/tier3-guide.md's steps: the shipped file read by a dry run, a
-    # synthetic stand-in licensed and measured at toy size through the
-    # driver, the toy sidecar stamped, and the shipped sidecar at tier 3.
+    # synthetic stand-in read and measured at toy size through the driver,
+    # the toy sidecar stamped, and the shipped sidecar at tier 3.
     _t0_t3nb = _time.time()
     _nb_err, _text = _run_notebook(_NB_PATHS["tier3"])
     check_true("every tier-3 notebook cell runs", _nb_err is None)
@@ -3413,7 +3528,8 @@ else:
         # task 230 it prints the shape class and the reading behind it.
         check_true("the stand-in reads boltzmann in the dry run and its production "
                    "cost printed", not _missing(_text, (
-                       "synthetic: shape class boltzmann", "licensed True",
+                       "synthetic: shape class boltzmann",
+                       "shape class boltzmann on the de-weighted collision stream",
                        "serial 39.9 min on one core")))
         check_true("the toy measurement writes a sidecar stamped toy-size, and "
                    "a second call is refused", not _missing(_text, (
