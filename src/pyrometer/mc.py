@@ -772,20 +772,19 @@ def resolve_tier(cases, tier="auto"):
     in-domain case) and its reason says so; the returned dict carries
     `domain_warnings`, `{case: warning}`, and when the set resolves to tier 3
     with any of them a single `UserWarning` is raised for the call.
+
+    Every measured correction reaches tier 3 (lab record, task 230: measured
+    means applied); a case without one is tier 2 because nothing was
+    measured. `sc.diagnostics_warning` (shape class `mixture`, or `Q_het` at
+    the longest dwell window above threshold) follows the domain warning's
+    pattern: per case as `diagnostics_warning`, for the set as
+    `diagnostics_warnings`, and one `UserWarning` per call at tier 3. It never
+    refuses.
     """
     import warnings
     from . import physics, sc
     cases = list(cases)
     per_case = {}
-    zone_reason = ("undetermined: onset zone, realization-dependent "
-                   "(lab record, task 124)")
-    refused = {}
-    for key, rec in sc.REALIZATION_REFUSED.items():
-        for name in (key,) + tuple(rec.get("datasets", ())):
-            refused[name] = ("refused: {} of {} realizations licensed, replication "
-                             "{} (lab record, task 171)".format(
-                                 sum(rec["licensed"]), rec["n"],
-                                 rec["replication"]))
     geometries = {}
     for c in cases:
         if c is None:
@@ -800,24 +799,20 @@ def resolve_tier(cases, tier="auto"):
             .format(sorted(geometries), geometries))
     for c in cases:
         c, corr = _case_correction(c)
-        in_zone = (c in sc.ONSET_ZONE_REALIZATION_DEPENDENT
-                   or (corr is not None
-                       and corr.licence.get(sc.ONSET_ZONE_REASON, False)))
         dom = None if corr is None else corr.domain_warning
-        if corr is None and c in refused:
-            per_case[c] = {"available": 2, "reason": refused[c]}
-        elif corr is None:
-            per_case[c] = {"available": 2, "reason": "no measured correction"
-                           + ("; " + zone_reason if in_zone else "")}
-        elif not corr.licensed:
-            per_case[c] = {"available": 2,
-                           "reason": zone_reason if in_zone else "not licensed"}
+        diag = None if corr is None else corr.diagnostics_warning
+        if corr is None:
+            per_case[c] = {"available": 2, "reason": "no measured correction"}
         else:
-            per_case[c] = {"available": 3, "reason": "licensed and measured"
-                           + ("; " + dom if dom else "")}
+            per_case[c] = {"available": 3, "reason": "measured" + "".join(
+                "; " + w for w in (dom, diag) if w)}
         per_case[c]["domain_warning"] = dom
+        per_case[c]["diagnostics_warning"] = diag
     domain_warnings = {c: d["domain_warning"] for c, d in per_case.items()
                        if d["domain_warning"]}
+    diagnostics_warnings = {c: d["diagnostics_warning"]
+                            for c, d in per_case.items()
+                            if d["diagnostics_warning"]}
     reachable = min([d["available"] for d in per_case.values()], default=2)
 
     if tier == "auto":
@@ -854,9 +849,15 @@ def resolve_tier(cases, tier="auto"):
         warnings.warn("reported at tier 3 outside the validated domain: "
                       + "; ".join("{}: {}".format(c, w) for c, w
                                   in domain_warnings.items()), stacklevel=2)
+    if level >= 3 and diagnostics_warnings:
+        warnings.warn("reported at tier 3 on a condition the diagnostics flag: "
+                      + "; ".join("{}: {}".format(c, w) for c, w
+                                  in diagnostics_warnings.items()),
+                      stacklevel=2)
     return {"level": level, "requested": tier, "per_case": per_case,
             "reachable": reachable, "fallback_reason": reason,
-            "domain_warnings": domain_warnings}
+            "domain_warnings": domain_warnings,
+            "diagnostics_warnings": diagnostics_warnings}
 
 
 def apply_tier(T_u, case=None, tier="auto", T_u_ci95=None, T_gas=T_GAS,
@@ -911,6 +912,7 @@ def apply_tier(T_u, case=None, tier="auto", T_u_ci95=None, T_gas=T_GAS,
         msgs = [m for m in (corr.domain_warning,
                             applied and "applied: " + applied) if m]
         rec["domain_warning"] = " | ".join(msgs) if msgs else None
+        rec["diagnostics_warning"] = corr.diagnostics_warning
     else:
         rec["T_u"] = float(T_u)
         rec["dT_correction_K"] = 0.0
@@ -921,6 +923,7 @@ def apply_tier(T_u, case=None, tier="auto", T_u_ci95=None, T_gas=T_GAS,
             -excess * f / (1.0 + f) for f in sc.BAND)
         rec["systematic_note"] = sc.BAND_NOTE
         rec["domain_warning"] = None
+        rec["diagnostics_warning"] = None
     return rec
 
 

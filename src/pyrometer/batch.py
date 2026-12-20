@@ -40,8 +40,8 @@ The recipe, per file:
    the recorded pool, the ambient legs on the same path as step 2), which
    also gives `T_amb_E` with its contiguous-block bootstrap sd.
 
-A failed licence still gets a `T_u`: the licence gates width claims
-(`sigma_T`, and anything built on a canonical internal width), not the mean.
+The licence record gates nothing (lab record, task 230): its legs are
+reported, and every row gets its `T_u` and `sigma_T`.
 
 **N2 only.** Every call above is the N2 branch; any other gas is refused.
 
@@ -85,8 +85,8 @@ Columns of the CSV, in order (`COLUMNS`):
                       at tier 3, where a measured correction replaces it
   sigma_T_spread_K  ion-to-ion spread of the internal temperature,
                       sigma_u / C(T). **A spread, not a standard error of
-                      `T_u`**, and a width claim: quotable only on a licensed
-                      row
+                      `T_u`**, from the i.i.d. width: the ion's own
+                      time-ordered width is wider (`sc.ORDERED_WIDTHS`)
   T_amb_E_K         ambient mean-relative-energy temperature, K
   T_amb_E_sd_K      its contiguous-block bootstrap sd, K
   licensed          `yes` if every licence gate passed, else `no`

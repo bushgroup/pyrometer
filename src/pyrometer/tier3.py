@@ -44,8 +44,11 @@ axis and frequency are arguments. Where a file carries one and the caller
 passes it too, the two must agree or the call is refused.
 
 Refusals are `Refusal` exceptions with a named `reason` (`REFUSALS`), raised
-before any Monte Carlo runs. An unlicensed condition is not a refusal: the
-call returns its licence with `correction` None, and writes nothing.
+before any Monte Carlo runs. Nothing the diagnostics read refuses (lab
+record, task 230): on shape class `mixture` or a high longest-window `Q_het`
+the call warns (`sc.diagnostics_warning`) and still measures. A plateau
+shorter than `sc.BIMODALITY_MIN_SPAN_US` is measured too; its bimodality
+reading is marked undetermined.
 
 What this does not change. The licence is N2 by construction
 (`sc.license_condition`); the measurement runs in the file's own bath and
@@ -78,9 +81,6 @@ REFUSALS = {
     "plateau_unknown": "the plateau is not a workbench segment of this file "
                        "or not a window (lo, hi) with hi > lo",
     "plateau_empty": "no collision rows fall inside the plateau",
-    "plateau_shorter_than_bimodality_floor":
-        "the plateau is shorter than sc.BIMODALITY_MIN_SPAN_US, so the "
-        "licence's bimodality leg is undetermined",
     "drive_frequency_unknown": "neither the file (condition block "
                                "drive_omega_rad_s) nor the call gives the "
                                "drive's frequency, so the drive cannot be "
@@ -279,10 +279,6 @@ def inventory(path, plateau, *, omega_rad_s=None, drive_axis=None, gas=None,
                          "name": plateau if isinstance(plateau, str) else None}
     span = hi - lo
     inp["span_us"] = {"value": span, "from": "the plateau's length"}
-    if span < sc.BIMODALITY_MIN_SPAN_US - 1e-6:
-        raise Refusal("plateau_shorter_than_bimodality_floor",
-                      "{:g} us < {:g} us".format(span,
-                                                 sc.BIMODALITY_MIN_SPAN_US))
 
     ax, src = _pick("drive_axis", drive_axis, cond.get(DRIVE_AXIS_KEY),
                     "condition." + DRIVE_AXIS_KEY, parse=_axis,
@@ -350,12 +346,11 @@ def measure_trajectory(path, plateau, *, omega_rad_s=None, drive_axis=None,
                        label=None, run_sizes=None, n_shards=None, workers=1,
                        dry_run=False, sidecar=True, source=None,
                        metric_kwargs=None, verbose=True):
-    """A trajectory file and its plateau in; a licence and, when licensed, a
-    measured `Correction` (written as a sidecar) out.
+    """A trajectory file and its plateau in; its diagnostics and a measured
+    `Correction` (written as a sidecar) out.
 
     `path` is a `pyrometer.traj` collision file or its time-stream companion.
-    `plateau` is a workbench segment name (`"clock"`) or `(lo, hi)` in us; it
-    must be at least `sc.BIMODALITY_MIN_SPAN_US` long. `omega_rad_s` and
+    `plateau` is a workbench segment name (`"clock"`) or `(lo, hi)` in us. `omega_rad_s` and
     `drive_axis` ("vx"/"vy"/"vz" or 0/1/2) are needed unless the file
     carries them (the module docstring's table says where every input comes
     from). `gas`, `T_gas`, `hc` / `hc_profile` override nothing the file
@@ -381,8 +376,9 @@ def measure_trajectory(path, plateau, *, omega_rad_s=None, drive_axis=None,
     False writes nothing; an existing sidecar is a refusal, raised before
     anything runs, never an overwrite.
 
-    Returns a dict: `licence`, `correction` (None when dry-run or
-    unlicensed), `detail` (`measure_correction`'s), `sidecar` (the path
+    Returns a dict: `licence` (the condition record),
+    `diagnostics_warning` (`sc.diagnostics_warning`, None unless a trigger
+    fires), `correction` (None on a dry run), `detail` (`measure_correction`'s), `sidecar` (the path
     written, or None), `inputs` (the inventory), `cost`, `clock`
     (`sc.condition_clock` of the plateau), `wall_s` by stage.
     """
@@ -490,21 +486,23 @@ def measure_trajectory(path, plateau, *, omega_rad_s=None, drive_axis=None,
     result = {"path": cpath, "case": case, "licence": lic, "correction": None,
               "detail": None, "sidecar": None, "inputs": inp, "cost": cost,
               "clock": clock, "wall_s": wall, "dry_run": bool(dry_run)}
+    result["diagnostics_warning"] = sc.diagnostics_warning(
+        lic["verdict"], lic["Q_het_longest_window"])
     if verbose:
-        print("{}: {} -- T_u {:.2f} K, T_amb_E {:.2f} +/- {:.2f} K, "
-              "omega/nu_drag {:.3f} ({})".format(
-                  case, "LICENSED" if lic["licensed"] else "NOT LICENSED",
+        print("{}: shape class {}, Q_het(longest dwell window) {:.2g}, "
+              "drive-axis bimodality {:.3f}{} -- T_u {:.2f} K, T_amb_E "
+              "{:.2f} +/- {:.2f} K, omega/nu_drag {:.3f} ({})".format(
+                  case, lic["verdict"], lic["Q_het_longest_window"],
+                  lic["bimodality_ambient"],
+                  " (undetermined: pool shorter than {:g} us)".format(
+                      sc.BIMODALITY_MIN_SPAN_US)
+                  if lic["bimodality_undetermined"] else "",
                   T_u, lic["T_amb_E"], lic["sd_T_amb_E"],
                   lic["omega_over_nu_drag"], lic["ambient_path"]), flush=True)
-        for reason, ok in lic["reasons"].items():
-            if not ok:
-                print("  fails {}".format(reason), flush=True)
-    if dry_run or not lic["licensed"]:
+    if dry_run:
         result["wall_s"]["total"] = time.time() - t_start
         if verbose:
-            print(format_cost(cost) if lic["licensed"] else
-                  "{}: no correction; report it at tier 2 with the band as a "
-                  "stated systematic".format(case), flush=True)
+            print(format_cost(cost), flush=True)
         return result
 
     if verbose:

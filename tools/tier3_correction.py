@@ -7,12 +7,14 @@
 The drive axis and frequency come from the file when its condition block
 carries them (`drive_axis`, `drive_omega_rad_s`) and are required otherwise.
 The sidecar goes beside the trajectory as `<stem>.correction.json`; an
-existing one is never overwritten. `--dry-run` stops after the licence and
-the cost estimate. A thin wrapper around `pyrometer.tier3.measure_trajectory`
+existing one is never overwritten. `--dry-run` stops after the diagnostics
+and the cost estimate. A thin wrapper around `pyrometer.tier3.measure_trajectory`
 (lab record, task 226); its docstring says where every input comes from.
 
-Exit status: 0 measured (or a licensed dry run), 2 refused (the reason is
-printed), 3 not licensed (no sidecar; report the condition at tier 2).
+Exit status: 0 measured (or a dry run), 2 refused (the reason is printed).
+Nothing the diagnostics read is a refusal (lab record, task 230): a
+condition they flag is measured, and the warning is printed and kept with
+the result.
 """
 
 import argparse
@@ -88,8 +90,6 @@ def main(argv=None, **overrides):
     except tier3.Refusal as e:
         print("REFUSED " + str(e), file=sys.stderr, flush=True)
         return 2, None
-    if not res["licence"]["licensed"]:
-        return 3, res
     return 0, res
 
 

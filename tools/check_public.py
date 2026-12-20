@@ -147,21 +147,34 @@ check_true("every stored correction is stamped, and an unlicensed one says why",
                c.source and c.licence
                and (c.licensed or c.licence.get(sc.ONSET_ZONE_REASON))
                for c in sc.CORRECTIONS.values()))
-# The onset zone (lab record, tasks 124 and 130): its stored conditions keep their
-# measurement and lose their licence, its refused ones carry no entry, and
-# both resolve to tier 2 with the reason named rather than "not licensed".
+# The onset zone (lab record, tasks 124 and 130): since task 230 a stored f
+# there is applied like any other (measured means applied) -- tier 3, its
+# replication numbers kept as data -- and a volt with no stored f is tier 2
+# because nothing was measured. Until task 231 the stored ten read tier 2.
 _zone = sorted(sc.ONSET_ZONE_REALIZATION_DEPENDENT)
-check_true("the onset zone is capped at tier 2 with its reason named",
+check_true("the onset zone: a stored f reaches tier 3, an unmeasured volt is "
+           "tier 2 for want of one",
            bool(_zone) and all(
-               mc.resolve_tier([k])["level"] == 2
-               and "realization-dependent" in
-               mc.resolve_tier([k])["per_case"][k]["reason"]
+               mc.resolve_tier([k])["level"] == (3 if k in sc.CORRECTIONS else 2)
+               and mc.resolve_tier([k])["per_case"][k]["reason"]
+               == ("measured" if k in sc.CORRECTIONS else "no measured correction")
                for k in _zone)
-           and all(not sc.CORRECTIONS[k].licensed
-                   and sc.CORRECTIONS[k].licence["replication"]["n"] >= 4
+           and all(sc.CORRECTIONS[k].licence["replication"]["n"] >= 4
                    for k in _zone if k in sc.CORRECTIONS)
-           and all(sc.CORRECTIONS[k].licensed for k in sc.measured_cases())
-           and not set(_zone) & set(sc.measured_cases()))
+           and set(sc.measured_cases()) == set(sc.CORRECTIONS) - set(
+               k for k in sc.CORRECTIONS if sc.geometry_of(k) != "stock")
+           and sum(k in sc.CORRECTIONS for k in _zone) == 10)
+# The one warning left of the retired verdict (lab record, task 230): shape
+# class mixture or Q_het at the longest dwell window above threshold. No
+# stored entry raises it; each trigger alone does; it never refuses.
+_wq = sc.Q_HET_LICENCE_MAX
+check_true("diagnostics_warning: no store entry warns; each trigger alone fires",
+           all(c.diagnostics_warning is None for c in sc.CORRECTIONS.values())
+           and sc.diagnostics_warning("mixture", 0.0) is not None
+           and sc.diagnostics_warning("coherent", 1.01 * _wq) is not None
+           and sc.diagnostics_warning("coherent", _wq) is None
+           and sc.diagnostics_warning("boltzmann", float("nan")) is None
+           and sc.diagnostics_warning("coherent", None) is None)
 check_true("every stored correction reduces the excess",
            all(T_GAS < c.apply(600.0) < 600.0 for c in sc.CORRECTIONS.values()))
 check_true("stored uncertainties are smaller than the corrections",
@@ -196,11 +209,13 @@ check_true("ordered_width resolves a case and defaults for an unmeasured one",
 # never spans two geometries, and the hold region's ordered widths are its own.
 from pyrometer import data as _data_g   # noqa: E402
 _hold = sorted(k for k in sc.CORRECTIONS if sc.geometry_of(k) == "hold")
-check_true("store by geometry: 28 stock and 42 hold entries; 18 and 38 licensed",
+# measured_cases: 18 and 38 until task 231, the licensed subset; every
+# stored f since (lab record, task 230).
+check_true("store by geometry: 28 stock and 42 hold entries, all reachable",
            len(sc.CORRECTIONS) - len(_hold) == 28 and len(_hold) == 42
            and sc.measured_cases() == sc.measured_cases("stock")
-           and len(sc.measured_cases("stock")) == 18
-           and len(sc.measured_cases("hold")) == 38
+           and len(sc.measured_cases("stock")) == 28
+           and len(sc.measured_cases("hold")) == 42
            and all(k.startswith("hold-") and sc.CORRECTIONS[k].geometry == "hold"
                    for k in _hold)
            and not any(k.startswith("hold-") for k in sc.measured_cases("stock")))
@@ -229,17 +244,18 @@ check_true("hold 39 V: licensed by replication, stored, the set at tier 3; nothi
            and sc.HOLD_REPLICATED["hold-BK-sweep-39V"]["f_w_3200us"] <= 1 / 9
            and sc.REALIZATION_REFUSED == {}
            and _r39["level"] == 3)
-# The onset zone's f at 43-46 V (lab record, task 190): stored, unlicensed, the
-# mean of two realizations; a set holding one falls back to tier 2 together.
+# The onset zone's f at 43-46 V (lab record, task 190): stored, the mean of
+# two realizations, flagged unlicensed by the retired verdict; since task 230
+# a set holding one is at tier 3 (tier 2 until task 231).
 _zone = ["hold-BK-sweep-{}V".format(v) for v in (43, 44, 45, 46)]
 _rz = mc.resolve_tier(["hold-BK-sweep-35V", "hold-BK-sweep-44V"])
-check_true("hold zone 43-46 V: f stored unlicensed with both realizations; the set at tier 2",
+check_true("hold zone 43-46 V: f stored with both realizations; the set at tier 3",
            all(k in sc.CORRECTIONS and not sc.CORRECTIONS[k].licensed
                and sc.CORRECTIONS[k].licence.get(sc.ONSET_ZONE_REASON) is True
                and set(sc.CORRECTIONS[k].licence["realizations"]) == {"r0", "r1"}
                for k in _zone)
            and sc.correction("BK-hold 44Vgact r1") is sc.CORRECTIONS["hold-BK-sweep-44V"]
-           and _rz["level"] == 2)
+           and _rz["level"] == 3)
 # Ordered widths on the hold region (lab record, tasks 176 and 190): 31 cases,
 # all accepted, with the same band and control bounds as the stock entries;
 # each one with a stock counterpart agrees with it (|z| < 2.6), and the 2+
@@ -338,8 +354,9 @@ check_true("a sidecar alone reaches tier 3; beside an unmeasured member the "
            _r1["level"] == 3 and "outside-the-store" in _r1["per_case"]
            and _res["level"] == 2 and {r["tier"] for r in _rows} == {2})
 _unl = sc.Correction.from_dict(dict(_obj.to_dict(), case="u", licensed=False))
-check_true("an unlicensed sidecar cannot reach tier 3",
-           mc.resolve_tier([_unl])["level"] == 2)
+# Until task 231 such a sidecar read tier 2; measured means applied (task 230).
+check_true("a sidecar marked unlicensed reaches tier 3; the flag gates nothing",
+           mc.resolve_tier([_unl])["level"] == 3)
 
 print()
 print("--- time-resolved reporting: tier cap, gates, clock " + "-" * 22)
@@ -399,8 +416,12 @@ check_true("a fully coherent segment fails the licence gate",
            not _seg_co["passed"])
 _gates_co, _, _ = timeseries.window_gates(v_co[:5000], g, _seg_co,
                                           drive_axis=0)
-check_true("a window of an exposed segment fails the bimodality gate",
-           "bimodality" in _gates_co["failed"])
+# Until task 231 such a window failed a "bimodality" gate; since task 230 the
+# segment's reading travels as a diagnostic and fails nothing.
+check_true("a window of a bimodal segment passes, carrying the segment's reading",
+           _gates_co["passed"] and not _gates_co["failed"]
+           and _gates_co["thresholds"]["segment_bimodality"]
+           == _seg_co["bimodality_ambient"])
 _gates_thin, _v_thin, _ = timeseries.window_gates(v_th[:100], g, _seg_th,
                                                   drive_axis=0)
 check_true("a thin window fails min_events and skips the resample",
@@ -1971,12 +1992,19 @@ else:
                                      "mc_ens": sc.MC_ENS, "mc_steps": sc.MC_STEPS,
                                      "track_n": sc.TRACK_N,
                                      "track_every": sc.TRACK_EVERY})
+    # Until task 231 an unlicensed record was refused here ("not licensed");
+    # since task 230 a flagged one is measured and the warning raised.
+    import warnings as _warn_mc
+    with _warn_mc.catch_warnings(record=True) as _wl_mc:
+        _warn_mc.simplefilter("always")
+        _cw, _ = sc.measure_correction(
+            "toy-flagged", dict(_lic_t3, licensed=False, verdict="mixture"),
+            hc, M_DA, 480.0, _streams, run_sizes=_TOY, verbose=False)
+    check_true("measure_correction measures a flagged condition and warns once",
+               np.isfinite(_cw.f) and _cw.diagnostics_warning is not None
+               and sum("shape class mixture" in str(w.message)
+                       for w in _wl_mc) == 1)
     for _name, _call in (
-            ("an unlicensed condition",
-             lambda: sc.measure_correction(
-                 "toy-unlicensed", dict(_lic_t3, licensed=False, reasons=dict(
-                     _lic_t3["reasons"], Q_het_below_licence=False)),
-                 hc, M_DA, 480.0, _streams, run_sizes=_TOY, verbose=False)),
             ("a licence without a placement",
              lambda: sc.measure_correction("toy-unplaced", _lic_np, hc, M_DA,
                                            480.0, _streams, run_sizes=_TOY,
@@ -1990,8 +2018,7 @@ else:
             check_true("measure_correction refuses " + _name, False)
         except ValueError as _e:
             check_true("measure_correction refuses " + _name,
-                       {"an unlicensed condition": "not licensed",
-                        "a licence without a placement": "omega/nu_drag",
+                       {"a licence without a placement": "omega/nu_drag",
                         "an unknown run-size key": "run_sizes"}[_name] in str(_e))
     _toy_tmp = tempfile.mkdtemp(prefix="pyrometer-toy-sidecar-")
     try:
@@ -2136,23 +2163,25 @@ else:
             except tier3.Refusal as _e:
                 return _e.reason
             return None
-        check_true("the shipped example is refused by name: its plateau is "
-                   "shorter than the bimodality floor, dry run or not",
-                   _refusal(lambda: tier3.measure_trajectory(
-                       _ex_pq, "steady", drive_axis="vy", omega_rad_s=1e6,
-                       dry_run=True, verbose=False))
-                   == "plateau_shorter_than_bimodality_floor"
-                   and _refusal(lambda: tier3.measure_trajectory(
-                       _ex_pq, "steady", drive_axis="vy", omega_rad_s=1e6,
-                       verbose=False))
-                   == "plateau_shorter_than_bimodality_floor")
-        with _ctxl.redirect_stderr(_io.StringIO()) as _err_ex:
-            _rc_ex, _ = _t3cli.main([_ex_pq, "--plateau", "steady", "--drive-axis",
-                                     "vy", "--drive-hz", "1e5", "--quiet"])
-        check_true("the script exits 2 on the example and prints the reason",
-                   _rc_ex == 2 and "plateau_shorter_than_bimodality_floor"
-                   in _err_ex.getvalue()
+        # Until task 231 the example's 436 us plateau was refused by name
+        # (plateau_shorter_than_bimodality_floor); since task 230 a short pool
+        # leaves the bimodality reading undetermined and refuses nothing.
+        _tu_small = {"n_ens": 64, "n_steps": 400}
+        _dry_ex = tier3.measure_trajectory(
+            _ex_pq, "steady", drive_axis="vy", omega_rad_s=1e6, dry_run=True,
+            verbose=False, T_u_sizes=_tu_small)
+        check_true("the shipped example is not refused: a dry run reads it, its "
+                   "bimodality undetermined on a 436 us pool, nothing written",
+                   _dry_ex["correction"] is None
+                   and _dry_ex["licence"]["bimodality_undetermined"]
+                   and "plateau_shorter_than_bimodality_floor" not in tier3.REFUSALS
                    and not os.path.exists(tier3.sidecar_path(_ex_pq)))
+        with _ctxl.redirect_stdout(_io.StringIO()):
+            _rc_ex, _ = _t3cli.main([_ex_pq, "--plateau", "steady", "--drive-axis",
+                                     "vy", "--drive-hz", "1e5", "--quiet",
+                                     "--dry-run"], T_u_sizes=_tu_small)
+        check_true("the script's dry run exits 0 on the example and writes nothing",
+                   _rc_ex == 0 and not os.path.exists(tier3.sidecar_path(_ex_pq)))
 
         # the synthetic coherent condition as trajectory files
         _tt_f = (_tt - _tt[0]) * (3300.0 / (_tt[-1] - _tt[0])) + 50.0
@@ -2170,12 +2199,6 @@ else:
                 ("an unknown segment", lambda: tier3.measure_trajectory(
                     _fa, "clock", drive_axis="vx", omega_rad_s=1e6, **_no),
                  "plateau_unknown"),
-                ("a short segment", lambda: tier3.measure_trajectory(
-                    _fa, "short", drive_axis="vx", omega_rad_s=1e6, **_no),
-                 "plateau_shorter_than_bimodality_floor"),
-                ("a short window", lambda: tier3.measure_trajectory(
-                    _fa, (100.0, 3000.0), drive_axis="vx", omega_rad_s=1e6, **_no),
-                 "plateau_shorter_than_bimodality_floor"),
                 ("no drive frequency", lambda: tier3.measure_trajectory(
                     _fa, "steady", drive_axis="vx", dry_run=True, **_no),
                  "drive_frequency_unknown"),
@@ -2188,6 +2211,13 @@ else:
                  "metadata_conflict")):
             check_true("the driver refuses {} by name ({})".format(_what, _reason),
                        _refusal(_call) == _reason)
+
+        _dry_short = tier3.measure_trajectory(
+            _fa, "short", drive_axis="vx", omega_rad_s=1e6, dry_run=True, **_no)
+        check_true("a short segment is read, not refused; its bimodality "
+                   "undetermined",
+                   _dry_short["licence"]["bimodality_undetermined"]
+                   and _dry_short["correction"] is None)
 
         # the dry run: the licence and nothing else
         _dry = tier3.measure_trajectory(_fa, "steady", drive_axis="vx",
@@ -2399,7 +2429,7 @@ else:
                and np.isnan(_ro[2]["T_u"])
                and _ro[2]["gates"]["failed"] == ["min_events"]
                and rep_ok["n_masked"] == 1
-               and rep_ok["n_width_masked"] == 0)
+               and "n_width_masked" not in rep_ok)
     check_true("masked and reported records share one key set",
                set(_ro[2].keys()) == set(_ro[0].keys()))
 
@@ -2409,26 +2439,28 @@ else:
                                      gate_mode="mask", drive_axis=0,
                                      segment=_seg_ex)
     _rm = rep_m["windows"]
-    check_true("exposed segment: bimodality masks every window's widths",
+    # Since task 230 (lab record) a bimodal segment masks nothing: the
+    # i.i.d. width is reported, the segment's reading travels beside it.
+    check_true("bimodal segment: widths reported, the reading a diagnostic",
                not rep_m["segment"]["passed"]
-               and np.isfinite(_rm[0]["T_u"])          # tier-2 mean stays
-               and np.isnan(_rm[0]["sig_ratio"])       # width channel masked
-               and np.isnan(_rm[0]["sigma_u"])
-               and _rm[0]["gates"]["failed"] == ["bimodality"]
-               and _rm[1]["gates"]["failed"] == ["bimodality"]
+               and np.isfinite(_rm[0]["T_u"])
+               and np.isfinite(_rm[0]["sig_ratio"])
+               and np.isfinite(_rm[0]["sigma_u"])
+               and _rm[0]["gates"]["failed"] == []
+               and _rm[1]["gates"]["failed"] == []
+               and _rm[0]["gates"]["thresholds"]["segment_bimodality"]
+               == rep_m["segment"]["bimodality_ambient"]
                and np.isnan(_rm[2]["T_u"])
                and _rm[2]["gates"]["failed"] == ["min_events"]
-               and rep_m["n_masked"] == 1
-               and rep_m["n_width_masked"] == 2)
+               and rep_m["n_masked"] == 1)
     rep_f = timeseries.window_report(_v_ex, _t_ex, M_DA, hc, window_us=_w,
                                      gate_mode="flag", drive_axis=0,
                                      segment=_seg_ex)
     _rf = rep_f["windows"]
     check_true("flag mode: values reported with flags; min_events still masks",
                np.isfinite(_rf[0]["T_u"]) and np.isfinite(_rf[0]["sig_ratio"])
-               and _rf[0]["gates"]["failed"] == ["bimodality"]
-               and np.isnan(_rf[2]["T_u"]) and rep_f["n_masked"] == 1
-               and rep_f["n_width_masked"] == 0)
+               and _rf[0]["gates"]["failed"] == []
+               and np.isnan(_rf[2]["T_u"]) and rep_f["n_masked"] == 1)
 
     # One verdict for the whole trace, which is why the caller must segment:
     # a half-coherent pool is judged as a pool, not window by window.
@@ -2446,25 +2478,24 @@ else:
 
     # The duration floor (lab record, task 107). The bimodality statistic
     # follows the ion's positional history, so a segment shorter than the
-    # plateaus its ceiling was calibrated on is unread, not passed: the
-    # verdict is undetermined, the width channel withheld under its own
-    # gate name, and the tier-2 means untouched. A thermal trace of ~400 us
-    # is such a segment; the same pool with its span declared at the floor
-    # is not.
+    # plateaus its ceiling was calibrated on is unread: the reading is
+    # undetermined, and since task 230 that withholds nothing. A thermal
+    # trace of ~400 us is such a segment; the same pool with its span
+    # declared at the floor is not.
     rep_s = timeseries.window_report(_v_ok, _t_ok, M_DA, hc, window_us=_w,
                                      gate_mode="mask", drive_axis=0)
     _rs = rep_s["windows"]
     check_true("a trace below the duration floor gets an undetermined segment "
-               "verdict and its widths withheld as segment_span",
+               "reading and keeps its widths",
                rep_s["segment"]["undetermined"]
                and not rep_s["segment"]["passed"]
                and rep_s["segment"]["span_us"] < timeseries.GATE_MIN_SPAN_US
-               and _rs[0]["gates"]["failed"] == ["segment_span"]
-               and _rs[1]["gates"]["failed"] == ["segment_span"]
-               and np.isnan(_rs[0]["sig_ratio"]) and np.isfinite(_rs[0]["T_u"])
+               and _rs[0]["gates"]["failed"] == []
+               and _rs[1]["gates"]["failed"] == []
+               and np.isfinite(_rs[0]["sig_ratio"]) and np.isfinite(_rs[0]["T_u"])
                and _rs[0]["gates"]["thresholds"]["min_span_us"]
                == timeseries.GATE_MIN_SPAN_US
-               and rep_s["n_width_masked"] == 2 and rep_s["n_masked"] == 1)
+               and rep_s["n_masked"] == 1)
     check_true("the floor is sc.BIMODALITY_MIN_SPAN_US, shared not duplicated",
                timeseries.GATE_MIN_SPAN_US == sc.BIMODALITY_MIN_SPAN_US)
     _sg_at = timeseries.segment_gate(_v_ok, g, drive_axis=0,
@@ -3361,7 +3392,7 @@ else:
 
     print()
     print("--- the tier-3 notebook, executed end to end " + "-" * 28)
-    # docs/tier3-guide.md's steps: the shipped file refused by name, a
+    # docs/tier3-guide.md's steps: the shipped file read by a dry run, a
     # synthetic stand-in licensed and measured at toy size through the
     # driver, the toy sidecar stamped, and the shipped sidecar at tier 3.
     _t0_t3nb = _time.time()
@@ -3370,13 +3401,19 @@ else:
     if _nb_err:
         print("     " + _nb_err.replace("\n", "\n     ")[:1500])
     else:
-        check_true("the shipped file is refused by name, in Python and by the "
-                   "script (exit 2)", not _missing(_text, (
-                       "refused: plateau_shorter_than_bimodality_floor",
-                       "exit status 2")))
-        check_true("the stand-in is licensed by the dry run and its production "
+        # Until task 231 the shipped file was refused by name here
+        # (plateau_shorter_than_bimodality_floor, exit 2); since task 230 the
+        # dry run reads it and the script's exit 2 is a missing drive axis.
+        check_true("the shipped file is read, its bimodality undetermined; the "
+                   "script refuses a missing drive axis (exit 2)",
+                   not _missing(_text, (
+                       "bimodality undetermined: True",
+                       "exit status 2", "drive_axis_unknown")))
+        # Until task 231 the driver's line read "synthetic: LICENSED"; since
+        # task 230 it prints the shape class and the reading behind it.
+        check_true("the stand-in reads boltzmann in the dry run and its production "
                    "cost printed", not _missing(_text, (
-                       "synthetic: LICENSED", "licensed True",
+                       "synthetic: shape class boltzmann", "licensed True",
                        "serial 39.9 min on one core")))
         check_true("the toy measurement writes a sidecar stamped toy-size, and "
                    "a second call is refused", not _missing(_text, (

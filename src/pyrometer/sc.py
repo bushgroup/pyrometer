@@ -863,6 +863,14 @@ class Correction:
         return self.domain["warning"]
 
     @property
+    def diagnostics_warning(self):
+        """`diagnostics_warning` judged on load from the recorded shape class
+        and longest-window `Q_het`, so it always follows the constant: `None`
+        unless a trigger fires (lab record, task 230)."""
+        return diagnostics_warning(self.licence.get("verdict"),
+                                   self.licence.get("Q_het_longest_window"))
+
+    @property
     def sig_total(self):
         """Statistical and matching uncertainties in quadrature."""
         return float(np.hypot(self.sig_stat, self.sig_match))
@@ -1848,23 +1856,20 @@ def correction(case, default=None):
 
 
 def measured_cases(geometry="stock"):
-    """Case names with a licensed correction on one geometry: what tier 3 can reach.
+    """Case names with a measured correction on one geometry: what tier 3 can reach.
 
     `geometry` is a key of `GEOMETRY_PREFIXES`. `"stock"` is the store's bare
-    names, which is what this call returned before the hold region was added;
-    `"hold"` is the `hold-` names (lab record, task 171). One call never
-    returns both, because no table holds both.
+    names; `"hold"` is the `hold-` names (lab record, task 171). One call
+    never returns both, because no table holds both.
 
-    A stored measurement in the onset zone (`ONSET_ZONE_REALIZATION_DEPENDENT`)
-    is not among them: it is measured and unlicensed. Neither is a condition
-    `REALIZATION_REFUSED` lists, which has no entry. A condition licensed by
-    replication (`HOLD_REPLICATED`) is.
+    Every stored `f` is here: measured means applied (lab record, task 230).
+    The onset-zone entries, which the retired licence left out, are among
+    them.
     """
     if geometry not in GEOMETRY_PREFIXES:
         raise ValueError("unknown geometry {!r}; have {}".format(
             geometry, sorted(GEOMETRY_PREFIXES)))
-    return tuple(sorted(k for k, c in CORRECTIONS.items()
-                        if c.licensed and geometry_of(k) == geometry))
+    return tuple(sorted(k for k in CORRECTIONS if geometry_of(k) == geometry))
 
 
 # ---------------------------------------------------------------------------
@@ -2069,6 +2074,37 @@ BIMODALITY_MIN_SPAN_US = 3200.0  # the plateau length the ceiling was set on;
                                  # a shorter pool leaves the leg undetermined
 DWELL_TAUS_US = (0.9, 2.0, 8.0, 20.0, 50.0)
 DWELL_MIN_US = 8.0               # windows the internal energy can follow
+
+
+def diagnostics_warning(shape_class, Q_het_longest_window):
+    """The one warning the retired pass/fail verdict leaves (lab record, task 230).
+
+    Fires on shape class `mixture` or on `Q_het` at the longest dwell window
+    above `Q_HET_LICENCE_MAX`: the signs of a pooled or gated window, where the
+    tier-2 residual can change sign and a per-condition `f` is not defined.
+    `None` when neither fires. A warning, never a refusal -- tier 3 goes
+    through either way, as with the domain warning (task 225). A `Q_het` that
+    could not be read (NaN, a window too short for the dwell ladder) does not
+    fire. The drive-axis bimodality, the decay of `Q_het` and the pool's span
+    are reported and trigger nothing.
+
+    On the gated set of record (lab record, task 231) both triggers fire on
+    all three files, `Q_het` at 50 us 7x-61x the threshold; no store entry
+    fires (the largest stored value is 0.57x).
+    """
+    fired = []
+    if shape_class == "mixture":
+        fired.append("shape class mixture")
+    q = None if Q_het_longest_window is None else float(Q_het_longest_window)
+    if q is not None and np.isfinite(q) and q > Q_HET_LICENCE_MAX:
+        fired.append("Q_het {:.4g} at the longest dwell window, above "
+                     "{:g}".format(q, Q_HET_LICENCE_MAX))
+    if not fired:
+        return None
+    return ("{}: the window may pool conditions or be gated, where the tier-2 "
+            "residual can change sign and a per-condition f is not defined. "
+            "Tier 3 is kept, not refused (lab record, task 230).".format(
+                "; ".join(fired)))
 
 # The ceiling above was set on the de-weighted collision stream -- the
 # `physics.ambient_pool` resample of a plateau's recorded rows (lab record,
@@ -2725,8 +2761,10 @@ def measure_correction(case, licence, hc, m_da, T_u_real, stream_fn,
     placement, two target-tolerance edge runs at +/- sd(`T_amb_E`), and one
     run per `ladder` rung, so the reported uncertainty separates a
     statistical part (seed spread) from a matching part (target tolerance and
-    placement, in quadrature). Refuses an unlicensed condition: a tier-3
-    number there would be a correction the evidence does not support.
+    placement, in quadrature). Nothing in the record refuses the measurement
+    (lab record, task 230): `diagnostics_warning` on the record's shape class
+    and longest-window `Q_het` is printed and raised as a `UserWarning` when it
+    fires, and the correction is still made.
 
     `n_shards` (lab record, task 108): `None` is the protocol every stored
     entry was measured with, unchanged. `n_shards >= 2` runs every
@@ -2777,11 +2815,8 @@ def measure_correction(case, licence, hc, m_da, T_u_real, stream_fn,
     tune_kw = {"n_ens": sizes["n_ens_tune"], "n_coll": sizes["n_coll_tune"]}
     run_kw = {k: sizes[k] for k in ("n_ens", "n_coll", "mc_ens", "mc_steps",
                                     "track_n", "track_every")}
-    if not licence.get("licensed", False):
-        raise ValueError(
-            "{} is not licensed for a per-condition correction: {}. Report it "
-            "at tier 2 with the band as a stated systematic.".format(
-                case, {k: v for k, v in licence["reasons"].items() if not v}))
+    diag_warning = diagnostics_warning(licence.get("verdict"),
+                                       licence.get("Q_het_longest_window"))
     T_target = licence["T_amb_E"]
     sd_target = licence["sd_T_amb_E"]
     ratio_primary = licence["omega_over_nu_drag"]
@@ -2793,10 +2828,11 @@ def measure_correction(case, licence, hc, m_da, T_u_real, stream_fn,
     nu_coll_real = licence["nu_coll_s"] if nu_coll_real is None \
         else nu_coll_real
 
-    if verdict["warning"] is not None:
-        import warnings
-        print("WARNING {}: {}".format(case, verdict["warning"]), flush=True)
-        warnings.warn("{}: {}".format(case, verdict["warning"]), stacklevel=2)
+    for w in (verdict["warning"], diag_warning):
+        if w is not None:
+            import warnings
+            print("WARNING {}: {}".format(case, w), flush=True)
+            warnings.warn("{}: {}".format(case, w), stacklevel=2)
     v2_tgt = _v2_target(T_target, m_da, mg, T_gas)
     nu_coll_m, gamma_m, nu_drag_m = model_rates(
         T_target, v2_tgt, m_da, mg=mg, pseudoatom_mass_fn=pa_fn, T_gas=T_gas)
@@ -2875,7 +2911,8 @@ def measure_correction(case, licence, hc, m_da, T_u_real, stream_fn,
         source = OUT_OF_DOMAIN_SOURCE.format(bath["gas"], T_gas) + source
     corr = Correction(
         case, f=f_mean, sig_stat=sig_stat, sig_match=sig_match,
-        licensed=True, source=(TOY_SIZE_SOURCE + source if toy else source),
+        licensed=bool(licence.get("licensed", True)),
+        source=(TOY_SIZE_SOURCE + source if toy else source),
         T_u_measured=T_u_real,
         T_u_ci95_measured=T_u_ci95_real,
         omega_over_nu_drag=ratio_primary,
