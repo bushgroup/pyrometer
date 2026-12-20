@@ -10,6 +10,7 @@ docs/*
 !docs/reported-quantities.md
 !docs/reporting-guide.md
 !docs/simion-recording-guide.md
+!docs/tier3-guide.md
 !docs/README.md
 .claude/
 CLAUDE.local.md

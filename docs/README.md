@@ -3,8 +3,9 @@
 These documents say what pyrometer's words and numbers mean, and how to report them. They are
 written for a mass spectrometrist who knows ion activation, drift physics and two-temperature
 theory and has not seen this project. How to install and run the package is in the
-[top-level README](../README.md); the worked examples are the two notebooks in `examples/`, one of
-which, `reporting-companion.ipynb`, follows the reporting guide section by section.
+[top-level README](../README.md); the worked examples are the three notebooks in `examples/`, of
+which `reporting-companion.ipynb` follows the reporting guide section by section and
+`tier3-correction.ipynb` the tier-3 guide.
 
 ## The documents
 
@@ -14,11 +15,13 @@ which, `reporting-companion.ipynb`, follows the reporting guide section by secti
 | [reported-quantities.md](reported-quantities.md) | What each number pyrometer reports is, its units and correction tier, what is printed beside it, and the condition under which it means what it says. |
 | [simion-recording-guide.md](simion-recording-guide.md) | How to record a SIMION flight that pyrometer can read: the recording contract, the Data Recording settings, the program `examples/simion/pyrometer_hs1.lua` that makes a stock HS1 flight meet the contract, and the checks that take an export to a verified `.parquet`. |
 | [reporting-guide.md](reporting-guide.md) | What to quote for one simulated condition, in what order, which caveats travel with the numbers, and a worked example carried from the example notebook to a reported line. Its companion notebook, `examples/reporting-companion.ipynb`, works each section on real trajectories. |
+| [tier3-guide.md](tier3-guide.md) | How to go from your own converted flight to a tier-3 correction sidecar, or to a reasoned stop at tier 2: what each step needs, what it costs, and where the correction has and has not been validated. Its companion notebook, `examples/tier3-correction.ipynb`, runs each step on the shipped example and a synthetic stand-in. |
 
 The three are layered. The glossary defines the words, the reported quantities are defined in
 those words, and the reporting guide defines nothing of its own: it only uses the other two.
 The recording guide comes before all three: it produces the file the others are about, and it
-too defines nothing of its own. A reader who wants to report a number can start at the
+too defines nothing of its own. The tier-3 guide sits between the recording guide and the
+reporting guide, for a condition that is to be reported at tier 3, and defines nothing either. A reader who wants to report a number can start at the
 reporting guide and follow its links back; a reader who wants the physics can read the glossary
 top to bottom, since it runs from physics background through the project's conventions to the
 kinetics vocabulary.

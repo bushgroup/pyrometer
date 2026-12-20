@@ -1761,6 +1761,7 @@ _NB_PATHS = {
                                 "trajectory-walkthrough.ipynb"),
     "companion": os.path.join(pyrometer.EXAMPLE_DIR,
                               "reporting-companion.ipynb"),
+    "tier3": os.path.join(pyrometer.EXAMPLE_DIR, "tier3-correction.ipynb"),
 }
 _nb_path = _NB_PATHS["walkthrough"]
 
@@ -3225,8 +3226,9 @@ for _n in sorted(_printed ^ _tabled):
 # The worked examples, executed. Needs the dev group (nbclient/ipykernel,
 # which are deliberately not runtime dependencies) *and* external/, since the
 # notebooks run the MC. Mirrors the _HAVE_EXTERNAL gate above, so a bare
-# clone still passes. Both notebooks run: the walkthrough on the 2+ file at
-# tier 3, and the reporting companion on the 2+ and 1+ files together.
+# clone still passes. Three notebooks run: the walkthrough on the 2+ file at
+# tier 3, the reporting companion on the 2+ and 1+ files together, and the
+# tier-3 notebook (docs/tier3-guide.md's steps, lab record, task 228).
 # ---------------------------------------------------------------------------
 try:
     import nbclient
@@ -3356,6 +3358,38 @@ else:
                        r"package's own\s+(\d+\.\d+) K", _text)
         check_true("the open tier-3 arithmetic equals mc.apply_tier's",
                    bool(_m) and _m.group(1) == _m.group(2))
+
+    print()
+    print("--- the tier-3 notebook, executed end to end " + "-" * 28)
+    # docs/tier3-guide.md's steps: the shipped file refused by name, a
+    # synthetic stand-in licensed and measured at toy size through the
+    # driver, the toy sidecar stamped, and the shipped sidecar at tier 3.
+    _t0_t3nb = _time.time()
+    _nb_err, _text = _run_notebook(_NB_PATHS["tier3"])
+    check_true("every tier-3 notebook cell runs", _nb_err is None)
+    if _nb_err:
+        print("     " + _nb_err.replace("\n", "\n     ")[:1500])
+    else:
+        check_true("the shipped file is refused by name, in Python and by the "
+                   "script (exit 2)", not _missing(_text, (
+                       "refused: plateau_shorter_than_bimodality_floor",
+                       "exit status 2")))
+        check_true("the stand-in is licensed by the dry run and its production "
+                   "cost printed", not _missing(_text, (
+                       "synthetic: LICENSED", "licensed True",
+                       "serial 39.9 min on one core")))
+        check_true("the toy measurement writes a sidecar stamped toy-size, and "
+                   "a second call is refused", not _missing(_text, (
+                       "wrote ", "toy_size      True", "TOY SIZE, not a store entry",
+                       "refused: sidecar_exists")))
+        check_true("the shipped sidecar reports at tier 3 beside its tier-2 "
+                   "companion, and the off-domain warning is shown",
+                   not _missing(_text, (
+                       "tier 3 (per-condition self-consistent)",
+                       "tier 2 (recoil-corrected exogenous)",
+                       "domain warning: None",
+                       "applied at T_gas 350 K: tier 3 | raised: 1 warning(s)")))
+    print("     (tier-3 notebook: {:.1f} s)".format(_time.time() - _t0_t3nb))
 
 print()
 if SKIPPED:

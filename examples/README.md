@@ -1,10 +1,13 @@
 # Worked examples
 
-Two notebooks and two real SIMION trajectories. The walkthrough carries one
+Three notebooks and two real SIMION trajectories. The walkthrough carries one
 gzipped recording export the whole way: self-describing Parquet, then three
 effective temperatures that disagree, the primary one reported at correction
 tier 3. The reporting companion follows `docs/reporting-guide.md` section by
-section on both files.
+section on both files. The tier-3 notebook follows `docs/tier3-guide.md`:
+the driver that measures a correction from a trajectory file, its refusal of
+the short shipped file, a toy-size measurement on a synthetic stand-in, and
+the stored correction of the 2+ file reported at tier 3.
 
 ```bash
 uv run tools/bootstrap.py          # once, for sections 7-8 and the companion
@@ -13,7 +16,8 @@ uv run jupyter lab examples/trajectory-walkthrough.ipynb
 ```
 
 Sections 1–6 of the walkthrough run in a bare clone with nothing fetched.
-Sections 7–8, and the companion after its first section, need the read-only
+Sections 7–8, the companion after its first section, and sections 3–5 of the
+tier-3 notebook need the read-only
 reference checkout under `external/`, and say so and skip rather than failing
 when it is absent.
 
@@ -23,6 +27,7 @@ when it is absent.
 |---|---|
 | `trajectory-walkthrough.ipynb` | the walkthrough, on the 2+ file. Ships with outputs stripped |
 | `reporting-companion.ipynb` | the reporting guide's sections, worked on both files. Ships with outputs stripped |
+| `tier3-correction.ipynb` | the tier-3 guide's steps on the 2+ file and a synthetic stand-in: dry run, toy-size measurement, sidecar, report. About 35 s. Ships with outputs stripped |
 | `data/bradykinin-2plus-35Vguard.txt.gz` | the 2+ SIMION recording export, 3.9 MiB |
 | `data/bradykinin-2plus-35Vguard.condition.json` | what the ion and the instrument were |
 | `data/bradykinin-2plus-35Vguard.workbench.json` | what the columns and rows mean |
@@ -127,6 +132,6 @@ as files, keep the `full` write profile for anything you are archiving, and
 **segment before you fit**. A file holding several conditions fitted as one
 manufactures a signature belonging to none of them.
 
-Both notebooks are executed by `uv run tools/check_public.py` whenever the dev
-group and `external/` are both present, so neither can rot silently. That
+All three notebooks are executed by `uv run tools/check_public.py` whenever
+the dev group and `external/` are both present, so none can rot silently. That
 check also refuses a notebook committed with execution artefacts in it.

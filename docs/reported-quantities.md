@@ -536,8 +536,9 @@ showed that the width licence's verdict there belongs to the draw rather than to
 (`pyrometer.sc.ONSET_ZONE_REALIZATION_DEPENDENT`, lab record, tasks 124 and 130), and `pyrometer.mc.resolve_tier`
 returns tier 2 for them with that reason named. A condition outside the store can carry its
 own measurement in a sidecar file read by `pyrometer.sc.load_correction`, passed as the `case`
-wherever a store key is accepted; its recorded licence is the licence of record. A table or fit
-uses one tier for all of its points or none, because a slope reads the difference between points
+wherever a store key is accepted; its recorded licence is the licence of record. How to measure
+one, what it costs, and when to stop at tier 2 instead are the subject of the
+[tier-3 guide](tier3-guide.md). A table or fit uses one tier for all of its points or none, because a slope reads the difference between points
 and a correction applied to some points but not others moves it.
 
 **Not to be confused with** an uncertainty. A tier says which errors are gone, and the band or the
