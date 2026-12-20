@@ -1905,6 +1905,110 @@ else:
                                "va_reduced": True})
 
     print()
+    print("--- tier-3 measurement: the whole workflow at toy size " + "-" * 19)
+    # sc.license_condition -> sc.measure_correction -> Correction.to_dict ->
+    # a sidecar -> sc.load_correction -> mc.resolve_tier, on a synthetic
+    # coherent condition, with every run size cut to seconds (lab record,
+    # task 224). The numbers mean nothing at these sizes; what is checked is
+    # the protocol's structure, its refusals, the toy-size stamp, and that the
+    # result travels to tier 3. The production-size re-measurement of a
+    # stored entry is the lab regression's job.
+    import time as _time
+    _t0_toy = _time.time()
+    g = rng.stream("check-public-tier3-toy")
+    _vt, _tt = benchmark.record(
+        benchmark.coherent_ambient(60_000, MI, 485.0, 0.3, g), g)
+    _mk = dict(n_blocks=10, n_boot=30, n_gas=2, n_null=3)
+    _lic_np = sc.license_condition(_vt, _tt, M_DA, rng.stream("check-public-tier3-lic"),
+                                   drive_axis=0, span_us=sc.BIMODALITY_MIN_SPAN_US,
+                                   metric_kwargs=_mk)
+    # the oscillator placed at the model's own crossover, omega/nu_drag = 1
+    _lic_t3 = sc.license_condition(_vt, _tt, M_DA, rng.stream("check-public-tier3-lic"),
+                                   drive_axis=0, span_us=sc.BIMODALITY_MIN_SPAN_US,
+                                   metric_kwargs=_mk, omega_rad_s=_lic_np["nu_drag_s"])
+    check_true("the synthetic coherent condition is licensed, with a placement",
+               _lic_t3["licensed"] and abs(_lic_t3["omega_over_nu_drag"] - 1.0) < 1e-12
+               and _lic_np["licensed"] and _lic_np["omega_over_nu_drag"] is None)
+    _TOY = dict(n_ens=24, n_coll=200, n_ens_tune=16, n_coll_tune=120,
+                mc_ens=32, mc_steps=300, track_n=8, track_every=4)
+    _streams = lambda label: rng.stream("check-public-tier3:" + label)  # noqa: E731
+    _ct, _dt = sc.measure_correction("toy-coherent", _lic_t3, hc, M_DA, 480.0,
+                                     _streams, T_u_ci95_real=1.0, run_sizes=_TOY,
+                                     verbose=False)
+    _roles = [r["role"] for r in _dt["runs"]]
+    check_true("protocol: three primary seeds, two target edges, one run per "
+               "ladder rung, in that order",
+               _roles == (["primary"] * len(sc.SEEDS) + ["target+", "target-"]
+                          + ["omega{:g}".format(r) for r in sc.OMEGA_LADDER])
+               and len(sc.SEEDS) == 3
+               and len(_dt["f_primary_seeds"]) == 3
+               and set(_dt["f_omega_rungs"]) == {"omega{:g}".format(r)
+                                                for r in sc.OMEGA_LADDER}
+               and _dt["settings"]["ratios"] == [1.0] + list(sc.OMEGA_LADDER))
+    check_true("every run is at the overridden sizes, the tracks consumed",
+               all(r["n_ens"] == _TOY["n_ens"] and "track" not in r
+                   and "Q_het_model_0.9us_eq" in r for r in _dt["runs"])
+               and _dt["settings"]["run_sizes"] == _TOY
+               and _dt["settings"]["toy_size"] is True)
+    check_true("the correction is f = mean of the seeds, sig_stat their SE, "
+               "sig_match edges and rungs in quadrature",
+               abs(_ct.f - np.mean(_dt["f_primary_seeds"])) < 1e-15
+               and abs(_ct.sig_stat - _dt["sig_stat_seed_spread"]) < 1e-15
+               and abs(_ct.sig_match - np.hypot(_dt["d_target"],
+                                                _dt["d_omega_full"])) < 1e-15
+               and np.isfinite(_ct.f) and _ct.licensed
+               and _ct.omega_over_nu_drag == 1.0)
+    check_true("a toy-size result is stamped, and no store entry carries the stamp",
+               _ct.toy_size and _ct.source.startswith(sc.TOY_SIZE_SOURCE)
+               and _ct.extra["run_sizes"] == dict(sc.RUN_SIZES_PROD, **_TOY)
+               and not any(c.toy_size or c.source.startswith(sc.TOY_SIZE_SOURCE)
+                           for c in sc.CORRECTIONS.values()))
+    check_true("the production sizes are the store's constants",
+               sc.RUN_SIZES_PROD == {"n_ens": sc.N_ENS_PROD, "n_coll": sc.N_COLL_PROD,
+                                     "n_ens_tune": sc.N_ENS_TUNE,
+                                     "n_coll_tune": sc.N_COLL_TUNE,
+                                     "mc_ens": sc.MC_ENS, "mc_steps": sc.MC_STEPS,
+                                     "track_n": sc.TRACK_N,
+                                     "track_every": sc.TRACK_EVERY})
+    for _name, _call in (
+            ("an unlicensed condition",
+             lambda: sc.measure_correction(
+                 "toy-unlicensed", dict(_lic_t3, licensed=False, reasons=dict(
+                     _lic_t3["reasons"], Q_het_below_licence=False)),
+                 hc, M_DA, 480.0, _streams, run_sizes=_TOY, verbose=False)),
+            ("a licence without a placement",
+             lambda: sc.measure_correction("toy-unplaced", _lic_np, hc, M_DA,
+                                           480.0, _streams, run_sizes=_TOY,
+                                           verbose=False)),
+            ("an unknown run-size key",
+             lambda: sc.measure_correction("toy-bad", _lic_t3, hc, M_DA, 480.0,
+                                           _streams, run_sizes={"n_ions": 4},
+                                           verbose=False))):
+        try:
+            _call()
+            check_true("measure_correction refuses " + _name, False)
+        except ValueError as _e:
+            check_true("measure_correction refuses " + _name,
+                       {"an unlicensed condition": "not licensed",
+                        "a licence without a placement": "omega/nu_drag",
+                        "an unknown run-size key": "run_sizes"}[_name] in str(_e))
+    _toy_tmp = tempfile.mkdtemp(prefix="pyrometer-toy-sidecar-")
+    try:
+        _toy_path = os.path.join(_toy_tmp, "toy.correction.json")
+        with open(_toy_path, "w", encoding="utf-8") as _fh:
+            json.dump(_ct.to_dict(), _fh)
+        _ctr = sc.load_correction(_toy_path)
+    finally:
+        shutil.rmtree(_toy_tmp, ignore_errors=True)
+    _rtoy = mc.resolve_tier([_ctr])
+    check_true("to_dict -> sidecar -> load_correction keeps the result and its "
+               "stamp, and mc.resolve_tier reaches tier 3 on it",
+               _ctr.f == _ct.f and _ctr.sig_total == _ct.sig_total
+               and _ctr.toy_size and _ctr.source == _ct.source
+               and _rtoy["level"] == 3 and "toy-coherent" in _rtoy["per_case"])
+    print("     (tier-3 toy workflow: {:.1f} s)".format(_time.time() - _t0_toy))
+
+    print()
     print("--- time-resolved windowed estimator (reduced MC per window) "
           + "-" * 12)
     # A stationary hot recorded pool with the matched synthetic event

@@ -793,6 +793,12 @@ class Correction:
         return geometry_of(self.case)
 
     @property
+    def toy_size(self):
+        """True for a result measured below the store's run sizes
+        (`measure_correction(run_sizes=...)`): a smoke test, never an entry."""
+        return bool(getattr(self, "extra", {}).get("toy_size", False))
+
+    @property
     def sig_total(self):
         """Statistical and matching uncertainties in quadrature."""
         return float(np.hypot(self.sig_stat, self.sig_match))
@@ -2332,6 +2338,16 @@ OMEGA_LADDER = (3.0, 10.0, 100.0)           # placement-sensitivity rungs
 TRACK_N, TRACK_EVERY = 64, 8
 SEEDS = (0, 1, 2)
 
+# Every run size `measure_correction` takes, at the store's values. A call may
+# override any of them (`run_sizes=`) to exercise the protocol in seconds; the
+# result is then stamped toy-size (`Correction.toy_size`, a `TOY_SIZE_SOURCE`
+# prefix on its source) so it can never be mistaken for a store entry.
+RUN_SIZES_PROD = {"n_ens": N_ENS_PROD, "n_coll": N_COLL_PROD,
+                  "n_ens_tune": N_ENS_TUNE, "n_coll_tune": N_COLL_TUNE,
+                  "mc_ens": MC_ENS, "mc_steps": MC_STEPS,
+                  "track_n": TRACK_N, "track_every": TRACK_EVERY}
+TOY_SIZE_SOURCE = "TOY SIZE, not a store entry -- "
+
 
 def _v2_target(T_amb_E, m_da, mg=MG):
     mi = m_da * DA
@@ -2434,32 +2450,35 @@ def _chain_job(job):
     """One shard of `sc_vs_exogenous`'s chain: the self-consistent shard, then
     the exogenous estimator on that shard's own ambient pool."""
     from . import mc
-    (m_da, hc, spec, stream_fn, label, exog_label, n, n_exog, kw) = job
+    (m_da, hc, spec, stream_fn, label, exog_label, n, n_exog, mc_steps,
+     kw) = job
     out = _run_job((m_da, hc, spec, stream_fn, label, n, kw))
     u, _, _, _ = mc.simulate(out["pools"]["amb"], m_da * DA, hc,
                              stream_fn(exog_label), n_ens=n_exog,
-                             n_steps=MC_STEPS)
+                             n_steps=mc_steps)
     return out, u
 
 
 def sc_vs_exogenous(m_da, hc, omega, amp, T_target, stream_fn, label,
                     n_ens=None, n_coll=None, headline=None,
                     track_n=None, track_every=None, verbose=True,
-                    n_shards=None, workers=1):
+                    n_shards=None, workers=1, mc_ens=None, mc_steps=None):
     """One production run: the self-consistent truth and the estimator's gap.
 
     Runs the stepper at (`omega`, `amp`), then the exogenous estimator on
     *that run's own ambient pool* at the store's settings, and reports the
     residual as a fraction of the excess over T_gas -- the quantity `f` a
-    tier-3 correction divides through by. The run-size arguments default to
-    the store's production settings; override them only for a smoke test,
-    since a differently-sized run is not commensurable with the store.
+    tier-3 correction divides through by. The run-size arguments (`n_ens`,
+    `n_coll`, `track_n`, `track_every`, and the estimator's `mc_ens`,
+    `mc_steps`) default to the store's production settings; override them
+    only for a smoke test, since a differently-sized run is not commensurable
+    with the store.
 
     `n_shards` (lab record, task 108): `None` or 1 is the unsharded run
     above, unchanged. `n_shards >= 2` runs the whole chain per shard -- the
     self-consistent shard from `stream_fn(label + ":shard<k>")` and its own
     exogenous `mc.simulate` on *that shard's* ambient pool, with
-    `shard.sizes(MC_ENS, n_shards)[k]` members from
+    `shard.sizes(mc_ens, n_shards)[k]` members from
     `stream_fn(label + ":exog:shard<k>")` -- because the residual is a ratio
     through that step. The pooled record is the union's (`merge_runs`, and
     the concatenated exogenous ensembles), and the shards are independent
@@ -2473,6 +2492,8 @@ def sc_vs_exogenous(m_da, hc, omega, amp, T_target, stream_fn, label,
     n_coll = N_COLL_PROD if n_coll is None else n_coll
     track_n = TRACK_N if track_n is None else track_n
     track_every = TRACK_EVERY if track_every is None else track_every
+    mc_ens = MC_ENS if mc_ens is None else mc_ens
+    mc_steps = MC_STEPS if mc_steps is None else mc_steps
     t0 = time.time()
     T_tr_est = T_GAS + MG * (amp ** 2 / 2.0) / (3.0 * KB)
     sharded = n_shards is not None and int(n_shards) >= 2
@@ -2480,7 +2501,7 @@ def sc_vs_exogenous(m_da, hc, omega, amp, T_target, stream_fn, label,
         from . import shard
         K = int(n_shards)
         sizes = shard.sizes(n_ens, K)
-        ex_sizes = shard.sizes(MC_ENS, K)
+        ex_sizes = shard.sizes(mc_ens, K)
         if track_n > sizes[0]:
             raise ValueError("track_n={} exceeds shard 0's {} ions".format(
                 track_n, sizes[0]))
@@ -2490,7 +2511,7 @@ def sc_vs_exogenous(m_da, hc, omega, amp, T_target, stream_fn, label,
         jobs = [(m_da, hc, ("coherent", amp, omega), stream_fn,
                  shard.shard_label(label, k),
                  shard.shard_label(label + ":exog", k), n, ex_sizes[k],
-                 dict(kw, max_pool_rows=2_500_000 // K,
+                 mc_steps, dict(kw, max_pool_rows=2_500_000 // K,
                       track_n=(track_n if k == 0 else 0)))
                 for k, n in enumerate(sizes)]
         chains = shard.map_shards(_chain_job, jobs, workers)
@@ -2520,7 +2541,7 @@ def sc_vs_exogenous(m_da, hc, omega, amp, T_target, stream_fn, label,
     else:
         u, _, _, _ = mc.simulate(amb, m_da * DA, hc,
                                  stream_fn(label + ":exog"),
-                                 n_ens=MC_ENS, n_steps=MC_STEPS)
+                                 n_ens=mc_ens, n_steps=mc_steps)
     T_u, sig_ratio_ex, sigma_T_ex = mc.steady_state_report(u, hc, m_da)
     rec["T_u_amb"] = float(T_u)
     rec["sig_ratio_exog"] = float(sig_ratio_ex)
@@ -2563,7 +2584,7 @@ def measure_correction(case, licence, hc, m_da, T_u_real, stream_fn,
                        T_u_ci95_real=None, seeds=SEEDS, ladder=OMEGA_LADDER,
                        nu_coll_real=None, dwell_taus_us=(0.9, 8.0),
                        source="measured in this session", verbose=True,
-                       n_shards=None, workers=1):
+                       n_shards=None, workers=1, run_sizes=None):
     """Tune, match and measure one condition's correction; return a `Correction`.
 
     `licence` is a `license_condition` record for the same condition: it
@@ -2591,9 +2612,27 @@ def measure_correction(case, licence, hc, m_da, T_u_real, stream_fn,
     expectation of f does not depend on the shard size, since ions never
     interact.
 
+    `run_sizes` overrides any of `RUN_SIZES_PROD`'s run sizes (the
+    self-consistent run, the amplitude tune, the exogenous estimator, the
+    per-ion tracks), threaded to `tune_amplitude` and `sc_vs_exogenous`; the
+    protocol's structure is unchanged. It exists so the whole workflow can be
+    exercised in seconds. A result at any size other than the store's is
+    stamped: `source` gets the `TOY_SIZE_SOURCE` prefix, `.extra` carries
+    `toy_size: True` and the sizes (so the stamp survives `to_dict` and
+    `load_correction`), and `Correction.toy_size` reads it.
+
     Returns `(Correction, detail)` -- `detail` carries every run and the
     settings, for archiving next to the store entry.
     """
+    unknown = set(run_sizes or {}) - set(RUN_SIZES_PROD)
+    if unknown:
+        raise ValueError("unknown run_sizes keys {}; the overridable sizes are "
+                         "{}".format(sorted(unknown), sorted(RUN_SIZES_PROD)))
+    sizes = dict(RUN_SIZES_PROD, **(run_sizes or {}))
+    toy = sizes != RUN_SIZES_PROD
+    tune_kw = {"n_ens": sizes["n_ens_tune"], "n_coll": sizes["n_coll_tune"]}
+    run_kw = {k: sizes[k] for k in ("n_ens", "n_coll", "mc_ens", "mc_steps",
+                                    "track_n", "track_every")}
     if not licence.get("licensed", False):
         raise ValueError(
             "{} is not licensed for a per-condition correction: {}. Report it "
@@ -2621,7 +2660,8 @@ def measure_correction(case, licence, hc, m_da, T_u_real, stream_fn,
 
     amps = {r: tune_amplitude(m_da, hc, r * nu_drag_m, T_target, stream_fn,
                               "{}:r{:g}".format(case, r),
-                              n_iter=(4 if r < 3.0 else 2), verbose=verbose)
+                              n_iter=(4 if r < 3.0 else 2), verbose=verbose,
+                              **tune_kw)
             for r in ratios}
 
     runs = []
@@ -2629,7 +2669,7 @@ def measure_correction(case, licence, hc, m_da, T_u_real, stream_fn,
         runs.append(sc_vs_exogenous(
             m_da, hc, ratio_primary * nu_drag_m, amps[ratio_primary],
             T_target, stream_fn, "{}:primary:s{}".format(case, seed),
-            verbose=verbose, n_shards=n_shards, workers=workers))
+            verbose=verbose, n_shards=n_shards, workers=workers, **run_kw))
         runs[-1]["role"] = "primary"
     exc_tgt = v2_tgt - 3.0 * KB * T_GAS / (m_da * DA)
     for sign, role in ((+1, "target+"), (-1, "target-")):
@@ -2639,13 +2679,13 @@ def measure_correction(case, licence, hc, m_da, T_u_real, stream_fn,
         runs.append(sc_vs_exogenous(
             m_da, hc, ratio_primary * nu_drag_m, amp_edge, T_edge, stream_fn,
             "{}:{}".format(case, role), verbose=verbose, n_shards=n_shards,
-            workers=workers))
+            workers=workers, **run_kw))
         runs[-1]["role"] = role
     for r in ladder:
         runs.append(sc_vs_exogenous(
             m_da, hc, r * nu_drag_m, amps[r], T_target, stream_fn,
             "{}:omega{:g}".format(case, r), verbose=verbose,
-            n_shards=n_shards, workers=workers))
+            n_shards=n_shards, workers=workers, **run_kw))
         runs[-1]["role"] = "omega{:g}".format(r)
 
     # the model's own heterogeneity at dwell windows matched, in collision
@@ -2681,7 +2721,8 @@ def measure_correction(case, licence, hc, m_da, T_u_real, stream_fn,
 
     corr = Correction(
         case, f=f_mean, sig_stat=sig_stat, sig_match=sig_match,
-        licensed=True, source=source, T_u_measured=T_u_real,
+        licensed=True, source=(TOY_SIZE_SOURCE + source if toy else source),
+        T_u_measured=T_u_real,
         T_u_ci95_measured=T_u_ci95_real,
         omega_over_nu_drag=ratio_primary,
         licence={"verdict": licence["verdict"],
@@ -2693,6 +2734,8 @@ def measure_correction(case, licence, hc, m_da, T_u_real, stream_fn,
                  # before the field existed, all read on the de-weighted
                  # collision stream
                  "ambient_path": licence.get("ambient_path")})
+    if toy:
+        corr.extra = {"toy_size": True, "run_sizes": dict(sizes)}
     detail = {
         "case": case, "T_target": T_target, "sd_target": sd_target,
         "ambient_path": licence.get("ambient_path"),
@@ -2703,9 +2746,10 @@ def measure_correction(case, licence, hc, m_da, T_u_real, stream_fn,
         "sig_stat_seed_spread": float(sd_seed / np.sqrt(len(prim))),
         "f_target_edges": edges, "d_target": float(d_target),
         "f_omega_rungs": f_rungs, "d_omega_full": float(d_omega),
-        "settings": {"headline": dict(HEADLINE), "n_ens": N_ENS_PROD,
-                     "n_coll": N_COLL_PROD, "mc_ens": MC_ENS,
-                     "mc_steps": MC_STEPS,
+        "settings": {"headline": dict(HEADLINE), "n_ens": sizes["n_ens"],
+                     "n_coll": sizes["n_coll"], "mc_ens": sizes["mc_ens"],
+                     "mc_steps": sizes["mc_steps"],
+                     "run_sizes": dict(sizes), "toy_size": toy,
                      "n_shards": n_shards,
                      "ratios": [float(r) for r in ratios]},
         "runs": runs,
@@ -2756,6 +2800,7 @@ __all__ = ["NoDrive", "CoherentDrive", "DriftDrive", "NoiseDrive", "run",
            "nu_ref_from_rate", "condition_clock",
            "model_rates", "tune_amplitude", "qhet_tracks",
            "sc_vs_exogenous", "measure_correction", "zero_field_control",
+           "RUN_SIZES_PROD", "TOY_SIZE_SOURCE",
            "make_drive", "run_sharded", "merge_runs",
            "Q_HET_WIDTH_THRESHOLD", "Q_HET_LICENCE_MAX",
            "BIMODALITY_LICENCE_MAX", "BIMODALITY_MIN_SPAN_US",
