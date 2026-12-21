@@ -2285,8 +2285,8 @@ ORDERED_WIDTHS = {
     # The hold region (lab record, task 176).
     "hold-BK-sweep-05V": {"width": 1.423, "unc": 0.058, "iid": 1.004, "shuffled": 1.0, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
     "hold-BK-sweep-15V": {"width": 1.694, "unc": 0.127, "iid": 1.0, "shuffled": 0.999, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 1.693, 'unc': 0.127, 'iid': 0.997, 'shuffled': 0.998}, 'r1': {'width': 1.694, 'unc': 0.119, 'iid': 1.003, 'shuffled': 1.0}}},
-    "hold-BK-sweep-25V": {"width": 1.848, "unc": 0.181, "iid": 0.995, "shuffled": 0.996, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 1.848, 'unc': 0.181, 'iid': 0.996, 'shuffled': 0.996}, 'r1': {'width': 1.847, 'unc': 0.179, 'iid': 0.995, 'shuffled': 0.996}}},
-    "hold-BK-sweep-35V": {"width": 1.953, "unc": 0.214, "iid": 0.999, "shuffled": 0.992, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 1.955, 'unc': 0.214, 'iid': 0.997, 'shuffled': 0.992}, 'r1': {'width': 1.952, 'unc': 0.209, 'iid': 1.001, 'shuffled': 0.991}}},
+    "hold-BK-sweep-25V": {"width": 1.848, "unc": 0.181, "iid": 0.996, "shuffled": 0.996, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "hold-BK-sweep-35V": {"width": 1.955, "unc": 0.214, "iid": 0.997, "shuffled": 0.992, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
     "hold-BK-sweep-hold0": {"width": 1.595, "unc": 0.104, "iid": 1.003, "shuffled": 1.001, "accepted": True, "verdict": 'inflated, measured', "role": 'resting condition'},
     "hold-UBQ-sweep-10V": {"width": 1.32, "unc": 0.097, "iid": 0.987, "shuffled": 0.989, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
     "hold-UBQ-sweep-25V": {"width": 1.524, "unc": 0.193, "iid": 0.996, "shuffled": 0.998, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
@@ -2295,7 +2295,8 @@ ORDERED_WIDTHS = {
     # not measure. One rule wherever a rung has two flights (15, 20 and 23-46 V; 43-46 V lab
     # record, task 190, the rest lab record, task 234): the mean of realizations 0 and 1, the
     # larger single-flight bar (the rate rungs are common-mode between flights), both in
-    # `realizations`. 5 V and rest have one flight.
+    # `realizations`. At 25 and 35 V the width above (lab record, task 171) is already one
+    # replay drawing its ions from both flights, and stands. 5 V and rest have one flight.
     "hold-BK-sweep-20V": {"width": 1.78, "unc": 0.157, "iid": 1.0, "shuffled": 0.997, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 1.779, 'unc': 0.153, 'iid': 1.001, 'shuffled': 0.997}, 'r1': {'width': 1.782, 'unc': 0.157, 'iid': 0.999, 'shuffled': 0.997}}},
     "hold-BK-sweep-23V": {"width": 1.821, "unc": 0.171, "iid": 0.997, "shuffled": 0.997, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 1.821, 'unc': 0.171, 'iid': 0.992, 'shuffled': 0.997}, 'r1': {'width': 1.82, 'unc': 0.167, 'iid': 1.002, 'shuffled': 0.996}}},
     "hold-BK-sweep-24V": {"width": 1.833, "unc": 0.175, "iid": 0.997, "shuffled": 0.996, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 1.834, 'unc': 0.175, 'iid': 0.994, 'shuffled': 0.995}, 'r1': {'width': 1.833, 'unc': 0.17, 'iid': 1.0, 'shuffled': 0.997}}},
