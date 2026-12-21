@@ -1406,10 +1406,10 @@ _REPLICATION_STOCK = {
 # geometry).
 #
 # **One rule for f: the mean over both flights wherever a condition has two.**
-# Two realizations were flown on the kinetics ladder (20 and 23-46 V), one
-# elsewhere (`n_realizations`). On every two-flight condition f is measured on
-# each realization and stored as their mean, both in
-# `diagnostics["realizations"]` (43-46 V: lab record, task 190; 20 and
+# Two realizations were flown on the kinetics ladder (10, 15-20 and 23-46 V),
+# one elsewhere (`n_realizations`). On every two-flight condition f is measured
+# on each realization and stored as their mean, both in
+# `diagnostics["realizations"]` (43-46 V: lab record, task 190; 10, 15-20 and
 # 23-42 V: lab record, task 234); T_u and omega stay realization 0's. A
 # one-flight condition's f is its realization 0's. 39 V's plateau read a
 # drive-axis bimodality of 1.23 on realization 0; four replicated 32 ms
@@ -1495,15 +1495,17 @@ CORRECTIONS.update({c.case: c for c in [
                      "bimodality_ambient": 1.0,
                      "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
     Correction(
-        "hold-BK-sweep-10V", f=0.04015851432125384,
-        sig_stat=0.0008734589667248195, sig_match=0.006819315416006124,
-        source=_T171, dataset="BK-hold 10Vgact r0",
+        "hold-BK-sweep-10V", f=0.04111007485076902,
+        sig_stat=0.0015888375100114073, sig_match=0.004149613710049214,
+        source=_T234, dataset="BK-hold 10Vgact r0",
         T_u_measured=438.7590185151275, T_u_ci95_measured=0.4877766896807181,
         omega_over_nu_drag=0.9472837315206983,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.004176250696619844,
                      "Q_het_longest_window": 3.5348028679636094e-05,
                      "bimodality_ambient": 1.0,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.04015851432125384, 'sig_stat': 0.0008734589667248195, 'sig_match': 0.006819315416006124, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 438.7590185151275}, 'r1': {'f': 0.0420616353802842, 'sig_stat': 0.0030552721591251093, 'sig_match': 0.0043303860407831974, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 438.85715666909897}}},
+        note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's"),
     Correction(
         "hold-BK-sweep-11V", f=0.03532228077833477,
         sig_stat=0.0003482309391200008, sig_match=0.0028292665425405875,
@@ -1545,55 +1547,65 @@ CORRECTIONS.update({c.case: c for c in [
                      "bimodality_ambient": 1.0,
                      "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
     Correction(
-        "hold-BK-sweep-15V", f=0.040469775479139096,
-        sig_stat=0.0013077438822645087, sig_match=0.0063181197759953015,
-        source=_T171, dataset="BK-hold 15Vgact r0",
+        "hold-BK-sweep-15V", f=0.04125031043980285,
+        sig_stat=0.0009473280903993908, sig_match=0.0032714138673567796,
+        source=_T234, dataset="BK-hold 15Vgact r0",
         T_u_measured=489.9919204759507, T_u_ci95_measured=0.7656568843919568,
         omega_over_nu_drag=0.8824748576094239,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.003514805492092669,
                      "Q_het_longest_window": 0.0005260526873037047,
                      "bimodality_ambient": 1.0,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.040469775479139096, 'sig_stat': 0.0013077438822645087, 'sig_match': 0.0063181197759953015, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 489.9919204759507}, 'r1': {'f': 0.04203084540046661, 'sig_stat': 0.0013709587819620164, 'sig_match': 0.0006730660911385783, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 495.814398354683}}},
+        note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's"),
     Correction(
-        "hold-BK-sweep-16V", f=0.036755036869442696,
-        sig_stat=0.0009576516461329716, sig_match=0.003908431036406324,
-        source=_T171, dataset="BK-hold 16Vgact r0",
+        "hold-BK-sweep-16V", f=0.0374911194085231,
+        sig_stat=0.0005146768892645979, sig_match=0.003203317447755056,
+        source=_T234, dataset="BK-hold 16Vgact r0",
         T_u_measured=500.8744419535657, T_u_ci95_measured=0.7291214397851811,
         omega_over_nu_drag=0.8669456754570272,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0023494989437839293,
                      "Q_het_longest_window": 0.00044333283442877266,
                      "bimodality_ambient": 1.0042640788119352,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.036755036869442696, 'sig_stat': 0.0009576516461329716, 'sig_match': 0.003908431036406324, 'bimodality_ambient': 1.0042640788119352, 'legacy_plateau_licensed': True, 'T_u_measured': 500.8744419535657}, 'r1': {'f': 0.038227201947603505, 'sig_stat': 0.0003774553298486356, 'sig_match': 0.004858175326258557, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 500.640380534468}}},
+        note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's"),
     Correction(
-        "hold-BK-sweep-17V", f=0.0369237027990328,
-        sig_stat=0.001964225673538054, sig_match=0.0054115673602909515,
-        source=_T171, dataset="BK-hold 17Vgact r0",
+        "hold-BK-sweep-17V", f=0.03705637738352818,
+        sig_stat=0.0010002578136345112, sig_match=0.0036265878663693453,
+        source=_T234, dataset="BK-hold 17Vgact r0",
         T_u_measured=514.3035362623292, T_u_ci95_measured=0.3342180975902376,
         omega_over_nu_drag=0.8522822079788785,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.003942519501679652,
                      "Q_het_longest_window": 0.00041781275810527516,
                      "bimodality_ambient": 1.0,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.0369237027990328, 'sig_stat': 0.001964225673538054, 'sig_match': 0.0054115673602909515, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 514.3035362623292}, 'r1': {'f': 0.03718905196802356, 'sig_stat': 0.000379315539309357, 'sig_match': 0.0048221454492309735, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 513.3273928516768}}},
+        note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's"),
     Correction(
-        "hold-BK-sweep-18V", f=0.03949643606640081,
-        sig_stat=0.0011858697635910261, sig_match=0.0032147151357516746,
-        source=_T171, dataset="BK-hold 18Vgact r0",
+        "hold-BK-sweep-18V", f=0.04005435898625241,
+        sig_stat=0.0006446307709505557, sig_match=0.0031486490933435745,
+        source=_T234, dataset="BK-hold 18Vgact r0",
         T_u_measured=524.7007044657947, T_u_ci95_measured=0.6111366848477143,
         omega_over_nu_drag=0.8402446184912346,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.003989040253373554,
                      "Q_het_longest_window": 0.000530005119485745,
                      "bimodality_ambient": 1.0,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.03949643606640081, 'sig_stat': 0.0011858697635910261, 'sig_match': 0.0032147151357516746, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 524.7007044657947}, 'r1': {'f': 0.04061228190610402, 'sig_stat': 0.0005058737265620688, 'sig_match': 0.005298722403564787, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 521.4856706463382}}},
+        note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's"),
     Correction(
-        "hold-BK-sweep-19V", f=0.04241164641035769,
-        sig_stat=0.001246982032536348, sig_match=0.005392218701536564,
-        source=_T171, dataset="BK-hold 19Vgact r0",
+        "hold-BK-sweep-19V", f=0.0414556333506412,
+        sig_stat=0.001036189118460536, sig_match=0.0035076870972310784,
+        source=_T234, dataset="BK-hold 19Vgact r0",
         T_u_measured=534.3699335963641, T_u_ci95_measured=0.8462122519598463,
         omega_over_nu_drag=0.8298088594454766,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.003600823550246911,
                      "Q_het_longest_window": 0.0006836792994302041,
                      "bimodality_ambient": 1.0,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.04241164641035769, 'sig_stat': 0.001246982032536348, 'sig_match': 0.005392218701536564, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 534.3699335963641}, 'r1': {'f': 0.04049962029092472, 'sig_stat': 0.001655230306451525, 'sig_match': 0.004060001069178553, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 539.0192130016159}}},
+        note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's"),
     Correction(
         "hold-BK-sweep-20V", f=0.041484697026889915,
         sig_stat=0.0007970377735684619, sig_match=0.001885789549587812,
