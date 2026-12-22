@@ -559,6 +559,12 @@ how far `f` moves between the model's drive classes (`|tone − ou|`): at most 0
 ubiquitin test ion in the hold region (at most 0.006 on its B2 neighbour), the tone high by 0.007
 to 0.014 on the 1+ arm class, and not measured on the 2+ bradykinin axis, where no surrogate is
 accepted, so the nearest class's size, 0.007 to 0.014, stands for it there (`pyrometer.physics.CORRECTION_TIERS[3].leaves`; lab record, task 230).
+Tiers 2 and 3 both leave a term that no tier removes: the speed at which the fit of the
+pseudo-atom mass is read. At the fit's own argument, the speed of the ion in the frame of the gas,
+`T_u` sits 3.1 to 3.6 % (`pyrometer.physics.CORRECTION_TIERS[2].leaves`) of the excess below its
+value at a constant mass, the source of the fit is unpublished, and the self-consistent model
+reads the same fit at the same argument, so `f` is not expected to contain the term (argued from
+the shared fit, not measured; lab record, task 197).
 A condition whose shape class is `mixture`, or whose `Q_het` at the longest dwell window lies
 above 0.00225 (`pyrometer.sc.Q_HET_WARN_MAX`), keeps tier 3 and carries the
 [diagnostics warning](#diagnostics-warning-diagnostics_warning). Time-resolved reports stop at tier 2 (`pyrometer.timeseries.TIER_CAP`),

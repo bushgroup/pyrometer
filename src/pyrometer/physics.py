@@ -406,7 +406,16 @@ CORRECTION_TIERS = (
         leaves=("the exogenous-driving residual against a self-consistent, "
                 "recoiling ion -- a few per cent of the excess over T_gas, "
                 "quoted as a systematic rather than removed",
-                "the velocity-dependent pseudo-atom mass",),
+                "the velocity-dependent pseudo-atom mass, and with it the "
+                "speed at which its fit is read: at the fit's own argument, "
+                "the ion's speed in the frame of the gas, T_u sits 3.1 to "
+                "3.6 % of the excess below its value at a constant mass; "
+                "read at the secular speed it would be that much higher, and "
+                "at the collision speed 2.9 to 3.6 % lower. The source of the "
+                "fit is unpublished, and the self-consistent model reads the "
+                "same fit at the same argument, so the band is not expected "
+                "to contain the term (2+ bradykinin at 25 V and 6+ ubiquitin "
+                "at 40 V, the test ions; lab record, task 197)",),
         validity="the plain-MB gas-partner convention only (see Convention "
                  "above); the residual band was measured on coherent and "
                  "Boltzmann-type driving and does not transfer to mixture or "
@@ -429,7 +438,13 @@ CORRECTION_TIERS = (
                 "neighbour); the tone high by 0.007-0.014 on the 1+ arm "
                 "class; not measured on the 2+ bradykinin axis, where no "
                 "surrogate is accepted (0.007-0.014, the nearest class's "
-                "size; lab record, task 230)",),
+                "size; lab record, task 230)",
+                "the speed at which the pseudo-atom mass fit is read, which "
+                "both models share, so that f is not expected to contain it "
+                "(argued from the shared fit, not measured): +3.1 to +3.5 % "
+                "of the excess at the secular speed and -2.9 to -3.6 % at "
+                "the collision speed, against the argument of record (lab "
+                "record, task 197)",),
         validity="a measurement for this exact condition by the store's "
                  "protocol: an entry of pyrometer.sc.CORRECTIONS, or a "
                  "sidecar loaded with pyrometer.sc.load_correction. A "
