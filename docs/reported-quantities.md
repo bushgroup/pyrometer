@@ -225,13 +225,23 @@ uncertainty along the guard axis. For 6+ ubiquitin translation moves the width a
 coupling does. The two parts do not add exactly: their sum falls 8 to 15 % short of the combined
 move, so the quoted uncertainty stays the measured combination.
 
+Each hold entry also carries the range over which the internal coupling may differ from the
+model's value, as `bracket` (lab record, task 239). Its lower edge is 0.7 times the model's value.
+Its upper edge is full translational accommodation, 2`k` per collision against the model's
+(3/2)`χk`, which is 1.40 to 1.53 times the model's value by case and does not depend on which
+pseudo-atom fit is used. The width's move at the upper edge was flown on the same flights, not
+extrapolated: +0.193 at hold 25 V beside the −0.130 of the lower edge, and +0.056 at 5 V rising
+to +0.314 at 46 V. For 2+ bradykinin that upper move is 0.96 to 1.32 of the quoted uncertainty,
+and for 6+ ubiquitin 0.58 to 0.82 of it. The quoted uncertainty and the split are unchanged.
+
 **Not to be confused with** the i.i.d. width above, a control on the estimator, or with
 `sig_ratio_folded`, which is phase-locked at a programmed period, or with the collision-stream
 replay's `sig_ratio_pooled_naive`. The ordered mean sits 1 to 7 K
 above the exogenous `T_u` (0.3 to 0.8 % of the excess), so no reported temperature moves with it.
 
 **Where it enters:** `pyrometer.sc.ORDERED_WIDTHS`, `pyrometer.sc.ordered_width`,
-`pyrometer.sc.ORDERED_WIDTH_SPLIT`, `pyrometer.sc.ORDERED_WIDTH_NOTE`; on a flight with a time stream,
+`pyrometer.sc.ORDERED_WIDTH_SPLIT`, `pyrometer.sc.ORDERED_WIDTH_BRACKET`,
+`pyrometer.sc.ORDERED_WIDTH_NOTE`; on a flight with a time stream,
 `pyrometer.timeseries.ordered_width_report`.
 
 **Report as:** `width ± unc` beside the i.i.d. width wherever the condition has an accepted entry

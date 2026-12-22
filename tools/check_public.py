@@ -404,6 +404,22 @@ check_true("hold ordered widths: the bar split into a coupling part and a transl
            and _sp["hold-UBQ-sweep-40V"]["translation"][0] < _sp["hold-UBQ-sweep-40V"]["coupling"][0]
            and sum(s["translation"][1] is None for s in _sp.values()) == 1
            and not any("split" in e for e in _ow.values()))
+# The bracket on the internal coupling (lab record, task 239): every hold entry carries the
+# width's move at x0.7 (the split's own lower move) and at full translational accommodation,
+# x1.40 to x1.53 by case; the upper move is flown, larger than the split's x1.1 move by more
+# than the scale's ratio in ln, within 0.5 to 1.35 of the combined bar, and rises along the
+# 2+ bradykinin ladder; no stock entry carries a bracket.
+_br = {k: e.get("bracket") for k, e in _owh.items()}
+_brl = [_br["hold-BK-sweep-{:02d}V".format(v)]["coupling"][1] for v in [20] + list(range(23, 47))]
+check_true("hold ordered widths: the coupling's bracket, x0.7 to full translational accommodation",
+           set(sc.ORDERED_WIDTH_BRACKET) == set(_owh) and all(_br.values())
+           and all(b["scales"][0] == 0.7 and 1.40 < b["scales"][1] < 1.53
+                   and b["coupling"][0] == _sp[k]["coupling"][0]
+                   and b["coupling"][1] > _sp[k]["coupling"][1] * np.log(b["scales"][1]) / np.log(1.1)
+                   and 0.5 * _owh[k]["unc"] < b["coupling"][1] < 1.35 * _owh[k]["unc"]
+                   for k, b in _br.items())
+           and all(b >= a for a, b in zip(_brl, _brl[1:]))
+           and not any("bracket" in e for e in _ow.values()))
 _geom_required = False
 try:
     _data_g.Dataset("check-public no geometry", "x.parquet", 1060.0, 150, 2, None)

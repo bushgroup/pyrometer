@@ -2374,6 +2374,56 @@ for _k, _s in ORDERED_WIDTH_SPLIT.items():
     ORDERED_WIDTHS[_k]["split"] = _s
 
 
+# The bracket on the internal coupling (lab record, task 239; ruled 2026-12-22).
+# The range over which the internal coupling may differ from the model's value,
+# and the width's move at each edge with translation untouched. Lower edge:
+# x0.7, the `coupling` part's own lower move above. Upper edge: full
+# translational accommodation, 2 k per collision against the model's
+# (3/2) chi k, so the scale is 4 / (3 chi) at the case's own pseudo-atom mass,
+# x1.40 to x1.53 by case; a ceiling that does not depend on which pseudo-atom
+# fit is right. The upper move was flown at that scale on the archived flights
+# with common random numbers, not extrapolated: it is 3 to 12 % above the
+# quadratic through the split's four scales. `scales` are the two edges,
+# `coupling` the width's move at each. Realizations as in the split. For 2+
+# bradykinin the upper move is 0.96 to 1.32 of `unc`, for 6+ ubiquitin 0.58 to
+# 0.82. `unc` and the split are unchanged.
+ORDERED_WIDTH_BRACKET = {
+    "hold-BK-sweep-05V": {"scales": (0.7, 1.407), "coupling": (-0.045, 0.056)},
+    "hold-BK-sweep-15V": {"scales": (0.7, 1.448), "coupling": (-0.092, 0.128)},
+    "hold-BK-sweep-25V": {"scales": (0.7, 1.478), "coupling": (-0.13, 0.193)},
+    "hold-BK-sweep-35V": {"scales": (0.7, 1.503), "coupling": (-0.161, 0.253)},
+    "hold-BK-sweep-hold0": {"scales": (0.7, 1.438), "coupling": (-0.075, 0.101)},
+    "hold-UBQ-sweep-10V": {"scales": (0.7, 1.403), "coupling": (-0.063, 0.077)},
+    "hold-UBQ-sweep-25V": {"scales": (0.7, 1.435), "coupling": (-0.116, 0.158)},
+    "hold-UBQ-sweep-40V": {"scales": (0.7, 1.465), "coupling": (-0.174, 0.247)},
+    "hold-BK-sweep-20V": {"scales": (0.7, 1.464), "coupling": (-0.112, 0.162)},
+    "hold-BK-sweep-23V": {"scales": (0.7, 1.473), "coupling": (-0.123, 0.18)},
+    "hold-BK-sweep-24V": {"scales": (0.7, 1.476), "coupling": (-0.126, 0.186)},
+    "hold-BK-sweep-26V": {"scales": (0.7, 1.480), "coupling": (-0.132, 0.198)},
+    "hold-BK-sweep-27V": {"scales": (0.7, 1.484), "coupling": (-0.137, 0.206)},
+    "hold-BK-sweep-28V": {"scales": (0.7, 1.485), "coupling": (-0.14, 0.211)},
+    "hold-BK-sweep-29V": {"scales": (0.7, 1.489), "coupling": (-0.143, 0.219)},
+    "hold-BK-sweep-30V": {"scales": (0.7, 1.492), "coupling": (-0.146, 0.224)},
+    "hold-BK-sweep-31V": {"scales": (0.7, 1.492), "coupling": (-0.149, 0.227)},
+    "hold-BK-sweep-32V": {"scales": (0.7, 1.496), "coupling": (-0.152, 0.234)},
+    "hold-BK-sweep-33V": {"scales": (0.7, 1.498), "coupling": (-0.155, 0.241)},
+    "hold-BK-sweep-34V": {"scales": (0.7, 1.502), "coupling": (-0.158, 0.248)},
+    "hold-BK-sweep-36V": {"scales": (0.7, 1.506), "coupling": (-0.165, 0.261)},
+    "hold-BK-sweep-37V": {"scales": (0.7, 1.508), "coupling": (-0.167, 0.263)},
+    "hold-BK-sweep-38V": {"scales": (0.7, 1.510), "coupling": (-0.17, 0.269)},
+    "hold-BK-sweep-39V": {"scales": (0.7, 1.512), "coupling": (-0.172, 0.276)},
+    "hold-BK-sweep-40V": {"scales": (0.7, 1.514), "coupling": (-0.175, 0.279)},
+    "hold-BK-sweep-41V": {"scales": (0.7, 1.518), "coupling": (-0.177, 0.288)},
+    "hold-BK-sweep-42V": {"scales": (0.7, 1.519), "coupling": (-0.179, 0.292)},
+    "hold-BK-sweep-44V": {"scales": (0.7, 1.525), "coupling": (-0.187, 0.303)},
+    "hold-BK-sweep-45V": {"scales": (0.7, 1.525), "coupling": (-0.186, 0.307)},
+    "hold-BK-sweep-46V": {"scales": (0.7, 1.528), "coupling": (-0.191, 0.314)},
+    "hold-BK-sweep-43V": {"scales": (0.7, 1.521), "coupling": (-0.182, 0.297)},
+}
+for _k, _s in ORDERED_WIDTH_BRACKET.items():
+    ORDERED_WIDTHS[_k]["bracket"] = _s
+
+
 def ordered_width(case, default=None):
     """The measured ordered width for a case name, or `default` if unmeasured.
 
@@ -2386,6 +2436,11 @@ def ordered_width(case, default=None):
     with the internal coupling scaled alone and with translation scaled alone
     (`ORDERED_WIDTH_SPLIT`; lab record, task 196). `unc` is their measured
     combination, not their sum.
+
+    It carries `bracket` too: the range over which the internal coupling may
+    differ from the model's value, x0.7 to full translational accommodation
+    (`scales`), and the width's move at each edge (`coupling`), both flown
+    (`ORDERED_WIDTH_BRACKET`; lab record, task 239).
 
     A bare name is the stock geometry's entry; a `hold-` name is the hold
     region's (lab record, tasks 176 and 190), measured for 2+ bradykinin at
