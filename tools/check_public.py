@@ -387,6 +387,23 @@ check_true("a hold name reads the hold width; one outside those has none, and sa
            and set(sc.ordered_width("hold-BK-sweep-45V")["realizations"]) == {"r0", "r1"}
            and sc.ordered_width("hold-BK-sweep-50V") is None
            and "hold" in sc.ORDERED_WIDTH_NOT_MEASURED)
+# The bar's two parts (lab record, task 196): every hold entry carries the width's move under
+# the internal coupling alone and under translation alone; neither exceeds the combined bar by
+# more than rounding, the coupling's low edge is the larger for 2+ bradykinin, and no stock
+# entry carries a split.
+_sp = {k: e.get("split") for k, e in _owh.items()}
+check_true("hold ordered widths: the bar split into a coupling part and a translation part",
+           set(sc.ORDERED_WIDTH_SPLIT) == set(_owh) and all(_sp.values())
+           and sc.ORDERED_WIDTH_SPLIT_SCALES == {"coupling": (0.7, 1.1), "translation": (0.7, 1.15)}
+           and all(s["coupling"][0] < 0.0 < s["coupling"][1]
+                   and -s["coupling"][0] < _owh[k]["unc"] + 5e-4
+                   and (s["translation"][0] is None or -_owh[k]["unc"] - 5e-4 < s["translation"][0] < 0.0)
+                   for k, s in _sp.items())
+           and all(-s["coupling"][0] > 0.7 * _owh[k]["unc"] and s["translation"][0] > 0.5 * s["coupling"][0]
+                   for k, s in _sp.items() if k.startswith("hold-BK"))
+           and _sp["hold-UBQ-sweep-40V"]["translation"][0] < _sp["hold-UBQ-sweep-40V"]["coupling"][0]
+           and sum(s["translation"][1] is None for s in _sp.values()) == 1
+           and not any("split" in e for e in _ow.values()))
 _geom_required = False
 try:
     _data_g.Dataset("check-public no geometry", "x.parquet", 1060.0, 150, 2, None)

@@ -215,13 +215,23 @@ carries it as `time_stream` with its across-flight standard error. The collision
 update per recorded row reads 0.04 to 0.12 wider, because that drive is rate-weighted; it is not
 the ordered width (lab record, tasks 134 and 138).
 
+The uncertainty quoted with a width is its move when the hard-sphere translation and the internal
+coupling are scaled together by 0.7. On the hold region the two were scaled separately, on the same
+flights with common random numbers, and each hold entry carries both parts as `split` (lab record,
+task 196). For 2+ bradykinin at hold 25 V the width, 1.848 ± 0.181, moves by −0.130 and +0.041
+with the internal coupling at 0.7 and 1.1 times its value and by −0.030 and +0.011 with
+translation at 0.7 and 1.15 times; the coupling's lower move is 71 to 80 % of the quoted
+uncertainty along the guard axis. For 6+ ubiquitin translation moves the width as much as the
+coupling does. The two parts do not add exactly: their sum falls 8 to 15 % short of the combined
+move, so the quoted uncertainty stays the measured combination.
+
 **Not to be confused with** the i.i.d. width above, a control on the estimator, or with
 `sig_ratio_folded`, which is phase-locked at a programmed period, or with the collision-stream
 replay's `sig_ratio_pooled_naive`. The ordered mean sits 1 to 7 K
 above the exogenous `T_u` (0.3 to 0.8 % of the excess), so no reported temperature moves with it.
 
 **Where it enters:** `pyrometer.sc.ORDERED_WIDTHS`, `pyrometer.sc.ordered_width`,
-`pyrometer.sc.ORDERED_WIDTH_NOTE`; on a flight with a time stream,
+`pyrometer.sc.ORDERED_WIDTH_SPLIT`, `pyrometer.sc.ORDERED_WIDTH_NOTE`; on a flight with a time stream,
 `pyrometer.timeseries.ordered_width_report`.
 
 **Report as:** `width ± unc` beside the i.i.d. width wherever the condition has an accepted entry

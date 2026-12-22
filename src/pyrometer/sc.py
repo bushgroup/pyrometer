@@ -2322,6 +2322,57 @@ ORDERED_WIDTHS = {
     "hold-BK-sweep-46V": {"width": 2.044, "unc": 0.238, "iid": 0.994, "shuffled": 0.986, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone', "realizations": {'r0': {'width': 2.042, 'unc': 0.236, 'iid': 1.0, 'shuffled': 0.986}, 'r1': {'width': 2.047, 'unc': 0.238, 'iid': 0.988, 'shuffled': 0.987}}},
 }
 
+# The bar, split (lab record, task 196; ruled 2026-12-22). `unc` above is the move
+# of the width under the rate x0.7 rung, which scales the hard-sphere translation
+# and the internal coupling together. On the hold entries each was scaled alone,
+# on the archived flights themselves with common random numbers: `coupling` is
+# the width's move with the internal coupling at x0.7 and x1.1 and translation
+# untouched, `translation` its move with translation at x0.7 and x1.15 and the
+# coupling at stock (`ORDERED_WIDTH_SPLIT_SCALES`). `unc` stays the measured
+# combined move. The two parts do not add exactly: at x0.7 their sum, taken in
+# ln(width^2 - 1), is 8 to 15 % short of the combined move. For 2+ bradykinin
+# the coupling's x0.7 move is 71 to 80 % of `unc`; for 6+ ubiquitin translation
+# moves the width as much as the coupling does. Realization 0's flights, except
+# at 43 V, where its x0.7 rung lost ions and realization 1 (whose bar is the one
+# stored) is read. `None`: the rung lost ions and was not flown. The stock
+# entries carry no split.
+ORDERED_WIDTH_SPLIT_SCALES = {"coupling": (0.7, 1.1), "translation": (0.7, 1.15)}
+ORDERED_WIDTH_SPLIT = {
+    "hold-BK-sweep-05V": {"coupling": (-0.045, 0.014), "translation": (-0.008, 0.013)},
+    "hold-BK-sweep-15V": {"coupling": (-0.092, 0.028), "translation": (-0.028, 0.007)},
+    "hold-BK-sweep-25V": {"coupling": (-0.13, 0.041), "translation": (-0.03, 0.011)},
+    "hold-BK-sweep-35V": {"coupling": (-0.161, 0.051), "translation": (-0.034, 0.002)},
+    "hold-BK-sweep-hold0": {"coupling": (-0.075, 0.023), "translation": (-0.024, 0.017)},
+    "hold-UBQ-sweep-10V": {"coupling": (-0.063, 0.018), "translation": (-0.028, 0.018)},
+    "hold-UBQ-sweep-25V": {"coupling": (-0.116, 0.037), "translation": (-0.077, 0.049)},
+    "hold-UBQ-sweep-40V": {"coupling": (-0.174, 0.055), "translation": (-0.249, None)},
+    "hold-BK-sweep-20V": {"coupling": (-0.112, 0.035), "translation": (-0.024, 0.014)},
+    "hold-BK-sweep-23V": {"coupling": (-0.123, 0.038), "translation": (-0.031, 0.01)},
+    "hold-BK-sweep-24V": {"coupling": (-0.126, 0.04), "translation": (-0.031, 0.009)},
+    "hold-BK-sweep-26V": {"coupling": (-0.132, 0.042), "translation": (-0.02, 0.01)},
+    "hold-BK-sweep-27V": {"coupling": (-0.137, 0.043), "translation": (-0.028, 0.01)},
+    "hold-BK-sweep-28V": {"coupling": (-0.14, 0.044), "translation": (-0.029, 0.012)},
+    "hold-BK-sweep-29V": {"coupling": (-0.143, 0.045), "translation": (-0.03, 0.005)},
+    "hold-BK-sweep-30V": {"coupling": (-0.146, 0.046), "translation": (-0.034, 0.005)},
+    "hold-BK-sweep-31V": {"coupling": (-0.149, 0.047), "translation": (-0.03, 0.012)},
+    "hold-BK-sweep-32V": {"coupling": (-0.152, 0.049), "translation": (-0.026, 0.015)},
+    "hold-BK-sweep-33V": {"coupling": (-0.155, 0.049), "translation": (-0.025, 0.005)},
+    "hold-BK-sweep-34V": {"coupling": (-0.158, 0.05), "translation": (-0.025, 0.012)},
+    "hold-BK-sweep-36V": {"coupling": (-0.165, 0.052), "translation": (-0.021, 0.01)},
+    "hold-BK-sweep-37V": {"coupling": (-0.167, 0.053), "translation": (-0.022, 0.021)},
+    "hold-BK-sweep-38V": {"coupling": (-0.17, 0.053), "translation": (-0.026, 0.008)},
+    "hold-BK-sweep-39V": {"coupling": (-0.172, 0.054), "translation": (-0.027, 0.004)},
+    "hold-BK-sweep-40V": {"coupling": (-0.175, 0.055), "translation": (-0.024, 0.003)},
+    "hold-BK-sweep-41V": {"coupling": (-0.177, 0.056), "translation": (-0.022, 0.006)},
+    "hold-BK-sweep-42V": {"coupling": (-0.179, 0.057), "translation": (-0.022, 0.005)},
+    "hold-BK-sweep-44V": {"coupling": (-0.187, 0.059), "translation": (-0.027, 0.005)},
+    "hold-BK-sweep-45V": {"coupling": (-0.186, 0.059), "translation": (-0.021, 0.016)},
+    "hold-BK-sweep-46V": {"coupling": (-0.191, 0.061), "translation": (-0.019, 0.012)},
+    "hold-BK-sweep-43V": {"coupling": (-0.182, 0.058), "translation": (-0.024, 0.009)},
+}
+for _k, _s in ORDERED_WIDTH_SPLIT.items():
+    ORDERED_WIDTHS[_k]["split"] = _s
+
 
 def ordered_width(case, default=None):
     """The measured ordered width for a case name, or `default` if unmeasured.
@@ -2330,6 +2381,11 @@ def ordered_width(case, default=None):
     carries the same numbers as a reading and a `floor`, and its `verdict`
     says so. The exogenous `sig_ratio` for the same condition is the i.i.d.
     width, which `iid` records from the same run.
+
+    A hold entry also carries `split`: the bar's two parts, the width's move
+    with the internal coupling scaled alone and with translation scaled alone
+    (`ORDERED_WIDTH_SPLIT`; lab record, task 196). `unc` is their measured
+    combination, not their sum.
 
     A bare name is the stock geometry's entry; a `hold-` name is the hold
     region's (lab record, tasks 176 and 190), measured for 2+ bradykinin at
