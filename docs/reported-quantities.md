@@ -565,8 +565,12 @@ pseudo-atom mass is read. At the fit's own argument, the speed of the ion in the
 value at a constant mass, and the source of the fit is unpublished. The self-consistent model
 reads the same fit at the same argument and is lowered about twice as much, so `f` contains the
 term: with the mass held constant in both models `f` falls from 0.038–0.048 to 0.010–0.019, and a
-tier-3 temperature would be 5.1 to 6.7 % of the excess higher
-(`pyrometer.physics.CORRECTION_TIERS[3].leaves`; lab record, tasks 197 and 237).
+tier-3 temperature would be 5.1 to 6.7 % of the excess higher. The reason is that the fit enters
+the balance of the self-consistent model twice: in the energy exchanged per collision, as in the
+estimator, and in the rate at which collisions are accepted. With the fit read at the collision
+speed in both models a tier-3 temperature is 8 to 15 K lower, but that model reads 13.5 to 14.1 K
+below the bath at zero field, so the collision speed is not an alternative reading of the fit
+(`pyrometer.physics.CORRECTION_TIERS[3].leaves`; lab record, tasks 197, 237 and 238).
 A condition whose shape class is `mixture`, or whose `Q_het` at the longest dwell window lies
 above 0.00225 (`pyrometer.sc.Q_HET_WARN_MAX`), keeps tier 3 and carries the
 [diagnostics warning](#diagnostics-warning-diagnostics_warning). Time-resolved reports stop at tier 2 (`pyrometer.timeseries.TIER_CAP`),
