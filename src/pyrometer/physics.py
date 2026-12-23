@@ -21,26 +21,57 @@ R_MB = 1.0           # (3/4) <s^3>/(<s><s^2>)
 
 
 # ---------------------------------------------------------------------------
-# Pseudo-atom mass, N2 and He unified-PA coefficients.
-# Mirrors ionspa/cell.py pseudoatom_mass() active branch for gas == 'n2' / 'he'.
-# The mass's dependence on ion speed is mirrored as IonSPA has it (IonSPA
-# erratum IE-11, lab record). The cap and the floor below are this module's
-# workarounds for the fit's domain: coeff2's zero crossing (IE-12) and a mass
-# below the gas mass, then negative (IE-13).
+# Pseudo-atom mass: m_a = C1 v exp(-v/C2) + m_g, C1 = e (C3 - m_g)/C2,
+# C2 = a T^2 + b T + c (Green and Prell 2026, eqs 4-7).
+#
+# N2 is the fit IonSPA's authors publish and distribute: the pseudo-monatomic
+# nitrogen / AMBER99 row of Green and Prell 2026, SI Table S2 (doi
+# 10.1021/jasms.6c00292), with the Gaussian temperature term C3 of the
+# authors' later record (doi 10.5281/zenodo.24696407). It does NOT mirror the
+# pinned external/GetIonSPA, whose cell.py (code of 2025-04-03) holds an
+# earlier, unpublished fit; that one is kept below as
+# `pseudoatom_mass_n2_2025` (lab record, tasks 240 and 241). He still mirrors
+# the pin's ionspa/cell.py pseudoatom_mass() branch for gas == 'he'.
+#
+# What is assumed about the N2 fit, where the sources leave a choice (lab
+# record, task 241; IonSPA erratum IE-11):
+#  1. The speed argument is the ion's speed in the frame of the gas's bulk
+#     flow, as IonSPA's spa_heat.py passes it. The paper's eq 4 writes the
+#     collision speed; read that way T_u would be lower. A stated model-form
+#     term, not applied.
+#  2. The sign in A = f - e^2/(4d) - m_g is the authors' code's (minus). The
+#     two documents of the later record print a plus.
+#  3. The row is pseudo-monatomic N2 / AMBER99, the one active in the authors'
+#     release; the OPLS-AA row gives T_u within 0.7 K of it.
+#  4. m_g is this package's MG_DA (28.0 Da). The peak f - e^2/(4d) does not
+#     depend on m_g, and 28.0134 Da moves the function by at most 0.013 Da.
+#  5. The fit is used below its simulated range: nothing was simulated under
+#     751 m/s, and C2 = 2599.9 m/s is a limit of the fitting, 0.1 m/s under
+#     the top of the simulated speeds, not a located maximum.
+#  6. Only N2 moved. The He row is the pin's.
+#  7. external/ stays pinned and read-only; the authors' later cell.py is not
+#     installed.
+#
+# The mass's dependence on ion speed is IonSPA's (erratum IE-11). The cap and
+# the floor are this module's workarounds for a fit's domain: a C2 that
+# crosses zero (IE-12; the April 2025 N2 fit only, at 1721 K) and a mass below
+# the gas mass, then negative (IE-13; the quadratic C3 only -- the Gaussian
+# C3 never falls below m_g).
 # ---------------------------------------------------------------------------
 
 def _coeff2_safe_cap(a, b, c, margin=0.85):
     """Largest T at which `coeff2 = a T^2 + b T + c` stays safely positive.
 
-    The N2 fit's `coeff2` is a downward parabola (a < 0) that crosses zero
-    near 1721 K; above that the pseudo-atom mass formula divides by a
-    near-zero or negative coeff2 and `exp(-veli/coeff2)` overflows (task 17
-    found this driving the mass=200 Da / T_target=960 K sweep corner: a light
-    ion's per-collision energy kick can push one ensemble member's internal
-    temperature past the fit's validity range even when the mean stays far
-    below it). The He fit's `coeff2` is ~constant (`a` ~ -3e-17), so its cap
-    is astronomically large and this is a no-op for it. `np.inf` if `coeff2`
-    never turns negative for T > 0.
+    The April 2025 N2 fit's `coeff2` is a downward parabola (a < 0) that
+    crosses zero near 1721 K; above that the pseudo-atom mass formula divides
+    by a near-zero or negative coeff2 and `exp(-veli/coeff2)` overflows (task
+    17 found this driving the mass=200 Da / T_target=960 K sweep corner: a
+    light ion's per-collision energy kick can push one ensemble member's
+    internal temperature past the fit's validity range even when the mean
+    stays far below it). The published N2 fit's and the He fit's `coeff2` are
+    constant to rounding (`a` ~ -3e-17), so their zero is beyond 1e9 K and
+    the cap never binds below it. `np.inf` if `coeff2` never turns negative
+    for T > 0.
     """
     if abs(a) < 1e-30:
         return np.inf
@@ -52,29 +83,75 @@ def _coeff2_safe_cap(a, b, c, margin=0.85):
     return margin * min(roots) if roots else np.inf
 
 
-def _pseudoatom_mass(T, veli, mg_da, a, b, c, d, e, f, T_cap=np.inf):
+def _c3_gaussian(T, mg_da, d, e, f):
+    """The Gaussian temperature term: `A exp(-(T - x0)^2 / (2 s^2)) + m_g`.
+
+    `A = f - e^2/(4d) - m_g`, `s^2 = -A/(2d)`, `x0 = e s^2/A`: the Gaussian
+    whose peak, and whose curvature there, are those of the quadratic
+    `d T^2 + e T + f` (d < 0), and which tends to `m_g` far from the peak
+    instead of crossing it. The minus sign in `A` is the authors' code's.
+    """
+    A = f - e * e / (4.0 * d) - mg_da
+    s2 = -A / (2.0 * d)
+    x0 = e * s2 / A
+    return A * np.exp(-(T - x0) ** 2 / (2.0 * s2)) + mg_da
+
+
+def _pseudoatom_mass(T, veli, mg_da, a, b, c, d, e, f, T_cap=np.inf,
+                     c3="quadratic"):
+    """`c3`: "quadratic" (`d T^2 + e T + f`, Table S2 as printed and the
+    April 2025 code) or "gaussian" (`_c3_gaussian` on the same d, e, f)."""
     T = np.minimum(T, T_cap)
     coeff2 = a * T**2 + b * T + c
-    ma_T = d * T**2 + e * T + f
+    if c3 == "gaussian":
+        ma_T = _c3_gaussian(T, mg_da, d, e, f)
+    elif c3 == "quadratic":
+        ma_T = d * T**2 + e * T + f
+    else:
+        raise ValueError("c3 must be 'quadratic' or 'gaussian', not {!r}".format(c3))
     coeff1 = np.e * (ma_T - mg_da) / coeff2
     ma = coeff1 * veli * np.exp(-veli / coeff2) + mg_da
     # Floor at the gas-particle mass, which is the fit's own value at zero
     # ion speed. (The pseudo-atom is the part of the ion that the gas particle
-    # strikes, not the gas particle.) Both fits' `ma_T - mg_da` term can cross zero
+    # strikes, not the gas particle.) A quadratic `ma_T - mg_da` can cross zero
     # and turn negative before T_cap does (task 17: He at T > ~1500 K, high
     # veli -- a light, hard-driven ion's per-collision transient can reach
     # there even though its steady state sits far below), which would
     # otherwise hand `simulate()` a negative mass and a NaN velocity draw.
+    # With the Gaussian term the floor never binds.
     return np.maximum(ma, mg_da)
 
 
-_N2_PA_COEFFS = (-0.0019, 2.7834, 836.36, -2e-05, 0.0311, 59.267)
-_N2_PA_TCAP = _coeff2_safe_cap(*_N2_PA_COEFFS[:3])
+# Green and Prell 2026, SI Table S2, pseudo-monatomic nitrogen / AMBER99.
+_N2_PA_COEFFS = (-3e-17, 4e-14, 2599.9, -5e-06, -0.0048, 54.362)
+_N2_PA_TCAP = _coeff2_safe_cap(*_N2_PA_COEFFS[:3])   # ~1e9 K: never binds
+assert _N2_PA_COEFFS[3] < 0.0 and (
+    _N2_PA_COEFFS[5] - _N2_PA_COEFFS[4] ** 2 / (4.0 * _N2_PA_COEFFS[3]) > MG_DA)
 
 
 def pseudoatom_mass_n2(T, veli, mg_da=MG_DA):
-    """Pseudo-atom mass in Daltons. T in K, veli = lab ion speed in m/s."""
-    return _pseudoatom_mass(T, veli, mg_da, *_N2_PA_COEFFS, T_cap=_N2_PA_TCAP)
+    """N2 pseudo-atom mass in Daltons: the published fit, Gaussian in T.
+
+    T in K (the ion's internal temperature); veli in m/s, the ion's speed in
+    the frame of the gas's bulk flow (the lab-frame ion speed in a gas at
+    rest). Coefficients and assumptions: the block comment above.
+    """
+    return _pseudoatom_mass(T, veli, mg_da, *_N2_PA_COEFFS, T_cap=_N2_PA_TCAP,
+                            c3="gaussian")
+
+
+# The fit of the IonSPA code of 2025-04-03 (the pinned external/GetIonSPA,
+# cell.py "Unified PA fit numbers"), which this package used until lab record,
+# task 241. Published nowhere; superseded. Kept callable so that a number of
+# the earlier record can be reproduced.
+_N2_PA_COEFFS_2025 = (-0.0019, 2.7834, 836.36, -2e-05, 0.0311, 59.267)
+_N2_PA_TCAP_2025 = _coeff2_safe_cap(*_N2_PA_COEFFS_2025[:3])
+
+
+def pseudoatom_mass_n2_2025(T, veli, mg_da=MG_DA):
+    """N2 pseudo-atom mass in Daltons by the superseded April 2025 fit."""
+    return _pseudoatom_mass(T, veli, mg_da, *_N2_PA_COEFFS_2025,
+                            T_cap=_N2_PA_TCAP_2025)
 
 
 # He unified-PA fit coefficients, taken from external/GetIonSPA rather than
@@ -99,9 +176,12 @@ def pseudoatom_mass_he(T, veli, mg_da=HE_DA):
 # Gas registry: mass (Da), pseudo-atom mass fit, keyed the way ionspa's
 # cell.py keys self.gas. Used by the coverage sweep (task 17) to drive
 # pyrometer.mc.simulate with a bath gas other than the project's default N2.
+# "n2" stays first: a lookup of the gas by its mass takes the first match.
+# "n2-2025" is N2 with the superseded April 2025 fit.
 GASES = {
     "n2": {"mg_da": MG_DA, "pseudoatom_mass": pseudoatom_mass_n2},
     "he": {"mg_da": HE_DA, "pseudoatom_mass": pseudoatom_mass_he},
+    "n2-2025": {"mg_da": MG_DA, "pseudoatom_mass": pseudoatom_mass_n2_2025},
 }
 
 
