@@ -582,7 +582,12 @@ accepted, so the nearest class's size, 0.007 to 0.014, stands for it there (`pyr
 Tiers 2 and 3 both leave a term that no tier removes: the speed at which the fit of the
 pseudo-atom mass is read. At the fit's own argument, the speed of the ion in the frame of the gas,
 `T_u` sits 3.1 to 3.6 % (`pyrometer.physics.CORRECTION_TIERS[2].leaves`) of the excess below its
-value at a constant mass, and the source of the fit is unpublished. The self-consistent model
+value at a constant mass. The fit is that of the IonSPA code of 2025 and is published nowhere. The
+fit its authors have since published and ship (Green and Prell 2026) depends less on speed and
+would put `T_u` 1.9 to 2.9 % (`pyrometer.physics.CORRECTION_TIERS[2].leaves`) of the excess higher
+and a tier-3 temperature 2.9 to 3.9 % (`pyrometer.physics.CORRECTION_TIERS[3].leaves`) higher, with
+`f` lower by 0.009 to 0.013 (`pyrometer.physics.CORRECTION_TIERS[3].leaves`); the record keeps the
+code's fit and states this as a one-sided systematic (lab record, task 240). The self-consistent model
 reads the same fit at the same argument and is lowered about twice as much, so `f` contains the
 term: with the mass held constant in both models `f` falls from 0.038–0.048 to 0.010–0.019, and a
 tier-3 temperature would be 5.1 to 6.7 % of the excess higher. The reason is that the fit enters
