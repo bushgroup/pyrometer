@@ -154,9 +154,9 @@ the hold region, the geometry of record, covering every volt from 5 to 46 V (lab
 bath is the validated domain (`pyrometer.sc.TIER3_DOMAIN`), and it is checked on gas and `T_gas`
 only. What a tier-3 number still leaves is listed in `pyrometer.physics.CORRECTION_TIERS`; it
 includes the model-class term of `f`, which is not measured on the 2+ bradykinin axis and is taken
-there at the nearest model class's size, 0.007 to 0.014 in `f` (lab record, task 230). On the
+there at the nearest model class's size, 0.005 to 0.017 in `f` (lab record, tasks 56 and 230). On the
 eight 6+ ubiquitin entries it is measured, and each records it as `tone_minus_ou` in its
-diagnostics: +0.0006 to +0.0019.
+diagnostics: −0.0013 to +0.0023.
 
 **Outside that bath the correction is measured, kept at tier 3, and flagged.** A measurement in
 another gas or at another `T_gas` prints a warning whatever `verbose` says, raises a
@@ -174,10 +174,10 @@ nothing more.
 **The warning does not test the drive.** The model always runs a coherent drive at the frequency
 given, and neither the diagnostics nor the warnings test that the real drive is coherent. A
 condition driven partly by DC drift, given a drive frequency, passes without comment. That
-matters, because the band reads +12 to +14 % (`pyrometer.sc.BAND_NOTE`) of the excess on the
-drift arm, whereas it reads +2.3 to +4.7 % (`pyrometer.sc.BAND`) on coherent driving. On a
-partly drifting condition, a coherent-model `f` of +3 to +5 % of the excess, as on 2+ bradykinin,
-can fall short of the drift residual by a factor of three or more (lab record, task 225). Whether
+matters, because the band reads +10 to +11 % (`pyrometer.sc.BAND_NOTE`) of the excess on the
+drift arm, whereas it reads +1.5 to +3.1 % (`pyrometer.sc.BAND`) on coherent driving. On a
+partly drifting condition, a coherent-model `f` of +2 to +4 % of the excess, as on 2+ bradykinin,
+can fall short of the drift residual by a factor of 2.5 or more (lab record, tasks 25 and 241). Whether
 the drive is coherent is for the user to state, because nothing in the file says so. The warning does not
 test the mass or the heat capacity of the ion either.
 
@@ -187,11 +187,11 @@ To see how the diagnostics read a second ion, all eight hold-region conditions o
 test ion, 5 to 40 V, were run through the dry run at the same drive frequency (lab record, task
 227). All eight read a drive-axis bimodality of 2.5 to 3.0, while the shape class and `Q_het` stay
 well clear of the warning. The bimodality tracks the placement: 6+ ubiquitin sits at ω/ν_drag of
-1.8 to 2.4, whereas 2+ bradykinin sits at 0.67 to 1.04 over the same guards. At this frequency the
+2.0 to 2.7, whereas 2+ bradykinin sits at 0.77 to 1.14 over the same guards. At this frequency the
 heavier ion follows the drive as a near-fixed amplitude oscillation. The reading fires nothing, and
 the measurement goes ahead. Each of the eight was then measured by the store's protocol, and
-they are in the store as `hold-UBQ-sweep-05V` to `hold-UBQ-sweep-40V`, `f` from +2.70 to
-+4.09 % of the excess (lab record, task 206): their tier 3 is their own measurement, not
+they are in the store as `hold-UBQ-sweep-05V` to `hold-UBQ-sweep-40V`, `f` from +1.66 to
++2.99 % of the excess (lab record, task 206): their tier 3 is their own measurement, not
 2+ bradykinin's. Ask `pyrometer.sc.measured_cases` for them with `ion="UBQ"`; its default is
 the 2+ bradykinin axis.
 
@@ -213,10 +213,10 @@ when it has no measured `f`: because a named refusal cannot be cleared, or becau
 to measure, as when the drive is not a programmed coherent waveform or the cost is not worth
 paying. Report
 the uncorrected `T_u` with the [systematic band](reported-quantities.md#systematic-band) beside
-it, +2.3 to +4.7 % (`pyrometer.sc.BAND`) of the excess turned into kelvin by
+it, +1.5 to +3.1 % (`pyrometer.sc.BAND`) of the excess turned into kelvin by
 `pyrometer.mc.apply_tier` as `systematic_K`, labelled as a systematic and never subtracted.
-Per condition, the measured residual starts to cross the ceiling of the band above about 740 K
-of driving (lab record, tasks 130 and 175), so below that the band already bounds what tier 3
+On 2+ bradykinin the measured residual lies above the ceiling of the band from a `T_u` of about
+580 to 610 K up (lab record, task 241), so below that the band already bounds what tier 3
 would remove, and above it tier 3 is the number worth paying for.
 
 ## Terms of use

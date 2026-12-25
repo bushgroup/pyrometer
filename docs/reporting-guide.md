@@ -98,7 +98,7 @@ reader of a paper or a report needs, and the reference entries carry the detail.
 
 **`T_u` reads high, and the tier says how much of that is removed.** Against the self-consistent
 model, which moves the ion under the drive and lets it recoil at every collision, the tier-2 `T_u`
-overestimates the steady-state internal temperature by +2.3 to +4.7 % (`pyrometer.sc.BAND`) of the
+overestimates the steady-state internal temperature by +1.5 to +3.1 % (`pyrometer.sc.BAND`) of the
 excess over the gas temperature on coherent and Boltzmann-type driving. That band is quoted beside
 a tier-2 number as a systematic and is never applied to it. Where a condition's own residual has
 been measured, tier 3 removes it instead; 78 conditions (`pyrometer.sc.CORRECTIONS`)
@@ -116,26 +116,27 @@ wherever it exists. On shape class `mixture`, or on `Q_het` at the longest dwell
 quoted beside it: the window may pool conditions or be gated, where the tier-2 residual can
 change sign and a per-condition `f` is not defined (lab record, task 230). A tier-3 number also
 leaves the model-class term of `f`, which is not measured on the 2+ bradykinin axis and is taken
-there at the nearest model class's size, 0.007 to 0.014
-(`pyrometer.physics.CORRECTION_TIERS[3].leaves`). Above about 740 K of driving in
-the stock potential arrays, and at 785 K in the hold region, the measured residuals start to exceed
-the band's ceiling (lab record, tasks 130 and 175), so there a tier-3 number is the right one to
+there at the nearest model class's size, 0.005 to 0.017
+(`pyrometer.physics.CORRECTION_TIERS[3].leaves`). On 2+ bradykinin the measured residuals exceed
+the band's ceiling from a `T_u` of about 580 to 610 K up, i.e., from 25 V guard in the stock
+potential arrays and from 22 V in the hold region
+(lab record, task 241), so there a tier-3 number is the right one to
 quote and a tier-2 number understates its own systematic. The band does
-not hold on DC drift, where the residual rises to +12 to +14 % (`pyrometer.sc.BAND_NOTE`) near the
+not hold on DC drift, where the residual rises to +10 to +11 % (`pyrometer.sc.BAND_NOTE`) near the
 arm's ceiling.
 
 **A width near 1 from replayed velocities is not evidence of a canonical width.** The exogenous
 estimator reads close to 1 whether or not the internal energy is canonical: 0.98 to 1.01 on model
-pools whose true width is 1.2 to 1.85 (lab record, tasks 54, 56 and 125). So `σ_u/σ_B` is quoted
+pools whose true width is 1.2 to 2.2 (lab record, tasks 56 and 125). So `σ_u/σ_B` is quoted
 only as the i.i.d. width, a control on the estimator, and `σ_T`, which comes from the same
 ensemble, only as a spread. The ion's own width, under its time-ordered driving, is the ordered
-width, 1.4 to 2.1 across the 2+ bradykinin axis, measured with SIMION's dynamics in the file's own
-field while the exogenous estimator reads 1.00 on the same pools (`pyrometer.sc.ORDERED_WIDTHS`,
+width, 1.4 to 2.2 across the 2+ bradykinin axis, measured with SIMION's dynamics in the file's own
+field while the exogenous estimator reads 0.98 to 1.00 on the same pools (`pyrometer.sc.ORDERED_WIDTHS`,
 `pyrometer.sc.ordered_width`; lab record, task 125). Quote the i.i.d. width only beside the ordered
 one where it exists. No diagnostic turns the i.i.d. width into the ion's width, and none withholds
 it: the condition's diagnostics are reported beside it and gate nothing (lab record, task 230).
 They do not test whether the drive is deterministic either: a white-noise drive reads unremarkably
-on `Q_het` and on the drive-axis bimodality at a true width of 1.50 to 1.54 in nitrogen (lab
+on `Q_het` and on the drive-axis bimodality at a true width of 1.60 to 1.66 in nitrogen (lab
 record, task 60). For the conditions this package's corrections cover, stochastic heating is
 excluded because the drive is a programmed radiofrequency waveform whose coherent component is
 measured, not because of any diagnostic reading. The drive-axis bimodality also needs time, not
@@ -150,7 +151,7 @@ can disagree (lab record, task 107).
 **The temperature-mixture branch is real, but only under a gated guard.** A guard switched between
 two voltages with a period long against the ion's internal relaxation time produces a genuine
 mixture of temperatures, and on those conditions the exogenous estimator reads a width of 1.013 to
-1.105 where the true internal width is 2.52 to 7.13 (lab record, task 151). No stationary trap
+1.108 where the true internal width is 2.57 to 7.22 (lab record, task 151). No stationary trap
 condition in this project reaches that branch, and the branch is a property of the gate period
 rather than of the voltages: the same pair of voltages gated fast enough reads coherent. On a
 gated condition, report `T_u` and `T_amb_E`, take the width from
@@ -180,9 +181,9 @@ collision, each row the velocity before its collision. It is the 35 V hold of a 
 notebook's section 7 computes the temperatures and section 8 the diagnostics and the tier. Its last cell in section 8 prints the condition's reported line:
 
 ```text
-T_u      690.7 K  tier 3 (per-condition self-consistent)  correction -17.9 K, sd 0.9 K  [tier 2: 708.6 K, systematic -9.2 to -18.4 K]
+T_u      706.0 K  tier 3 (per-condition self-consistent)  correction -13.7 K, sd 0.8 K  [tier 2: 719.7 K, systematic -6.2 to -12.7 K]
 T_amb_E  721.7 K  tier 1  block-bootstrap sd 6.6 K
-width    i.i.d. sigma_u/sigma_B 0.984 (a control), sigma_T 42.7 K (a spread); ordered width 1.94 +/- 0.20
+width    i.i.d. sigma_u/sigma_B 0.978 (a control), sigma_T 42.9 K (a spread); ordered width 2.00 +/- 0.21
 shape    excess_K -0.0430  Z_K -15 (coherent)  dT_coll -5.22 K
 ```
 
@@ -192,29 +193,34 @@ measured correction and whose drive-axis bimodality reads high. It is the long f
 
 Read the line against the order above.
 
-1. **`T_u` is 690.7 K at tier 3, with the correction's own standard deviation of 0.9 K.** The file
+1. **`T_u` is 706.0 K at tier 3, with the correction's own standard deviation of 0.8 K.** The file
    carries its own measured correction in a sidecar, `examples/data/<stem>.correction.json`, which
    `pyrometer.sc.load_correction` reads and `pyrometer.mc.tiered_report` takes as its `case`. The
-   correction is `f` = 0.0455, the fraction of the excess over the gas temperature by which the
-   tier-2 value reads high against the self-consistent model; dividing it out of the 410.6 K excess
-   moves `T_u` by −17.9 K. It was measured on a 4 360 µs flight at this file's identical condition,
+   correction is `f` = 0.0335, the fraction of the excess over the gas temperature by which the
+   tier-2 value reads high against the self-consistent model; dividing it out of the 421.7 K excess
+   moves `T_u` by −13.7 K. It was measured on a 4 360 µs flight at this file's identical condition,
    with the same protocol as the store's entry for the same condition, `BK-sweep-35V`, which was
    measured on the sweep's own plateau, and the two agree within their statistical uncertainty
-   (lab record, tasks 105, 130 and 131). The tier-2 value, 708.6 K, is printed beside it with the band it would
-   carry, so the line can be set beside a tier-2 table without recomputing anything. The companion's
+   (lab record, tasks 105, 130 and 131). The tier-2 value, 719.7 K, is printed beside it with the band it would
+   carry, so the line can be set beside a tier-2 table without recomputing anything. The correction
+   is a little larger than the band's upper end allows, as it is on every stored 2+ bradykinin
+   condition this hot. The companion's
    tier-3 subsection, under "One tier per table or fit", walks the sidecar field by field and does
    the arithmetic in the open.
-2. **`T_amb_E` is 721.7 ± 6.6 K**, above `T_u`, the ordering expected at this driving level: the
-   internal temperature sits a few percent of the excess below its mean-field limit. This is the
+2. **`T_amb_E` is 721.7 ± 6.6 K**, above `T_u`, the ordering expected at this driving level: at
+   tier 3 the internal temperature sits 3.7 % of the excess below its mean-field limit, nearly all
+   of it the correction, and at tier 2 the two agree within 3 K. This is the
    value `pyrometer.sc.diagnose_condition` computes from the reweighted second moment, the one the batch queue reports;
    section 7's estimate from a gas draw reads 722.3 K, inside that standard deviation. The
    companion's "`T_u` against `T_amb_E`" subsection gives the difference four ways, including the
    three quantities that are all called "the Wannier temperature".
-3. **The ion's width is the ordered width, 1.94 ± 0.20** at this condition
-   (`pyrometer.sc.ORDERED_WIDTHS`; lab record, task 125). `σ_u/σ_B` = 0.984 is quoted beside it
-   only as the i.i.d. width, a control, with its canonical band (the i.i.d. width is 1 by
-   construction, so its distance from 1 here is the Monte Carlo's noise at this ensemble size, not
-   a property of the ion), and `σ_T` = 42.7 K as a spread of the exogenous ensemble. The
+3. **The ion's width is the ordered width, 2.00 ± 0.21** at this condition
+   (`pyrometer.sc.ORDERED_WIDTHS`; lab record, task 125). `σ_u/σ_B` = 0.978 is quoted beside it
+   only as the i.i.d. width, a control, with its canonical band. It lies 0.022 below 1, just outside
+   that band and 1.5 times the single-run noise floor. The i.i.d. width is 1 by
+   construction, and two other random streams on this file read 0.981 (the companion) and 0.994 (lab
+   record, task 131), so most of the distance is the Monte Carlo's noise and none of it is a property
+   of the ion. `σ_T` = 42.9 K is quoted as a spread of the exogenous ensemble. The
    diagnostics beside them are the ones recorded in the sidecar, taken on the 4 360 µs flight, not
    a re-run on this file: shape class `coherent`, `Q_het` at the longest dwell window 0.00012, and a
    drive-axis bimodality of 1.00, so no warning fires. On this file's own 436 µs pool the
@@ -232,10 +238,10 @@ Read the line against the order above.
    confinement drive; `Z_K` is quoted only to its sign and order of magnitude; `dT_coll` agrees in
    sign.
 
-As a single sentence in a methods or results section, that becomes: "`T_u` = 690.7 K (correction
-tier 3; correction −17.9 ± 0.9 K; tier 2: 708.6 K), `T_amb_E` = 721.7 ± 6.6 K; the internal-energy
-width under time-ordered driving is 1.94 ± 0.20 of canonical (i.i.d. control `σ_u/σ_B` = 0.984,
-band ±0.015; exogenous spread `σ_T` = 42.7 K); the relative-speed distribution is tail-deficient
+As a single sentence in a methods or results section, that becomes: "`T_u` = 706.0 K (correction
+tier 3; correction −13.7 ± 0.8 K; tier 2: 719.7 K), `T_amb_E` = 721.7 ± 6.6 K; the internal-energy
+width under time-ordered driving is 2.00 ± 0.21 of canonical (i.i.d. control `σ_u/σ_B` = 0.978,
+band ±0.015; exogenous spread `σ_T` = 42.9 K); the relative-speed distribution is tail-deficient
 (`excess_K` = −0.043)."
 
 If this line joined a table with a condition that has no measured correction, every row of that table

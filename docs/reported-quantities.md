@@ -55,9 +55,9 @@ internal energy shows up in its width, `σ_u/σ_B`, below.
 
 **Not to be confused with** the internal temperature of the self-consistent model, which
 `pyrometer.timeseries.model_series` names `T_int` and which is the reference a tier-3 correction
-moves `T_u` toward, or with `T_amb_E`, its mean-field limit: the two agree within 1 K below about
-60 K of driving above the gas temperature, and at CLOCK-level driving `T_u` reads 2 to 3 % of the
-excess below `T_amb_E` (lab record, task 14).
+moves `T_u` toward, or with `T_amb_E`, its mean-field limit: the two agree within about 1 K
+up to a `T_amb_E` of about 490 K, and above it `T_u` reads up to about 1 % of the excess
+below `T_amb_E` (lab record, tasks 23 and 241).
 
 **Where it enters:** `pyrometer.mc.steady_state_report` for the tier-2 value,
 `pyrometer.mc.tiered_report` for the value stamped with its tier,
@@ -169,8 +169,8 @@ different ensemble sizes and random streams scatter (lab record, task 14). The s
 [noise floor](glossary.md#noise-floor) of the ratio is 1.5 % (lab record, task 17).
 
 **Not to be confused with** a measured true width. The exogenous estimator that produces it reads
-0.990 to 1.011 on model pools whose true width is 1.21 to 1.85 (lab record, tasks 54 and 56), and
-0.99 to 1.01 on the very pools whose ordered width is 1.4 to 2.1 (lab record, task 125), so a value
+0.985 to 1.008 on model pools whose true width is 1.23 to 1.96 (lab record, tasks 56 and 241), and
+0.98 to 1.00 on the very pools whose ordered width is 1.3 to 2.2 (lab record, task 125), so a value
 near 1 says the driving pool's shape is reproducible and is not evidence of a canonical width.
 Also distinct from `sig_ratio_folded`, the phase-locked
 width that `pyrometer.timeseries.ordered_width_report` gives on a programmed periodic drive.
@@ -199,9 +199,9 @@ i.e., the exogenous update carried in time (lab record, task 125). The instrumen
 tune: its recorded-rule pool lands within 5.6 K of every benchmark row's `T_amb_E` on 27 conditions,
 it reproduces the pooled bimodality, positional spreads and envelope statistics of the eight-fold
 replicated conditions, and at zero field it reads the gas temperature within 1.1 K at a width of
-1.00. On the 2+ bradykinin guard axis it reads 1.435 ± 0.063 at 5 V rising to 2.001 ± 0.222 at
-43 V and 2.0 to 2.1 through the onset zone, 1.600 ± 0.108 at the resting condition, while the
-exogenous estimator and a shuffled-ordering control read 0.98 to 1.01 on the same pools; the
+1.00. On the 2+ bradykinin guard axis it reads 1.453 ± 0.065 at 5 V rising to 2.064 ± 0.229 at
+43 V and 2.1 to 2.2 through the onset zone, 1.629 ± 0.111 at the resting condition, while the
+exogenous estimator and a shuffled-ordering control read 0.97 to 1.00 on the same pools; the
 inflation is the ordering alone and shows no step between the arm and the onset zone.
 
 The same quantity can be read off a flight's [time stream](glossary.md#time-stream-row_is) without
@@ -209,18 +209,18 @@ re-simulating anything: the update fired at the file's own collision rate on the
 velocity, replicas sharing the one ion's drive, pooled uniformly in time over the plateau
 (`pyrometer.timeseries.ordered_width_report` with the time stream, its `sig_ratio_pooled`). On the
 five conditions of the two-stream pilot that reading reproduces the instrument above inside its
-uncertainty, 1.713 against 1.695 ± 0.125 at 15 V, 1.943 against 1.939 ± 0.201 at 35 V, 2.099
-against 2.069 ± 0.25 at 50 V and 1.548 against 1.546 ± 0.206 for ubiquitin at 25 V, and the entry
+uncertainty, 1.752 against 1.731 ± 0.129 at 15 V, 2.002 against 1.997 ± 0.207 at 35 V, 2.168
+against 2.133 ± 0.254 at 50 V and 1.579 against 1.576 ± 0.214 for ubiquitin at 25 V, and the entry
 carries it as `time_stream` with its across-flight standard error. The collision stream driven one
-update per recorded row reads 0.04 to 0.12 wider, because that drive is rate-weighted; it is not
-the ordered width (lab record, tasks 134 and 138).
+update per recorded row reads 0.01 to 0.12 wider, because that drive is rate-weighted; it is not
+the ordered width (lab record, tasks 134, 138 and 241).
 
 The uncertainty quoted with a width is its move when the hard-sphere translation and the internal
 coupling are scaled together by 0.7. On the hold region the two were scaled separately, on the same
 flights with common random numbers, and each hold entry carries both parts as `split` (lab record,
-task 196). For 2+ bradykinin at hold 25 V the width, 1.848 ± 0.181, moves by −0.130 and +0.041
-with the internal coupling at 0.7 and 1.1 times its value and by −0.030 and +0.011 with
-translation at 0.7 and 1.15 times; the coupling's lower move is 71 to 80 % of the quoted
+task 196). For 2+ bradykinin at hold 25 V the width, 1.897 ± 0.186, moves by −0.137 and +0.044
+with the internal coupling at 0.7 and 1.1 times its value and by −0.026 and +0.010 with
+translation at 0.7 and 1.15 times; the coupling's lower move is 73 to 83 % of the quoted
 uncertainty along the guard axis. For 6+ ubiquitin translation moves the width as much as the
 coupling does. The two parts do not add exactly: their sum falls 8 to 15 % short of the combined
 move, so the quoted uncertainty stays the measured combination.
@@ -228,16 +228,18 @@ move, so the quoted uncertainty stays the measured combination.
 Each hold entry also carries the range over which the internal coupling may differ from the
 model's value, as `bracket` (lab record, task 239). Its lower edge is 0.7 times the model's value.
 Its upper edge is full translational accommodation, 2`k` per collision against the model's
-(3/2)`χk`, which is 1.40 to 1.53 times the model's value by case and does not depend on which
-pseudo-atom fit is used. The width's move at the upper edge was flown on the same flights, not
-extrapolated: +0.193 at hold 25 V beside the −0.130 of the lower edge, and +0.056 at 5 V rising
-to +0.314 at 46 V. For 2+ bradykinin that upper move is 0.96 to 1.32 of the quoted uncertainty,
-and for 6+ ubiquitin 0.58 to 0.82 of it. The quoted uncertainty and the split are unchanged.
+(3/2)`χk`, which is 1.35 to 1.37 times the model's value by case. The 2`k` does not depend on
+which pseudo-atom fit is used; the multiple does, through the `χ` it is divided by. The width's
+move at the upper edge was flown on the same flights, not extrapolated: +0.157 at hold 25 V beside
+the −0.137 of the lower edge, and +0.050 at 5 V rising to +0.237 at 46 V. For 2+ bradykinin that
+upper move is 0.81 to 0.97 of the quoted uncertainty, and for 6+ ubiquitin 0.46 to 0.67 of it. The
+bracket changes neither the quoted uncertainty nor the split.
 
 **Not to be confused with** the i.i.d. width above, a control on the estimator, or with
 `sig_ratio_folded`, which is phase-locked at a programmed period, or with the collision-stream
-replay's `sig_ratio_pooled_naive`. The ordered mean sits 1 to 7 K
-above the exogenous `T_u` (0.3 to 0.8 % of the excess), so no reported temperature moves with it.
+replay's `sig_ratio_pooled_naive`. On the 2+ bradykinin guard axis the ordered mean sits 1 to 4 K
+above the exogenous `T_u` (0.3 to 0.6 % of the excess from 25 V up, 1.6 % at 5 V), so no reported
+temperature moves with it.
 
 **Where it enters:** `pyrometer.sc.ORDERED_WIDTHS`, `pyrometer.sc.ordered_width`,
 `pyrometer.sc.ORDERED_WIDTH_SPLIT`, `pyrometer.sc.ORDERED_WIDTH_BRACKET`,
@@ -513,8 +515,8 @@ actual internal-energy distribution, at a stated threshold energy.
 microcanonical rate `⟨k(E)⟩` of the steady-state distribution, with the same RRKM rate model on
 both sides so that every prefactor cancels. On a canonical distribution it equals `T_u`, and on a
 wider one it sits above it by an amount that grows with the threshold. Across 13 Boltzmann and
-coherent conditions it agreed with `T_u` to within −0.65 to +0.28 K at the lower of the two
-Eyring terms the calibrant's measured dissociation kinetics carries, and to within 1.41 K at the
+coherent conditions it agreed with `T_u` to within −0.75 to +0.26 K at the lower of the two
+Eyring terms the calibrant's measured dissociation kinetics carries, and to within 1.57 K at the
 higher, which is the bound it is quoted at (lab record, tasks 16 and 148).
 
 **Not to be confused with** `T_u`, which is a mean and says nothing about the tail a rate is
@@ -546,11 +548,12 @@ divides that residual out at the condition itself, `T_gas + (T_u − T_gas)/(1 +
 measured against the self-consistent model at exactly that condition. The store holds 78 measured conditions (`pyrometer.sc.CORRECTIONS`),
 70 on one 2+ bradykinin trap guard axis flown in two geometries and 8 of the 6+ ubiquitin test
 ion, every one on pre-collision recordings, and every one reaches tier 3. In the hold region, the geometry of record, whose case
-names begin `hold-`, 42 cover every volt from 5 to 46 V; `f` runs from +3.08 to +4.82 % of the
-excess and is worth −3.2 to −24.6 K. Those from 43 to 46 V lie in the onset zone of the drive-axis
+names begin `hold-`, 42 cover every volt from 5 to 46 V; `f` runs from +2.13 to +3.72 % of the
+excess and is worth −2.4 to −19.7 K. Those from 43 to 46 V lie in the onset zone of the drive-axis
 bimodality, and each stores the mean `f` of two realizations (lab record, tasks 171, 175, 177 and
-190). In the stock potential arrays, 28 from 5 to 65 V run from +3.75 to +5.10 % and are worth
-−3.4 to −36.5 K (lab record, tasks 70 and 130). The eight of the 6+ ubiquitin test ion, 5 to 40 V in 5 V steps in the hold region, run from +2.70 to +4.09 % and are worth −1.7 to −10.2 K (lab record, task 206); their names carry the ion (`hold-UBQ-sweep-25V`, read by `pyrometer.sc.ion_of`), and `pyrometer.sc.measured_cases` returns the 2+ bradykinin axis unless another ion is asked for. `pyrometer.mc.resolve_tier` gives tier 3 to any
+190). In the stock potential arrays, 28 from 5 to 65 V run from +2.31 to +3.95 % and are worth
+−2.1 to −29.4 K (lab record, tasks 70 and 130). The eight of the 6+ ubiquitin test ion, 5 to 40 V in 5 V steps in the hold region, run from +1.66 to +2.99 % and are worth −1.1 to −7.7 K (lab record, task 206). Every one was measured on the published pseudo-atom mass fit (Green and Prell, 2026), which
+`pyrometer.sc.CORRECTIONS_FIT` names (lab record, task 241); the ubiquitin names carry the ion (`hold-UBQ-sweep-25V`, read by `pyrometer.sc.ion_of`), and `pyrometer.sc.measured_cases` returns the 2+ bradykinin axis unless another ion is asked for. `pyrometer.mc.resolve_tier` gives tier 3 to any
 case with a measured `f`, with the reason "measured", and tier 2 only where none exists, with the
 reason "no measured correction" (lab record, task 230). A condition outside the store can carry its
 own measurement in a sidecar file read by `pyrometer.sc.load_correction`, passed as the `case`
@@ -576,24 +579,22 @@ whole table or fit. An internal temperature is tier 2 at least, by construction.
 condition's own sidecar, and an explicit request for a tier a member of a set cannot reach is
 refused rather than quietly downgraded. What tier 3 leaves includes the model-class term of `f`,
 how far `f` moves between the model's drive classes (`|tone − ou|`): at most 0.003 on the 6+
-ubiquitin test ion in the hold region (at most 0.006 on its B2 neighbour), the tone high by 0.007
-to 0.014 on the 1+ arm class, and not measured on the 2+ bradykinin axis, where no surrogate is
-accepted, so the nearest class's size, 0.007 to 0.014, stands for it there (`pyrometer.physics.CORRECTION_TIERS[3].leaves`; lab record, task 230).
+ubiquitin test ion in the hold region, the tone high by 0.005
+to 0.017 on the 1+ arm class, and not measured on the 2+ bradykinin axis, where no surrogate is
+accepted, so the nearest class's size, 0.005 to 0.017, stands for it there (`pyrometer.physics.CORRECTION_TIERS[3].leaves`; lab record, tasks 56 and 230).
 Tiers 2 and 3 both leave a term that no tier removes: the speed at which the fit of the
-pseudo-atom mass is read. At the fit's own argument, the speed of the ion in the frame of the gas,
-`T_u` sits 3.1 to 3.6 % (`pyrometer.physics.CORRECTION_TIERS[2].leaves`) of the excess below its
-value at a constant mass. The fit is that of the IonSPA code of 2025 and is published nowhere. The
-fit its authors have since published and ship (Green and Prell 2026) depends less on speed and
-would put `T_u` 1.9 to 2.9 % (`pyrometer.physics.CORRECTION_TIERS[2].leaves`) of the excess higher
-and a tier-3 temperature 2.9 to 3.9 % (`pyrometer.physics.CORRECTION_TIERS[3].leaves`) higher, with
-`f` lower by 0.009 to 0.013 (`pyrometer.physics.CORRECTION_TIERS[3].leaves`); the record keeps the
-code's fit and states this as a one-sided systematic (lab record, task 240). The self-consistent model
-reads the same fit at the same argument and is lowered about twice as much, so `f` contains the
-term: with the mass held constant in both models `f` falls from 0.038–0.048 to 0.010–0.019, and a
-tier-3 temperature would be 5.1 to 6.7 % of the excess higher. The reason is that the fit enters
+pseudo-atom mass is read. The fit is the published one (Green and Prell 2026), read as its
+authors' code reads it, at the speed of the ion in the frame of the gas. There
+`T_u` sits 0.8 to 1.0 % (`pyrometer.physics.CORRECTION_TIERS[2].leaves`) of the excess below its
+value at a constant mass. The self-consistent model reads the same fit at the same argument and is
+lowered more, by 2.2 to 3.1 % (`pyrometer.physics.CORRECTION_TIERS[2].leaves`) of the excess where
+the estimator, on the model's own pools, is lowered by 0.4 to 1.1 % (`pyrometer.physics.CORRECTION_TIERS[2].leaves`),
+so `f` contains the
+term: with the mass held constant in both models `f` falls from 0.026–0.036 to 0.008–0.017, and a
+tier-3 temperature would be 2.2 to 3.1 % (`pyrometer.physics.CORRECTION_TIERS[3].leaves`) of the excess higher. The reason is that the fit enters
 the balance of the self-consistent model twice: in the energy exchanged per collision, as in the
 estimator, and in the rate at which collisions are accepted. With the fit read at the collision
-speed in both models a tier-3 temperature is 8 to 15 K lower, but that model reads 13.5 to 14.1 K
+speed in both models a tier-3 temperature is 6.8 to 9.4 K (`pyrometer.physics.CORRECTION_TIERS[3].leaves`) lower, but that model reads 7.7 K
 below the bath at zero field, so the collision speed is not an alternative reading of the fit
 (`pyrometer.physics.CORRECTION_TIERS[3].leaves`; lab record, tasks 197, 237 and 238).
 A condition whose shape class is `mixture`, or whose `Q_het` at the longest dwell window lies
@@ -616,16 +617,20 @@ was measured with.
 How much `T_u` is known to read high where no per-condition correction exists, stated beside it
 rather than removed.
 
-At tier 2, `T_u` overestimates the self-consistent model's steady state by +2.3 to +4.7 % (`pyrometer.sc.BAND`)
+At tier 2, `T_u` overestimates the self-consistent model's steady state by +1.5 to +3.1 % (`pyrometer.sc.BAND`)
 of the excess over the gas temperature, measured on coherent and Boltzmann-type synthetic
 conditions at 485 K (`pyrometer.sc.BAND_NOTE`) of driving. In kelvin each end is
 `−(T_u − T_gas) f / (1 + f)`, what a correction at that `f` would take off, so both ends are
-negative. The band is not universal: it reads −3.1 % (`pyrometer.sc.BAND_NOTE`) on a temperature
-mixture and rises to +12 to +14 % (`pyrometer.sc.BAND_NOTE`) on the DC drift arm near its ceiling.
-Measured per condition, the residual starts to cross the band's ceiling above about 740 K of
-driving in the stock potential arrays and at 785 K, the top of the axis then measured, in the hold
-region (lab record, tasks 130 and 175), which is where tier 3 stops being a refinement and becomes
-the right number.
+negative. The band is not universal: it reads −3.0 % (`pyrometer.sc.BAND_NOTE`) on a temperature
+mixture and rises to +10 to +11 % (`pyrometer.sc.BAND_NOTE`) on the DC drift arm near its ceiling.
+It was measured on the published pseudo-atom mass fit; numbers reported before that fit was adopted
+used the fit of April 2025, on which the band read +2.3 to +4.7 % (`pyrometer.sc.BAND_NOTE`).
+Measured per condition on 2+ bradykinin, the residual lies above the band's ceiling at every stored
+guard voltage from 25 V up in the stock potential arrays, and at 22, 23 and every volt from 27 V up in the
+hold region, i.e., from a `T_u` of about 580 to 610 K. That is 46 of the 78 stored conditions, 36 of
+them by more than the correction's own uncertainty and none by more than 3.1 times it; the eight
+6+ ubiquitin conditions all lie below the ceiling (`pyrometer.sc.CORRECTIONS`; lab record, task 241). Above that `T_u` tier 3
+stops being a refinement and becomes the right number.
 
 **Not to be confused with** an error bar or a confidence interval, or with the signed systematic
 of the survival-yield entries in the glossary.
@@ -636,7 +641,7 @@ of the survival-yield entries in the glossary.
 **Report as:** two negative kelvin values beside a tier-2 `T_u`, labelled as a systematic, never
 applied to it. Empty at tier 3, where a measured correction replaces it.
 
-**Valid when:** the drive is coherent or near Boltzmann and below about 740 K of driving. It does
+**Valid when:** the drive is coherent or near Boltzmann and `T_u` is below about 580 K. It does
 not hold for temperature mixtures or DC drift.
 
 ### Diagnostics
@@ -663,7 +668,7 @@ Across the 78 stored conditions no entry fires the warning: every shape class is
 
 **Not to be confused with** a test that the drive is deterministic. None of the readings is one: a
 white-noise drive reads unremarkably on `Q_het` and on the bimodality at a true internal width of
-1.50 to 1.54 in nitrogen (lab record, task 60). None of them touches the mean-valued temperatures
+1.60 to 1.66 in nitrogen (lab record, task 60). None of them touches the mean-valued temperatures
 either.
 
 **Where it enters:** `pyrometer.sc.diagnose_condition`, `pyrometer.sc.Correction` (its

@@ -74,10 +74,10 @@ it for that reason.
 |---|---|
 | `T_lsq`, the published least-squares Boltzmann fit, on the recorded pool | ≈ 844 K |
 | `T_amb_E`, the mean relative kinetic energy | ≈ 722 K |
-| `T_u`, the steady-state internal temperature | ≈ 691 K at tier 3, ≈ 709 K at tier 2 |
+| `T_u`, the steady-state internal temperature | ≈ 706 K at tier 3, ≈ 720 K at tier 2 |
 
-Three answers to "how hot is this ion", differing by more than their own
-sampling noise, because they are three different questions. The first is
+Three answers to "how hot is this ion", computed on one pool, and they differ
+because they are three different questions. The first is
 fitted on the recorded pool because that is what published values are, so it
 is the number to set beside one, never the answer. The same cell shows the
 step that is not optional: on the ambient pool the same fit reads ≈ 744 K, so
@@ -86,7 +86,7 @@ because a collision happened, and a fast ion collides more often.
 
 The two `T_u` values are the correction tiers at work. Tier 2 states a band
 for the known overestimate of the exogenous estimator. Tier 3 removes this
-condition's own measured share of it, 18 K here.
+condition's own measured share of it, 14 K here.
 
 **And to show what a width near 1 does not say.** The 1+ file reads a width
 ratio as close to 1 as the 2+ file does, and its internal-energy distribution
