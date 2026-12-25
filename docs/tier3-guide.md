@@ -139,6 +139,13 @@ gives, with the correction, its uncertainty in kelvin, and the tier-2 companion 
 A table or fit holds one tier for all of its points, so a single condition without a measured
 correction puts the whole table at tier 2. A warned row stays at tier 3 and keeps its warning.
 
+A sidecar names the pseudo-atom mass fit it was measured on (`pyrometer.sc.fit_stamp`). The
+residual depends on that fit: on the N2 fit of April 2025, which earlier releases used, every
+stored `f` read 0.010 to 0.015 higher than on the published fit this release uses. A sidecar
+written before the name existed, or one that names another fit, still loads, and
+`pyrometer.sc.load_correction` warns (`pyrometer.sc.fit_warning`). Re-measure such a file, or
+state its fit beside the temperature.
+
 Note that `pyrometer.mc.apply_tier` does not check which ion a correction was measured on. It
 applies a sidecar to any `T_u` it is handed, so a correction stays with the trajectory it was
 measured for, and it is never carried to another ion or another condition.

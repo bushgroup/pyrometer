@@ -17,6 +17,7 @@
   "f": 0.03353063654825048,
   "note": "f, its uncertainties and its diagnostics were measured on a 4360 us companion flight at this file's identical condition, with the protocol of the stored guard-axis entries unchanged, and tested against the stored BK-sweep-35V entry before use. Both files hold pre-collision rows. On the shipped 436 us file the drive-axis bimodality is undetermined: its pool is shorter than the 3200 us the reading was calibrated on (lab record, tasks 105, 107 and 130).",
   "omega_over_nu_drag": 0.8024049200966429,
+  "pseudo_atom_fit": "n2-published",
   "shipped_file": {
     "T_u_ci95": 1.094299147183656,
     "T_u_tier2": 717.1368841562338,

@@ -1993,6 +1993,11 @@ _side = sc.load_correction(os.path.join(_EX, _STEM + ".correction.json"))
 _side_v1 = sc.load_correction(os.path.join(
     pyrometer.ROOT, "tools", "fixtures", _STEM + ".correction-v1.json"))
 _st35 = sc.CORRECTIONS["BK-sweep-35V"]
+check_true("both shipped 2+ sidecars name the fit this release uses, and load "
+           "without a fit warning",
+           _side.pseudo_atom_fit == sc.CORRECTIONS_FIT
+           and _side_v1.pseudo_atom_fit == sc.CORRECTIONS_FIT
+           and sc.fit_warning(_side) is None and sc.fit_warning(_side_v1) is None)
 check_true("the 2+ sidecar is a stamped, storable correction with its diagnostics",
            _side.diagnostics["shape_class"] == "coherent" and _side.source
            and _side.diagnostics_warning is None
@@ -2214,6 +2219,41 @@ else:
                _ctr.f == _ct.f and _ctr.sig_total == _ct.sig_total
                and _ctr.toy_size and _ctr.source == _ct.source
                and _rtoy["level"] == 3 and "toy-coherent" in _rtoy["per_case"])
+
+    # The fit stamp (lab record, task 241): a measured correction names the
+    # pseudo-atom mass fit it was measured on, the name survives the sidecar,
+    # and a file without it, or on another fit, loads with a warning.
+    import warnings as _wfit
+    _dfit = _ct.to_dict()
+    _dold = {k: v for k, v in _dfit.items() if k != sc.FIT_KEY}
+    _dapr = dict(_dfit, **{sc.FIT_KEY: "n2-2025"})
+    _fit_tmp = tempfile.mkdtemp(prefix="pyrometer-fit-stamp-")
+    try:
+        _seen = {}
+        for _nm, _dd in (("stamped", _dfit), ("unstamped", _dold), ("april", _dapr)):
+            _pp = os.path.join(_fit_tmp, _nm + ".correction.json")
+            with open(_pp, "w", encoding="utf-8") as _fh:
+                json.dump(_dd, _fh)
+            with _wfit.catch_warnings(record=True) as _ww:
+                _wfit.simplefilter("always")
+                _cc = sc.load_correction(_pp)
+            _seen[_nm] = (_cc, [str(x.message) for x in _ww])
+    finally:
+        shutil.rmtree(_fit_tmp, ignore_errors=True)
+    check_true("a measured correction names its pseudo-atom fit (sc.fit_stamp), "
+               "the name survives the sidecar, and it loads without a warning",
+               _ct.pseudo_atom_fit == sc.CORRECTIONS_FIT == sc.fit_stamp("n2")
+               and _ctr.pseudo_atom_fit == sc.CORRECTIONS_FIT
+               and sc.fit_warning(_ctr) is None and _seen["stamped"][1] == [])
+    check_true("a sidecar that names no fit, or the fit of April 2025, still "
+               "loads to the same f, with a warning that says which",
+               all(_seen[k][0].f == _ct.f for k in _seen)
+               and len(_seen["unstamped"][1]) == 1
+               and "April 2025" in _seen["unstamped"][1][0]
+               and len(_seen["april"][1]) == 1
+               and "'n2-2025'" in _seen["april"][1][0]
+               and sc.fit_stamp("n2-2025") == "n2-2025"
+               and sc.CORRECTIONS["BK-sweep-35V"].pseudo_atom_fit is None)
 
     # The domain guard (lab record, task 225): one axis, the bath, against
     # sc.TIER3_DOMAIN; outside it the correction warns and is kept at tier 3.

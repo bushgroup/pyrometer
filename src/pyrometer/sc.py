@@ -781,6 +781,7 @@ TIER3_DOMAIN = {"gas": "n2", "T_gas": T_GAS, "T_gas_tol_K": 0.5,
                 "source": "lab record, task 225 (every store entry, sidecar "
                           "and condition record measured in N2 at the package's T_GAS)"}
 DOMAIN_KEY = "domain"                     # the sidecar key the verdict sits at
+FIT_KEY = "pseudo_atom_fit"               # the sidecar key that names the fit
 OUT_OF_DOMAIN_SOURCE = "OUT OF DOMAIN ({}, {:g} K) -- "
 
 
@@ -957,6 +958,14 @@ class Correction:
         return dict(domain_verdict(rec["gas"], rec["T_gas"]), recorded=True)
 
     @property
+    def pseudo_atom_fit(self):
+        """The pseudo-atom mass fit a sidecar says it was measured on
+        (`fit_stamp`), or `None`: a store entry, whose fit is
+        `CORRECTIONS_FIT`, and every sidecar written before the key existed
+        carry none. `fit_warning` reads it."""
+        return getattr(self, "extra", {}).get(FIT_KEY)
+
+    @property
     def domain_warning(self):
         """`domain["warning"]`: `None` inside `TIER3_DOMAIN`."""
         return self.domain["warning"]
@@ -1032,10 +1041,19 @@ def load_correction(path):
     `tiered_report_set`). A pre-change sidecar (a `licence` block) loads too
     (`Correction.from_dict`); nothing is gated on load, and the diagnostics
     and domain warnings are re-judged from the recorded values.
+
+    A file that does not name the pseudo-atom mass fit it was measured on, or
+    names another than this release's, still loads, with a `UserWarning`
+    (`fit_warning`): `f` depends on the fit.
     """
     import json
     with open(path, encoding="utf-8") as fh:
-        return Correction.from_dict(json.load(fh))
+        corr = Correction.from_dict(json.load(fh))
+    w = fit_warning(corr)
+    if w is not None:
+        import warnings
+        warnings.warn("{}: {}".format(corr.case, w), stacklevel=2)
+    return corr
 
 
 # The store was grown in two passes on the post-collision files -- six
@@ -1056,9 +1074,11 @@ def load_correction(path):
 # +0.00053 predicted over the 35 re-measured (these 28 and seven sidecars),
 # 34 of them inside two sigma of the prediction. The post-collision values
 # are kept in that task's results.json, not here. `f` still rises smoothly
-# with driving and, past the standing band's ceiling, by less than its own
-# uncertainty, which is why a per-condition value is preferred over the band
-# there.
+# with driving. (The slope and the count in this paragraph are the April 2025
+# fit's, as task 130 measured them. On the published fit, lab record, task
+# 241, 46 of the 78 stored `f` lie above `BAND`'s ceiling, 36 of them by more
+# than their own uncertainty, which is why a per-condition value is preferred
+# over the band there.)
 _T130 = ("lab record, task 130 (pre-collision re-measurement of the store), "
          "correct-<case>.json")
 
@@ -1066,6 +1086,42 @@ _T130 = ("lab record, task 130 (pre-collision re-measurement of the store), "
 # measured on: the published fit, `physics.pseudoatom_mass_n2` (lab record,
 # task 241). The fit of April 2025 is `physics.GASES["n2-2025"]`.
 CORRECTIONS_FIT = "n2-published"
+
+
+def fit_stamp(gas="n2"):
+    """The name a sidecar records under `FIT_KEY` for the pseudo-atom mass fit
+    of `gas`: `CORRECTIONS_FIT` for "n2", else the `physics.GASES` key itself
+    ("n2-2025" for the fit of April 2025)."""
+    g = str(gas).lower()
+    return CORRECTIONS_FIT if g == "n2" else g
+
+
+def fit_warning(corr):
+    """`None`, or why a sidecar `Correction` may not be on this release's
+    pseudo-atom mass fit.
+
+    `measure_correction` records the fit (`fit_stamp`) in the sidecar. A file
+    without the key was written before it existed, on the N2 fit of April
+    2025 (`physics.GASES["n2-2025"]`), where every stored `f` was 0.010 to
+    0.015 larger than on the published fit. A file that names a fit other
+    than the one this release uses for its bath is named. `load_correction`
+    raises the text as a `UserWarning` and loads the file all the same; store
+    entries carry no key and are not asked.
+    """
+    want = fit_stamp(corr.domain["gas"])
+    have = corr.pseudo_atom_fit
+    if have == want:
+        return None
+    if have is None:
+        return ("this correction file does not name the pseudo-atom mass fit "
+                "it was measured on. Files written before the key existed "
+                "were measured on the N2 fit of April 2025 "
+                "(physics.GASES[\"n2-2025\"]), on which f reads 0.010 to "
+                "0.015 higher than on the published fit this release uses "
+                "({}); re-measure it, or state the fit beside the "
+                "temperature".format(want))
+    return ("this correction was measured on the pseudo-atom mass fit {!r}; "
+            "this release uses {!r} for that bath".format(have, want))
 
 CORRECTIONS = {c.case: c for c in [
     Correction(
@@ -2226,7 +2282,7 @@ def measured_cases(geometry="stock", ion="BK"):
 # each ion's current velocity; the stepper's headline kernel cannot hold a
 # trapped ion). It has no knob: its recorded-rule pool lands within 5.6 K of
 # every licence row's T_amb_E. On the same pools the exogenous estimator and
-# a shuffled-ordering control read 0.98-1.01, so the per-ion ordering of the
+# a shuffled-ordering control read 0.97-1.00, so the per-ion ordering of the
 # driving is the whole effect, and it is present at 5 V as at 55 V.
 #
 # `width` is sigma_u / sigma_B at the raw mean (`mc.steady_state_report`'s
@@ -2354,7 +2410,7 @@ ORDERED_WIDTHS = {
 # coupling at stock (`ORDERED_WIDTH_SPLIT_SCALES`). `unc` stays the measured
 # combined move. The two parts do not add exactly: at x0.7 their sum, taken in
 # ln(width^2 - 1), is 8 to 15 % short of the combined move. For 2+ bradykinin
-# the coupling's x0.7 move is 71 to 80 % of `unc`; for 6+ ubiquitin translation
+# the coupling's x0.7 move is 73 to 83 % of `unc`; for 6+ ubiquitin translation
 # moves the width as much as the coupling does. Realization 0's flights, except
 # at 43 V, where its x0.7 rung lost ions and realization 1 (whose bar is the one
 # stored) is read. `None`: the rung lost ions and was not flown. The stock
@@ -2403,13 +2459,14 @@ for _k, _s in ORDERED_WIDTH_SPLIT.items():
 # x0.7, the `coupling` part's own lower move above. Upper edge: full
 # translational accommodation, 2 k per collision against the model's
 # (3/2) chi k, so the scale is 4 / (3 chi) at the case's own pseudo-atom mass,
-# x1.40 to x1.53 by case; a ceiling that does not depend on which pseudo-atom
-# fit is right. The upper move was flown at that scale on the archived flights
-# with common random numbers, not extrapolated: it is 3 to 12 % above the
+# x1.35 to x1.37 by case on the published fit (x1.40 to x1.53 on the fit of
+# April 2025): the 2 k per collision does not depend on the pseudo-atom fit,
+# the multiple of the model's coupling does. The upper move was flown at that scale on the archived flights
+# with common random numbers, not extrapolated: it is 2 to 11 % above the
 # quadratic through the split's four scales. `scales` are the two edges,
 # `coupling` the width's move at each. Realizations as in the split. For 2+
-# bradykinin the upper move is 0.96 to 1.32 of `unc`, for 6+ ubiquitin 0.58 to
-# 0.82. `unc` and the split are unchanged.
+# bradykinin the upper move is 0.81 to 0.97 of `unc`, for 6+ ubiquitin 0.46 to
+# 0.67. `unc` and the split are unchanged.
 ORDERED_WIDTH_BRACKET = {
     "hold-BK-sweep-05V": {"scales": (0.7, 1.348), "coupling": (-0.047, 0.05)},
     "hold-BK-sweep-15V": {"scales": (0.7, 1.359), "coupling": (-0.096, 0.108)},
@@ -3374,7 +3431,7 @@ def measure_correction(case, condition, hc, m_da, T_u_real, stream_fn,
             "ambient_path": diag_in.get("ambient_path"),
             "bimodality_undetermined": diag_in.get("bimodality_undetermined"),
             "warning_when_measured": diag_warning})
-    corr.extra = {DOMAIN_KEY: dict(verdict)}
+    corr.extra = {DOMAIN_KEY: dict(verdict), FIT_KEY: fit_stamp(gas)}
     if toy:
         corr.extra.update({"toy_size": True, "run_sizes": dict(sizes)})
     detail = {
