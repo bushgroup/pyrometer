@@ -715,7 +715,8 @@ CASES = {c.key: c for c in [
 #
 # BK-sweep-70V is **not** in CORE_SET, but not for the reason first suspected.
 # The worry was model validity: its T_amb_E = 1113 K looked close to the N2
-# pseudo-atom fit's 1463 K safety cap (physics._N2_PA_TCAP), the corner task 17
+# pseudo-atom fit's 1463 K safety cap (physics._N2_PA_TCAP_2025, the April 2025
+# fit this was measured on; the published fit's cap never binds), the corner task 17
 # finding 3 had to guard. **Measured, that worry is unfounded**: the highest
 # per-ion internal temperature anywhere in its 10 000-ion steady-state ensemble
 # is 1342 K, and the fraction of the ensemble at or above the cap is 0.000 %
@@ -726,7 +727,7 @@ CASES = {c.key: c for c in [
 # sweep. Reach for BK-sweep-70V deliberately when the question needs it -- in
 # particular it is the **only real condition anywhere near 1000 K internal
 # temperature** (T_u = 1085.6 K), which is exactly where task 25's DC arm found
-# T_u's systematic growing to +12-14 % of excess, so it is the natural
+# T_u's systematic growing to +10-11 % of excess, so it is the natural
 # trap-versus-drift cross-check at that temperature.
 # BK1-sweep-35V added 2026-08-23 (task 36, the charge-state arm). Fills a
 # category the set never had: every other CORE_SET/CASES member at guard

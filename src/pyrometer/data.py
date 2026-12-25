@@ -451,8 +451,9 @@ _BK_SWEEP_NOTE = (
 #     2000 m/s fit grid; on the pre-collision file of record and high=4000 it is
 #     +319 K (lab record, task 141). The pseudo-atom fit is still safely inside its
 #     range at the top: the highest per-ion internal temperature in any ensemble
-#     is 1342 K against physics._N2_PA_TCAP = 1463 K, with 0.000 % of the
-#     ensemble at or above the cap.
+#     is 1342 K against the 1463 K cap of the April 2025 fit this was measured
+#     on (physics._N2_PA_TCAP_2025), with 0.000 % of the ensemble at or above
+#     it. The published fit's cap never binds (lab record, task 241).
 DATASETS.update({
     d.key: d for d in [
         Dataset("BK-sweep {}Vgact".format(g),
