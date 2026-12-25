@@ -301,7 +301,10 @@ check_true("ion filter: BK by default, UBQ the eight hold guards, None every ion
 # 6+ ubiquitin on the hold region (lab record, task 206; registered by task
 # 231): eight entries, each naming its registered dataset, sig_stat at or
 # above task 206's floor, the model-class term recorded, never a licensed
-# entry, and each reaching tier 3 with no warning.
+# entry, and each reaching tier 3 with no warning. Bounds and the 25 V value
+# from that record on the published N2 pseudo-atom fit (lab record, task 241):
+# f 0.0166 to 0.0299; the term -0.0013 to +0.0023, of either sign (+0.0006 to
+# +0.0019 on the April 2025 fit); five entries at the floor, 15, 20 and 30-40 V.
 _u = [sc.CORRECTIONS[k] for k in _ubq]
 _uf = 0.00123 / np.sqrt(3.0)
 _ru = mc.resolve_tier(list(_ubq))
@@ -313,14 +316,14 @@ check_true("6+ ubiquitin hold entries: eight, tier 3, floored sig_stat, "
                    and sc.correction(c.dataset) is c
                    for c, g in zip(_u, range(5, 45, 5)))
            and all(c.sig_stat >= _uf - 1e-15 for c in _u)
-           and sum(abs(c.sig_stat - _uf) < 1e-15 for c in _u) == 4
-           and all(0.0005 < c.diagnostics["tone_minus_ou"] < 0.002 for c in _u)
+           and sum(abs(c.sig_stat - _uf) < 1e-15 for c in _u) == 5
+           and all(-0.0014 < c.diagnostics["tone_minus_ou"] < 0.0024 for c in _u)
            and all(c.diagnostics["legacy_licensed"] is False
                    and c.diagnostics["shape_class"] == "coherent"
                    and 2.4 < c.diagnostics["bimodality_ambient"] < 3.1
                    and c.diagnostics_warning is None for c in _u)
-           and 0.0270 < min(c.f for c in _u) and max(c.f for c in _u) < 0.0409
-           and abs(sc.CORRECTIONS["hold-UBQ-sweep-25V"].f - 0.03570154214704649) < 1e-15
+           and 0.0165 < min(c.f for c in _u) and max(c.f for c in _u) < 0.0300
+           and abs(sc.CORRECTIONS["hold-UBQ-sweep-25V"].f - 0.025401393824559512) < 1e-15
            and _ru["level"] == 3 and _ru["diagnostics_warnings"] == {}
            and all(r["reason"] == "measured" for r in _ru["per_case"].values())
            and "task 206" in _u[0].source and "35 V" in _u[6].note)
@@ -406,17 +409,18 @@ check_true("hold ordered widths: the bar split into a coupling part and a transl
            and not any("split" in e for e in _ow.values()))
 # The bracket on the internal coupling (lab record, task 239): every hold entry carries the
 # width's move at x0.7 (the split's own lower move) and at full translational accommodation,
-# x1.40 to x1.53 by case; the upper move is flown, larger than the split's x1.1 move by more
-# than the scale's ratio in ln, within 0.5 to 1.35 of the combined bar, and rises along the
-# 2+ bradykinin ladder; no stock entry carries a bracket.
+# x1.348 to x1.372 by case; the upper move is flown, larger than the split's x1.1 move by more
+# than the scale's ratio in ln, 0.46 to 0.97 of the combined bar, and rises along the
+# 2+ bradykinin ladder; no stock entry carries a bracket. (On the April 2025 N2 pseudo-atom
+# fit the scale was x1.40 to x1.53; lab record, task 241.)
 _br = {k: e.get("bracket") for k, e in _owh.items()}
 _brl = [_br["hold-BK-sweep-{:02d}V".format(v)]["coupling"][1] for v in [20] + list(range(23, 47))]
 check_true("hold ordered widths: the coupling's bracket, x0.7 to full translational accommodation",
            set(sc.ORDERED_WIDTH_BRACKET) == set(_owh) and all(_br.values())
-           and all(b["scales"][0] == 0.7 and 1.40 < b["scales"][1] < 1.53
+           and all(b["scales"][0] == 0.7 and 1.345 < b["scales"][1] < 1.375
                    and b["coupling"][0] == _sp[k]["coupling"][0]
                    and b["coupling"][1] > _sp[k]["coupling"][1] * np.log(b["scales"][1]) / np.log(1.1)
-                   and 0.5 * _owh[k]["unc"] < b["coupling"][1] < 1.35 * _owh[k]["unc"]
+                   and 0.45 * _owh[k]["unc"] < b["coupling"][1] < 1.0 * _owh[k]["unc"]
                    for k, b in _br.items())
            and all(b >= a for a, b in zip(_brl, _brl[1:]))
            and not any("bracket" in e for e in _ow.values()))
@@ -3526,6 +3530,8 @@ else:
         # The 2+ file reaches tier 3 on its sidecar's measured f; the live
         # diagnostics on the short pool are shown beside the ones of record.
         # Until task 231 this read "the licence of record".
+        # The width is the store's BK-sweep-35V, 1.997 (lab record, tasks 125
+        # and 241; 1.939 on the April 2025 N2 pseudo-atom fit).
         check_true("the walkthrough reports at tier 3 on its measured f, its "
                    "diagnostics live and of record, and the ordered width",
                    not _missing(_text, (
@@ -3534,7 +3540,7 @@ else:
                        "diagnostics of record, from the sidecar",
                        "live diagnostics, on this file's own",
                        "undetermined: 436 us < 3200 us",
-                       "ordered width at this condition (sc.ORDERED_WIDTHS): 1.94")))
+                       "ordered width at this condition (sc.ORDERED_WIDTHS): 2.00")))
         check_true("its tier-2 companion value is printed beside the tier-3 "
                    "one", "the same, at tier 2 -- its companion value" in _text)
 
