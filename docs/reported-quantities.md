@@ -166,7 +166,7 @@ The standard deviation of the steady-state internal energy, `σ_u`, divided by t
 [canonical distribution](glossary.md#canonical-distribution) at the same temperature,
 `σ_B = √(k_B T² c(T))`. Read the canonical band as ±0.015, which is how far repeat runs at
 different ensemble sizes and random streams scatter (lab record, task 14). The single-run
-[noise floor](glossary.md#noise-floor) of the ratio is 1.5 % (lab record, task 17).
+[noise floor](glossary.md#noise-floor) of the ratio is 1.4 % (lab record, task 17).
 
 **Not to be confused with** a measured true width. The exogenous estimator that produces it reads
 0.985 to 1.008 on model pools whose true width is 1.23 to 1.96 (lab record, tasks 56 and 241), and
