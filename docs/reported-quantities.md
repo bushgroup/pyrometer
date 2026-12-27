@@ -55,9 +55,9 @@ internal energy shows up in its width, `σ_u/σ_B`, below.
 
 **Not to be confused with** the internal temperature of the self-consistent model, which
 `pyrometer.timeseries.model_series` names `T_int` and which is the reference a tier-3 correction
-moves `T_u` toward, or with `T_amb_E`, its mean-field limit: the two agree within about 1 K
-up to a `T_amb_E` of about 490 K, and above it `T_u` reads up to about 1 % of the excess
-below `T_amb_E` (lab record, tasks 23 and 241).
+moves `T_u` toward, or with `T_amb_E`, its mean-field limit: `T_u` reads below `T_amb_E` by a
+small fraction of the excess that grows slowly with the driving, 0.3 % on average at 60 to
+150 K of excess and 0.9 % above 450 K (lab record, tasks 23 and 241).
 
 **Where it enters:** `pyrometer.mc.steady_state_report` for the tier-2 value,
 `pyrometer.mc.tiered_report` for the value stamped with its tier,

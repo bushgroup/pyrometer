@@ -217,7 +217,7 @@ Read the line against the order above.
 3. **The ion's width is the ordered width, 2.00 ± 0.21** at this condition
    (`pyrometer.sc.ORDERED_WIDTHS`; lab record, task 125). `σ_u/σ_B` = 0.978 is quoted beside it
    only as the i.i.d. width, a control, with its canonical band. It lies 0.022 below 1, just outside
-   that band and 1.5 times the single-run noise floor. The i.i.d. width is 1 by
+   that band and 1.6 times the single-run noise floor. The i.i.d. width is 1 by
    construction, and two other random streams on this file read 0.981 (the companion) and 0.994 (lab
    record, task 131), so most of the distance is the Monte Carlo's noise and none of it is a property
    of the ion. `σ_T` = 42.9 K is quoted as a spread of the exogenous ensemble. The
