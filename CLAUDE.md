@@ -41,8 +41,8 @@ if you are reading this file *without* that import, you have a public clone — 
   form stated in `docs/glossary.md`'s header, and `check_public.py` resolves their `pyrometer.*`
   names.
 - **`.gitattributes` pins `* text=auto eol=lf`.**
-- **No license while private**; licensing and the go-public date are open decisions recorded
-  in the lab repo (task 39).
+- **BSD 3-Clause** (`LICENSE`). Code or numbers taken from elsewhere get an entry in
+  `THIRD-PARTY-NOTICES.md`. The go-public date is an open decision (lab record, task 185).
 
 ## Maintaining this file
 

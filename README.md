@@ -328,4 +328,7 @@ functional on synthetic input, which is exactly what `tools/check_public.py` ver
 
 ## License
 
-No license has been chosen yet, so all rights are reserved.
+pyrometer is distributed under the [BSD 3-Clause license](LICENSE), Copyright (c) 2026, University
+of Washington. A few parts came from other work and keep its terms; they are listed in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). The license does not cover IonSPA, which
+`tools/bootstrap.py` downloads from its authors under their own license.

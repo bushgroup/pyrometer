@@ -3,6 +3,8 @@ name = "pyrometer"
 version = "0.1.0"
 description = "Steady-state effective-temperature exploration for ion mobility / mass spectrometry."
 requires-python = "==3.12.*"
+license = "BSD-3-Clause"
+license-files = ["LICENSE", "LICENSES/*.txt", "THIRD-PARTY-NOTICES.md"]
 dependencies = [
     "numpy~=2.5.2",
     "scipy~=1.18.1",
