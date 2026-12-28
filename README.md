@@ -5,10 +5,11 @@ mobility and mass spectrometry experiments, starting from relative ion-neutral s
 distributions extracted from SIMION trajectories. The current method, a least-squares
 Boltzmann fit to the speed distribution, loses meaning once that distribution is
 non-Boltzmann. pyrometer instead drives a collision-by-collision internal-energy model with
-the simulated velocities and reports the temperature of the ion's internal-energy steady
-state, which stays near-Boltzmann under trapping conditions where the speed distribution does
-not. The name is from pyrometry, i.e., inferring the temperature of something you cannot put
-a thermometer into.
+the simulated velocities and reports the temperature of the steady state of the internal
+energy of the ion, i.e., the temperature at which heating and cooling by collisions balance.
+It is written for mass spectrometrists who simulate ion motion in SIMION and need a temperature
+for the ions they simulate. The name is from pyrometry, i.e., inferring the temperature of
+something you cannot put a thermometer into.
 
 The words this project uses, several of which mean something narrower here than in everyday ion
 mobility usage, are defined in [`docs/glossary.md`](docs/glossary.md). The numbers it reports,
@@ -43,8 +44,8 @@ The reported set is declared in code as `pyrometer.physics.REPORTED`:
   sequence in chronological order and phase-folds it over whole cycles. On a condition whose
   driving is programmed to cycle (a gated guard), this is the width estimator of record; on any
   other condition it is a lower bound, because the fold cannot see width that is not
-  phase-locked. This channel never reports a temperature — its driving pool is rate-weighted by
-  construction, and the record refuses temperature keys with the explanation.
+  phase-locked. This channel never reports a temperature, because its driving pool is
+  rate-weighted by construction, and the record refuses temperature keys with the explanation.
   `pyrometer.timeseries.ordered_trace` and `transition_lag` expose the same replay unfolded, for
   measuring equilibration lags between the translational and internal-energy transitions.
 
@@ -57,12 +58,28 @@ measured at that one condition against the self-consistent, mutually recoiling m
 table or fit uses a single tier for all of its points, because a mixture of tiers biases any
 quantity read off the differences between conditions.
 
-## Fresh clone
+## What it does not model
+
+- **The rotation of nitrogen is neither modelled nor measured.** The simulated collisions and the
+  internal-energy model both treat N2 as a structureless sphere, whereas a nitrogen molecule
+  rotates. If its rotation takes up energy from the ion, `T_u` in nitrogen reads high, by an
+  amount this project has not measured. No correction tier removes the term, and the
+  systematic band does not include it. See
+  [the glossary](docs/glossary.md#rotation-of-nitrogen).
+- **The width reported with `T_u` is a control, not the width of the ion.** It comes from
+  independently resampled driving. The width of the ion under its own time-ordered driving is
+  larger (`pyrometer.sc.ORDERED_WIDTHS`).
+- **One window must hold one condition.** An activation sequence taken whole gives a temperature
+  that belongs to none of its parts.
+
+The [reporting guide](docs/reporting-guide.md#standing-caveats) states the limits that travel
+with a reported number.
+
+## Install and check
 
 ```
 git clone https://github.com/bushgroup/pyrometer
 cd pyrometer
-git config core.hooksPath .githooks
 uv sync                        # creates .venv/, installs pyrometer editable, from uv.lock
 uv run tools/check_public.py   # data-free self-check on synthetic, seeded distributions
 uv run tools/bootstrap.py      # clones the reference checkout into external/
@@ -73,14 +90,13 @@ uv run tools/check_public.py   # now also runs the checks that need it
 `uv.lock` pin the interpreter (CPython 3.12, via `.python-version`) and the library versions.
 Use `uv run` or activate `.venv/` rather than a bare `python` on `PATH`.
 
-`git config core.hooksPath .githooks` is per-clone and not tracked by git. Without it,
-commits do not receive the `Assisted-by:` trailer rewrite, and nothing refuses an oversized
-file entering history.
+To contribute commits, also run `git config core.hooksPath .githooks` once per clone. The hooks
+put the `Assisted-by:` trailer in the form this project uses and refuse files over 5 MiB.
 
 ## Worked example
 
 `examples/trajectory-walkthrough.ipynb` takes one real SIMION recording export
-the whole way — text to Parquet to three effective temperatures — against a
+the whole way, from text to Parquet to three effective temperatures, with a
 purpose-built trajectory that ships with it. It is the fastest way to see the
 path, and it is written to be pointed at your own export: its last section
 lists what to change.
@@ -217,7 +233,7 @@ external/        another lab's published code, cloned in place by bootstrap.py a
 
 `pyrometer.traj` defines how this project stores a trajectory: **a
 self-describing Parquet event table, one file per condition**. A reader holding
-only the file — no conditions table, no lab notes, no copy of this package —
+only the file, with no conditions table, no lab notes, and no copy of this package,
 can still say what the file is, because the condition, the workbench facts
 (what each velocity axis physically is, what one row represents, the segment
 structure), the unit and meaning of every column, and the provenance of the
@@ -226,7 +242,7 @@ SIMION export it was converted from all travel in the file's own metadata.
 - Required core: `tof` (µs) and `vx`/`vy`/`vz` (**km/s, as the instrument
   exported them**; the documented ×1e3 to m/s is applied on read).
 - A fixed superset of canonical names for every known SIMION column, plus
-  declared extras for anything else — so it stores trajectories generally, not
+  declared extras for anything else, so it stores trajectories generally, not
   SIMION dumps.
 - `tof` ascending with row groups sized in microseconds of flight, so
   `traj.read(path, tof_range=(lo, hi))` skips whole row groups instead of
@@ -237,43 +253,69 @@ SIMION export it was converted from all travel in the file's own metadata.
   SIMION prints six significant digits, and `write` checks every column with
   `traj.decimal_preserved`, refusing a cast that would drop a printed digit
   rather than rounding it away. Widening on read matters because storage dtype
-  is not compute dtype — reducing over 10⁷ float32 values accumulates in
+  is not compute dtype: reducing over 10⁷ float32 values accumulates in
   float32 and loses far more than the archive ever did. `float64` storage stays
   available for a source that needs it, declared per file.
 
 `tools/simion_to_parquet.py` converts a SIMION recording export and verifies
-the result against it column by column — at the declared storage width, and
-against the source's printed precision — before it counts as done.
+the result against it column by column, at the declared storage width and
+against the printed precision of the source, before it counts as done.
 `check_public.py` round-trips the whole path on synthetic data, so a clone with
 no trajectories at all still exercises it, and `examples/` walks the same path
-on a real one. To open a trajectory you already have — your own converted
-export, rather than a key in one of this project's data trees — use
+on a real one. To open a trajectory you already have, i.e., your own converted
+export rather than a key in one of the data trees of this project, use
 `pyrometer.data.open_trajectory(path)`, which returns `(v_ion, tof, ion_n)`
 with velocities in m/s.
 
 ## Reference code
 
-One published codebase is imported in place from `external/`, at a commit pinned in
-`tools/bootstrap.py`. It is another lab's published record and it is still evolving, so
-pyrometer calls it rather than vendoring a copy that could silently fork:
+One published codebase is read in place from `external/`, at a commit pinned in
+`tools/bootstrap.py`. It belongs to another lab and is still evolving, so pyrometer reads the
+copy you download rather than including one:
 
 - **[prellgroup/GetIonSPA](https://github.com/prellgroup/GetIonSPA)**, the
-  collision-by-collision internal-energy model (IonSPA) whose heat-capacity profiles and
-  collision update the steady-state estimator builds on.
+  internal-energy model (IonSPA) of the Prell group at the University of Oregon. pyrometer reads
+  its heat-capacity profiles, and implements the collision update of its published equations in
+  code of its own.
 
-Without `external/`, the package imports and the data-free layers work — including the
+**IonSPA has its own license, which pyrometer does not change.** `tools/bootstrap.py` downloads
+IonSPA from its authors, and no IonSPA file is included here. Its license allows non-profit
+research use within your institution and does not allow you to redistribute it. Read
+`external/GetIonSPA/LICENSE` before you use it.
+
+Without `external/`, the package imports and the data-free layers work, including the
 least-squares `T_lsq` baseline and its zero-field control; only the heat capacity and the
 internal-energy MC raise a specific error naming what to fetch.
 
 A second codebase,
 **[bushgroup/translational-temperature](https://github.com/bushgroup/translational-temperature)**,
 was imported here until its development ended. Its least-squares Boltzmann fit of the
-relative-speed distribution — the published method `T_lsq` reproduces — is now transcribed
+relative-speed distribution, i.e., the published method that `T_lsq` reproduces, is now transcribed
 into `pyrometer.physics.lsq_baseline`, with a provenance comment naming the source file,
 function and pinned commit, and with the two measured departures from it (CODATA `k_B`, and
 the project's seeded RNG in place of numpy's legacy global one) stated there in Kelvin. That
 repository stays public and frozen at the pinned commit, which is what makes transcription
 safe: a frozen upstream cannot fork away from the copy.
+
+## What to cite
+
+If you report a temperature from pyrometer, cite the work its model is built on, and state the
+version of pyrometer you used (the tag, or the commit).
+
+- **The collision model.** J. S. Prell, *Int. J. Mass Spectrom.*, 2024, **504**, 117290,
+  [10.1016/j.ijms.2024.117290](https://doi.org/10.1016/j.ijms.2024.117290).
+- **The heat capacities.** L. R. Paris, A. W. Green and J. S. Prell, *J. Am. Soc. Mass Spectrom.*,
+  2025, **36**, 862–872, [10.1021/jasms.5c00008](https://doi.org/10.1021/jasms.5c00008).
+- **The pseudo-atom mass in nitrogen.** A. W. Green and J. S. Prell, *J. Am. Soc. Mass Spectrom.*,
+  2026, **37**, 2552–2564, [10.1021/jasms.6c00292](https://doi.org/10.1021/jasms.6c00292), and
+  A. Green and J. Prell, Zenodo, 2026,
+  [10.5281/zenodo.24696407](https://doi.org/10.5281/zenodo.24696407). The Zenodo record is
+  licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). pyrometer uses its
+  coefficients unchanged and its function with two changes, stated in `pyrometer.physics`: the
+  sign of one term, and a floor at the mass of the gas.
+- **IonSPA itself**, whose license asks you to cite the first two papers above and S. O. Shepherd, A. W. Green,
+  E. P. Wylie, K. R. Newton, R. T. Kurulugama and J. S. Prell, *J. Am. Chem. Soc.*, 2025, **147**,
+  46854–46870, [10.1021/jacs.5c07327](https://doi.org/10.1021/jacs.5c07327).
 
 ## Development record and data
 
@@ -281,8 +323,9 @@ The project's development record, i.e., the task history, working notes, per-tas
 scripts, and the generated SIMION sweeps and measured instrument data, lives in a private
 companion repository. When that repository is present (as a sibling checkout, or named by the
 `PYROMETER_LAB` environment variable), `pyrometer.data` resolves and loads its datasets;
-without it, the physics, metric, and MC layers are fully functional on synthetic input, which
-is exactly what `tools/check_public.py` verifies.
+without it, the physics, metric, and (once `external/` is fetched) MC layers are fully
+functional on synthetic input, which is exactly what `tools/check_public.py` verifies.
 
-This repository is private and carries no license file; licensing will be resolved before any
-visibility change.
+## License
+
+No license has been chosen yet, so all rights are reserved.

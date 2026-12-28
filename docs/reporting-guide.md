@@ -93,7 +93,7 @@ member is a tier-2 set.
 
 ## Standing caveats
 
-Four limits travel with every number this package reports. They are stated here in the form a
+Five limits travel with every number this package reports. They are stated here in the form a
 reader of a paper or a report needs, and the reference entries carry the detail.
 
 **`T_u` reads high, and the tier says how much of that is removed.** Against the self-consistent
@@ -171,6 +171,13 @@ appears is beside the continuity column `T_lsq`, as that column's stated bias, b
 exists to be compared with published values that carry it too. The shape diagnostics, the
 collision-ensemble quantities and `T_lsq` stay on the recorded pool whichever path the ambient
 numbers took: their Maxwellian null is built on that pool.
+
+**The rotation of nitrogen is neither modelled nor measured.** The simulated collisions and the
+internal energy model both treat N2 as a structureless sphere. If its rotation takes up energy from
+the ion, `T_u` in nitrogen reads high, by an amount this project has not measured
+([rotation of nitrogen](glossary.md#rotation-of-nitrogen)). The self-consistent model makes the
+same assumption, so neither the tier-2 band nor a tier-3 correction contains the term. State it
+beside a temperature in nitrogen, and apply it to none.
 
 ## A worked example
 

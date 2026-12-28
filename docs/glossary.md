@@ -692,6 +692,29 @@ speed dependence is the largest part of what the exogenous residual carries.
 **Where it enters:** `pyrometer.physics.pseudoatom_mass_n2`, `pyrometer.physics.pseudoatom_mass_he`,
 `pyrometer.physics.GASES`.
 
+### Rotation of nitrogen
+*Also:* structureless nitrogen, pseudo-monatomic nitrogen, united-atom nitrogen
+
+The energy a nitrogen molecule carries by rotating, which this project neither models nor
+measures.
+
+The simulated collisions and the internal energy model both treat N2 as a structureless sphere,
+which can exchange only translational energy with the ion. A nitrogen molecule also rotates, and
+it reaches the ion with its rotation at the temperature of the gas. If a collision can pass energy
+from the ion into that rotation, the ion settles at a lower temperature than the model gives, so
+`T_u` in nitrogen would read high. Whether it does, and by how much, was not
+measured here. Fitting the pseudo-atom mass cannot stand in for it, because that mass nearly
+cancels from the steady state. The term is stated beside a temperature in nitrogen and applied to
+none: no [correction tier](reported-quantities.md#correction-tier) removes it, and the
+[systematic band](reported-quantities.md#systematic-band) does not include it. A monatomic gas
+such as helium has no such term.
+
+**Not to be confused with** the rotation of the ion, which is taken to follow its vibration
+([internal relaxation time](#internal-relaxation-time-τ_int)).
+
+**Where it enters:** no public entry point. The gas is a point mass throughout, as in
+`pyrometer.rng.gas_draw`.
+
 ### Noise floor
 *Also:* single-run noise floor, canonical band
 

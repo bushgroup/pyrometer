@@ -77,7 +77,8 @@ that recording rule. On a post-collision file the reweighted `T_u` reads low by 
 term, 5 to 6 % of the excess over the gas temperature at 1060 Da (lab record, task 127). The
 mean makes no claim about the width, and no diagnostic moves it. The systematic band that qualifies it was measured on coherent and Boltzmann-type
 driving and does not transfer unchanged to temperature mixtures or to DC drift (see the
-systematic band).
+systematic band). In nitrogen, no tier and no band covers the
+[rotation of the gas](glossary.md#rotation-of-nitrogen), which is neither modelled nor measured.
 
 ### Error bar of `T_u`, `T_u_sd`
 *Also:* `T_u_ci95`, `T_u_sd_within`, `T_u_sd_K`, `T_u_ci95_K`, between-recording error, within-recording error, combined error, shard error
