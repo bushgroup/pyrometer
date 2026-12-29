@@ -24,7 +24,13 @@ function has two changes: the sign of one term, and a floor at the mass of the g
 
 Two sets of coefficients in `pyrometer.physics`, `_N2_PA_COEFFS_2025` and `_HE_PA_COEFFS`, are from
 the code of [IonSPA](https://github.com/prellgroup/GetIonSPA), Copyright (c) 2024 James S. Prell.
-The BSD 3-Clause license of pyrometer does not cover them.
+They are distributed here with his permission (December 2026). The BSD 3-Clause license of
+pyrometer does not cover them.
+
+The collision model in pyrometer is our own implementation of equations 40 to 43 of J. S. Prell,
+*Int. J. Mass Spectrom.*, 2024, **504**, 117290,
+[10.1016/j.ijms.2024.117290](https://doi.org/10.1016/j.ijms.2024.117290). It was written with the
+IonSPA code as a reference, and is also distributed with his permission.
 
 No IonSPA file is included in pyrometer. `tools/bootstrap.py` downloads IonSPA from its authors,
 and that copy is under the IonSPA license, which limits where and for what it may be used.
