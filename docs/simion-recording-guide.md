@@ -15,7 +15,7 @@ The guide defines nothing of its own. A word the [glossary](glossary.md) defines
 a quantity [reported-quantities.md](reported-quantities.md) defines links there. "The
 Supporting Information" is that of the manuscript, i.e., the article that defines these quantities.
 SIMION's own documentation is cited by file within a SIMION 8.1
-installation; the measurements quoted were made on SIMION 8.1.1.32.
+installation; its behavior described here was observed on SIMION 8.1.1.32.
 
 ## The recording contract
 
@@ -35,8 +35,9 @@ gives numbers that look normal and are wrong.
    so they turn the [recorded pool](glossary.md#recorded-pool) into the [time-weighted
    pool](glossary.md#time-weighted-pool) only for a file written this way ([before any
    number](reporting-guide.md#before-any-number)). On post-collision records they return a
-   `T_cm` low by 5 to 6 % of the [excess temperature](glossary.md#excess-temperature-δt) at
-   1060 Da (Supporting Information) and 0.7 % at 8600 Da.
+   `T_cm` low by about `2m_g/m_i` of the [excess
+   temperature](glossary.md#excess-temperature-δt), with `m_g` and `m_i` the masses of the gas and
+   the ion, i.e., 5 to 6 % for the 1060 Da example ion in nitrogen (Supporting Information).
 2. **Nothing else writes a row into the recording, and no row is skipped.** Not "Ion's Every
    Time Step", not time markers, not HS1's own collision marker (the program turns it off), not
    another program that calls `mark()`, and no skip on export. A row at fixed times or a
@@ -81,9 +82,9 @@ The program changes nothing about the collisions. It writes one collision record
 itself, in SIMION's own row format and at the recorder's six-digit precision, carrying the velocity
 before the collision; SIMION writes a program's output into the recording file, so the rows land
 below the header the recorder writes. Held against SIMION's own rows collision for collision on one
-flight: time, position, potential and all three gradient components equal digit for digit on 103
-910 collisions, the velocity different on every one, the event rate and the flight's dynamics
-unchanged, and no measurable cost in wall time. It sets `_mark_collisions` to 0 and `_trace_level`
+flight, time, position, potential and all three gradient components were equal digit for digit, the
+velocity was different on every collision, and the event rate and the flight's dynamics were
+unchanged. It sets `_mark_collisions` to 0 and `_trace_level`
 to 0 for every Fly'm, whatever they were set to, and says what it overrode. It refuses to fly, with
 an error naming the reason, when particles are flown grouped, when a second particle starts, when
 `_mean_free_path_mm` is fixed by hand, when the gas has a mean velocity, or when pressure,
@@ -107,27 +108,25 @@ probability proportional to the step's length, so the mean over the rows, each w
 number of ticks its step covered, is the time average of the flight, i.e., the rows are a sample of
 the [time-weighted pool](glossary.md#time-weighted-pool) that needs no weights but their `ticks`.
 The program sets no time step of its own, so the flight is the one the recording alone would have
-flown. The velocity after the exchange would be the wrong side here too: on a 707 K bradykinin
-plateau it reads 1.1 K low, the share of ticks that land on a colliding step (about one in twenty
-at HS1's default `_steps_per_MFP`) times clause 1's difference.
+flown. The velocity after the exchange would be the wrong side here too, by a smaller amount: the
+share of ticks that land on a colliding step (about one in twenty at HS1's default
+`_steps_per_MFP`) times clause 1's difference.
 
-Each row holds SIMION's fourteen elements as the recording prints them, then `tick`, the first
-tick the row samples, `ticks`, how many its step covered and so the row's weight, `collided`, 1
-when HS1 collided at the step's end, and `tof_full`, the time of flight to 17 digits. The file
-opens with a `pyrometer_hs1_ts: ` line of JSON that states `dt_us` and the sampling rule, then its
-header. Every reader in `pyrometer` that takes a SIMION recording refuses it, because read as
-collision records and weighted again, a time stream reads `T_cm` 26 to 198 K low on a 1060 Da ion
-held at 496 to 1160 K. It is converted only beside its recording (below).
+Each row holds SIMION's fourteen elements as the recording prints them, then `tick`, the first tick
+the row samples, `ticks`, how many its step covered and so the row's weight, `collided`, 1 when HS1
+collided at the step's end, and `tof_full`, the time of flight to 17 digits. The file opens with a
+`pyrometer_hs1_ts: ` line of JSON that states `dt_us` and the sampling rule, then its header. Every
+reader in `pyrometer` that takes a SIMION recording refuses it, because read as collision records
+and weighted again, a time stream reads `T_cm` far too low, and the more so the hotter the ion. It
+is converted only beside its recording (below).
 
 **Choosing `dt`.** Resolve the fastest periodic drive in your workbench, an rf or a travelling
 wave, by twenty samples per period or more, and keep the period from being a whole multiple of
-`dt`, which would sample the same few phases every period. The default, 0.05 µs, is 21.2 samples
-per period of a 943 kHz rf and steps through 20 000 of its phases every millisecond. A finer `dt`
-costs rows and buys little: on a 3200 µs plateau, keeping only every fifth tick moved `T_cm` by 0.4
-to 0.8 K rms, against the 2.1 to 2.8 K that the plateau's own history carries. At 0.05 µs the time
-stream adds about 10 % to the rows of a 1060 Da flight and 3 % to those of an 8600 Da one. Setting
-`_pyrometer_dt_usec` to 0 writes no time stream, and the flight is then a recording alone, as
-before.
+`dt`, which would sample the same few phases every period. The default, 0.05 µs, gives twenty
+samples per period to a drive of 1 MHz, so a faster drive needs a finer `dt`. A `dt` finer than the
+rule asks costs rows and buys little, because the scatter of a time average is set by the history
+of the flight and not by the number of samples. Setting `_pyrometer_dt_usec` to 0 writes no time
+stream, and the flight is then a recording alone, as before.
 
 **One time stream per flight.** The program refuses to fly when `pyrometer_ts.txt` already exists
 where it would write, because that file is a previous flight's and belongs with that flight's
@@ -194,8 +193,8 @@ values as `--adjustable name=value` flags.
 
 **Give every flight its own `_random_seed`.** At HS1's `_random_seed` of 0 the gas draw is seeded
 from the clock second in which the Fly'm starts, after the arrays load, so flights that start in
-the same second fly one realization, row for row. Three flights launched within 0.11 s of each
-other did, and so did two launched 2.6 s apart, so spacing the launches is not a fix. A distinct
+the same second fly one realization, row for row. Flights launched seconds apart have done so
+too, so spacing the launches is not a fix. A distinct
 seed per flight is, and the seed HS1 used is in the printed JSON. A seed does not make a flight
 repeatable: two flights at the same nonzero seed are two realizations, so a seed labels a
 realization and cannot reproduce one.
@@ -238,16 +237,15 @@ particles {
 
 With no field the ion stays at the gas temperature, so its collision rate is `n σ ⟨c_rel⟩` for a
 Maxwellian pair, 160.8 per µs at these values. Count the collision records from 20 µs to the end:
-SIMION's first time step at launch speed is about 12 µs long and HS1 allows at most one collision
-in it. Expect 0.97 to 0.98 of the prediction at HS1's default `_steps_per_MFP` of 20, because HS1
-allows at most one collision per time step and so collides about 1/(2 × `_steps_per_MFP`) less
-often than the formula. Measured through SIMION's marker recording: 0.9745 at the default and
-0.9991 ± 0.0018 at 200; the program's own records come at the same rate, 1.001 of the marker
-recording's over four 4360 µs flights. A ratio near 1 means one record per collision. A file with
-only a header means your workbench program still imports `collision_hs1.lua` directly with its
-marking off, or a segment you defined replaced the program's instead of chaining to it. Beside the
-recording the flight leaves `pyrometer_ts.txt`, whose `ticks` sum to about 40 000, one per 0.05 µs
-of the 2000 µs flight; the converter checks it against its rule and ties it to the recording.
+SIMION's first time step at launch speed is long and HS1 allows at most one collision in it. Expect
+0.97 to 0.98 of the prediction at HS1's default `_steps_per_MFP` of 20, because HS1 allows at most
+one collision per time step and so collides about 1/(2 × `_steps_per_MFP`) less often than the
+formula. At a finer `_steps_per_MFP` the ratio approaches 1. A ratio near 1 means one record per
+collision. A file with only a header means your workbench program still imports `collision_hs1.lua`
+directly with its marking off, or a segment you defined replaced the program's instead of chaining
+to it. Beside the recording the flight leaves `pyrometer_ts.txt`, whose `ticks` sum to about 40
+000, one per 0.05 µs of the 2000 µs flight; the converter checks it against its rule and ties it to
+the recording.
 
 ## Pitfalls
 
@@ -256,8 +254,7 @@ fact.
 
 - **An override that does nothing.** SIMION refuses a misspelled `--adjustable` ("not a declared
   adjustable variable"), but it accepts the name of a variable your program declares and never
-  reads, and the flight then runs at the default. Four of the nine overrides one batch workflow
-  passed were of that kind, including the rf phase it meant to set. Check
+  reads, and the flight then runs at the default. Check
   each override by finding where your program reads it. The printed JSON shows what HS1 read.
 - **One realization per flight, and two flights can be one.** HS1's `_random_seed` does not make a
   flight repeatable, whatever its value, so a re-flown condition is a new realization. The converse
@@ -276,23 +273,22 @@ fact.
   the program sets it to 0, and a `print` of your own inside the flight does the same.
 - **A collision record made through SIMION's marker is post-collision.** With `_mark_collisions`
   at 1 and no program writing rows, every record holds the velocity after the collision, and `T_cm`
-  taken on the file reads low by 5 to 6 % of the excess temperature at 1060 Da (Supporting
-  Information). No placement of `mark()` changes that, and
+  taken on the file reads low by the share of the excess temperature that clause 1 of the
+  contract gives. No placement of `mark()` changes that, and
   deferring the exchange to make the end-of-step state pre-collision changes the dynamics; the
   program writes its own records for this reason. Say which side a file holds in its condition
   block (`recording_side`); a file without the field is read as `post`.
-- **The headless command line.** A string passed to `simion.command` longer than 503 characters
-  stops SIMION 8.1 with no output and no error message. SIMION also writes every recorded row to
-  standard output as well as to the file, so a script that captures standard output must read it
-  as it comes or send it to a file, or the run stalls when the pipe fills.
+- **The headless command line.** A string passed to `simion.command` that is too long stops SIMION
+  8.1 with no output and no error message, so keep paths and names short. SIMION also writes every
+  recorded row to standard output as well as to the file, so a script that captures standard output
+  must read it as it comes or send it to a file, or the run stalls when the pipe fills.
 - **The start of a flight.** HS1 has no step limit until its first call, so the first time step
   at launch speed can be long and holds at most one collision. An ion launched at rest then takes
-  a few microseconds to warm: 5 µs on the shipped 2+ example. Check the start
+  some time to warm. Check the start
   of the file against the rest before treating it as steady state.
 - **Ion loss.** A driven ion can reach an electrode, and an ion that does is lost: the file ends
   early, or, worse, the last stretch before it is an accelerating excursion averaged into what
-  looks like a steady-state number. The shipped 1+ example's ion, held at its own condition, would
-  reach the board at about 4.3 ms against its 501 µs flight. Compare the last
+  looks like a steady-state number. Compare the last
   TOF with the planned flight, and watch the position columns approach the electrodes.
 - **A file that spans an [activation sequence](glossary.md#activation-sequence)** holds several
   conditions. Declare its segments; `pyrometer.metric.detect_pooling` can miss a plateau that is a
@@ -375,8 +371,8 @@ print(metric.detect_pooling(v, tof))
 1. **`tof` ascending, one ion number.** Anything else is two flights in one file.
 2. **The last TOF is the planned end of the flight.** Earlier means the ion was lost.
 3. **The rate of collision records agrees with the rate the file's own velocities predict**, two or
-   three percent below it at HS1's default `_steps_per_MFP`, for the reason the setup check gives:
-   0.975 on the shipped 2+ example, recorded through the program. A ratio well below that means
+   three percent below it at HS1's default `_steps_per_MFP`, for the reason the setup check gives.
+   A ratio well below that means
    records are missing; well above, rows are being written for something other than collisions.
 4. **`detect_pooling` does not flag.** A flag means the file holds more than one condition. A
    clean result is weak evidence only; segment by the time program you flew.
@@ -386,13 +382,15 @@ print(metric.detect_pooling(v, tof))
 That is set by what you mean to report, and each reported quantity states its own floor. The error
 bar of `T_u` depends on the recording's span ([error bar of
 `T_u`](reported-quantities.md#error-bar-of-t_u-t_u_sd)). The condition diagnostics need dwell
-windows for [`Q_het`](reported-quantities.md#dwell-window-heterogeneity-q_het_longest_window),
-about 150 µs at least, and 3200 µs (`pyrometer.sc.BIMODALITY_MIN_SPAN_US`) for the [drive-axis
-bimodality](reported-quantities.md#drive-axis-bimodality-bimodality_time_weighted), which is
-reported as undetermined on anything shorter. `Z_K` is not comparable between pools of different
-size ([shape significance](reported-quantities.md#shape-significance-z_k)), and the [rate
-price](reported-quantities.md#rate-price) needs an effective sample size. Read the entries for what
-you will quote before choosing a length.
+windows for [`Q_het`](reported-quantities.md#dwell-window-heterogeneity-q_het_longest_window), at
+least three of the longest one it reads, and 3200 µs (`pyrometer.sc.BIMODALITY_MIN_SPAN_US`) for
+the [drive-axis bimodality](reported-quantities.md#drive-axis-bimodality-bimodality_time_weighted),
+which is reported as undetermined on anything shorter. That floor was calibrated on one ion and one
+device; what a plateau has to outlast on yours is stated under [before you
+start](tier3-guide.md#before-you-start) in the tier-3 guide. `Z_K` is not comparable between pools
+of different size ([shape significance](reported-quantities.md#shape-significance-z_k)), and the
+[rate price](reported-quantities.md#rate-price) needs an effective sample size. Read the entries
+for what you will quote before choosing a length.
 
 ## Next
 

@@ -30,12 +30,17 @@ before any Monte Carlo runs.
    with its condition and workbench blocks. The condition block must carry the ion mass (`m_da`),
    its atom count (`natoms`, for the heat capacity), and the bath gas.
 2. **A plateau of one condition.** The plateau is a workbench segment name or a window in µs. Make
-   it at least 3200 µs (`pyrometer.sc.BIMODALITY_MIN_SPAN_US`) long where you can. A shorter
-   plateau is measured all the same, but its [drive-axis
-   bimodality](reported-quantities.md#drive-axis-bimodality-bimodality_time_weighted) is reported
-   as undetermined: the reading follows where the ion sits along the drive axis, which decorrelates
-   over 45 to 500 µs, so a shorter pool cannot settle it however many collision records it holds.
-   The shipped example is 436 µs long and is read this way.
+   it long against the time over which the position of the ion along the drive axis decorrelates.
+   That time is a property of your device and your ion, and you have to check it on your own
+   flight. A plateau that is too short samples a nearly fixed amplitude of the driven motion, and
+   its [drive-axis
+   bimodality](reported-quantities.md#drive-axis-bimodality-bimodality_time_weighted) cannot be
+   read, however many collision records it holds. The package marks that reading undetermined below
+   3200 µs (`pyrometer.sc.BIMODALITY_MIN_SPAN_US`), a floor calibrated on one ion and one device, so
+   a plateau above it is not thereby long enough for yours. A shorter plateau is measured all the
+   same. In the worked example, 2+ bradykinin on the device of the manuscript, the position
+   decorrelates over 45 to 285 µs (Supporting Information), and the shipped flight, 436 µs long, is
+   reported as undetermined.
 3. **The drive axis and the drive frequency.** These are facts about the instrument model, not
    about the trajectory, and no file of record carries them. Pass them as arguments, or write
    them into the condition block as `drive_axis` and `drive_omega_rad_s`
@@ -44,7 +49,7 @@ before any Monte Carlo runs.
 4. **The heat capacities and the internal-energy model,** fetched once by
    `uv run tools/bootstrap.py` into `external/`, which is read-only reference code.
 
-Budget about forty minutes of one core per condition, after a dry run of about 1.5 min
+Budget about forty minutes of one core per condition, after a dry run of about a minute
 ([The measurement and its cost](#the-measurement-and-its-cost)).
 
 The bath temperature is 298 K (`pyrometer.T_GAS`) unless the file carries `T_gas_K` or the call
@@ -62,7 +67,8 @@ uv run tools/tier3_correction.py your-flight.parquet --plateau clock \
     --drive-axis vx --drive-hz 9.43e5 --dry-run
 ```
 
-The same call from Python is `pyrometer.tier3.measure_trajectory(path, "clock",
+The axis and the frequency here are placeholders for those of your own drive. The same call from
+Python is `pyrometer.tier3.measure_trajectory(path, "clock",
 drive_axis="vx", omega_rad_s=2 * math.pi * 9.43e5, dry_run=True)`, which returns the condition
 record (`pyrometer.sc.diagnose_condition`'s, under `condition`), the diagnostics warning if one
 fired, an inventory of every input with where it came from (`inputs`, in which `T_u` is eq 9 on the
@@ -107,18 +113,16 @@ the edges and the ladder give `sig_match`. From Python, the same call returns th
 uncertainty as `correction` and the runs behind them as `detail`, where the residual-corrected
 temperature of the plateau is `T_u_f` with its standard deviation `sd_T_u_f`.
 
-On one condition of the 2+ bradykinin test ion, the cost is 39.9 min on one core as printed,
-measured at 40.4 min end to end. The eight runs take 250.5 s
-(`pyrometer.tier3.COST_S_PER_RUN`) each, 33.4 min together, and the amplitude tune takes up to
-ten iterations of 38 s (`pyrometer.tier3.COST_S_PER_TUNE_ITER`), 6.3 min. Shards divide the
-runs and never the tune: `--n-shards 8 --workers 8` brings the same condition to about 11 min
-wall time on eight free physical cores. The dry run costs about 1.5 min per condition with the
-estimate of `T_u`, and 0.2 min when a `T_u` is passed in from Python.
+The driver prints an estimate of 39.9 min on one core for one condition. The eight runs take 250.5 s
+(`pyrometer.tier3.COST_S_PER_RUN`) each, and the amplitude tune takes up to ten iterations of 38 s
+(`pyrometer.tier3.COST_S_PER_TUNE_ITER`). Shards divide the runs and never the tune, so
+`--n-shards 8 --workers 8` divides the time of the runs by up to eight where eight physical cores
+are free. The dry run costs the estimate of `T_u`, 55 s (`pyrometer.tier3.COST_S_T_U`), which is
+skipped when a `T_u` is passed in from Python, and the diagnostics, 10 s
+(`pyrometer.tier3.COST_S_DIAGNOSTICS`).
 
-These constants were measured on 2+ bradykinin and are not scaled to the ion. For a heavier ion
-the printed estimate is a lower bound. The one other measurement on record, on the 6+ ubiquitin
-test ion at the same protocol, took 68.5 to 110.7 min per condition on a shared machine, about 42 to
-67 min per uncontended core.
+These constants were timed on 2+ bradykinin on one workstation and are not scaled to the ion or to
+your machine. For a heavier ion the printed estimate is a lower bound.
 
 **A toy-size result is not reportable.** `run_sizes` cuts the run sizes so that the whole
 protocol finishes in seconds, which is how the companion notebook and the test suite exercise
@@ -178,14 +182,14 @@ measured for, and it is never carried to another ion or another condition.
 
 Every correction of record was measured in N2 at 298 K. The store holds 78 measured conditions
 (`pyrometer.sc.CORRECTIONS`), every one of which reaches tier 3 and none of which fires the
-diagnostics warning: 70 of the 2+ bradykinin test ion along one trap guard axis, 42 of them in the
-hold region, the geometry of record, covering every volt from 5 to 46 V, and 8 of the 6+ ubiquitin
-test ion in the hold region, 5 to 40 V. That bath is the validated domain
+diagnostics warning. They are of two test ions, 2+ bradykinin and 6+ ubiquitin, on the device of the
+manuscript, so a condition of another device or ion is not among them and needs its own measurement.
+That bath is the validated domain
 (`pyrometer.sc.TIER3_DOMAIN`), and it is checked on gas and `T_gas` only. What `T_u_f` still leaves
 is listed in `pyrometer.physics.CORRECTION_TIERS`; it includes the model-class term of `f`, which
-is not measured on the 2+ bradykinin axis and is taken there at the nearest model class's size,
-0.005 to 0.017 in `f`. On the eight 6+ ubiquitin entries it is measured, and each records it as
-`tone_minus_ou` in its diagnostics: −0.0013 to +0.0023.
+was not measured on the 2+ bradykinin conditions and is taken there at the nearest model class's
+size, 0.005 to 0.017 in `f`. On the 6+ ubiquitin conditions it was measured, and each entry records
+it as `tone_minus_ou` in its diagnostics.
 
 **Outside that bath the correction is measured, kept at tier 3, and flagged.** A measurement in
 another gas or at another `T_gas` prints a warning whatever `verbose` says, raises a `UserWarning`,
@@ -204,30 +208,31 @@ given, and neither the diagnostics nor the warnings test that the real drive is 
 condition driven partly by DC drift, given a drive frequency, passes without comment. That matters,
 because the band reads +10 to +11 % (`pyrometer.sc.BAND_NOTE`) of the excess temperature on the
 drift arm, whereas it reads +1.5 to +3.1 % (`pyrometer.sc.BAND`) on coherent driving. On a partly
-drifting condition, a coherent-model `f` of +2 to +4 % of the excess temperature, as on 2+
-bradykinin, can fall short of the drift residual by a factor of 2.5 or more. Whether the drive is
+drifting condition, a coherent-model `f` can therefore fall well short of the residual that
+applies. Whether the drive is
 coherent is for the user to state, because nothing in the file says so. The warning does not test
 the mass or the heat capacity of the ion either.
 
 ## A second test ion
 
-To see how the diagnostics read a second ion, all eight hold-region conditions of the 6+ ubiquitin
-test ion, 5 to 40 V, were run through the dry run at the same drive frequency. All eight read a
-drive-axis bimodality of 2.5 to 3.0 (Supporting Information), while the shape class and `Q_het` stay well clear of the
-warning. The bimodality tracks the placement: 6+ ubiquitin sits at ω/ν_drag of 2.0 to 2.7, whereas
-2+ bradykinin sits at 0.77 to 1.14 over the same guards. At this frequency the heavier ion follows
-the drive as a near-fixed amplitude oscillation. The reading fires nothing, and the measurement
-goes ahead. Each of the eight was then measured by the store's protocol, and they are in the store
-as `hold-UBQ-sweep-05V` to `hold-UBQ-sweep-40V`, `f` from +1.66 to +2.99 % of the excess
-temperature (Supporting Information): their tier 3 is their own measurement, not 2+ bradykinin's.
-Ask `pyrometer.sc.measured_cases` for them with `ion="UBQ"`; its default is the 2+ bradykinin axis.
+As a worked example of taking a second ion to tier 3, eight conditions of the 6+ ubiquitin test ion
+on the device of the manuscript were run through the dry run. All eight read a drive-axis bimodality
+of 2.5 to 3.0 (Supporting Information), while the shape class and `Q_het` stay well clear of the
+warning. The bimodality tracks the [placement](glossary.md#drive-placement-ων_drag) of the drive: at
+one drive frequency a heavier ion relaxes its momentum more slowly, so it follows the drive as an
+oscillation of nearly fixed amplitude. The reading fires nothing, and the measurement goes ahead.
+Each of the eight was then measured by the store's protocol, which gave `f` from +1.66 to +2.99 % of
+the excess temperature (Supporting Information): their tier 3 is their own measurement, not
+2+ bradykinin's. Ask `pyrometer.sc.measured_cases` for them with `ion="UBQ"`; its default is
+2+ bradykinin.
 
 For a new ion this means four things.
 
 1. **Tier 3 is a measurement on each condition.** It is never carried over from 2+ bradykinin, and
    the band is not the correction of a new ion either.
-2. **Run the dry run first.** It reports the placement and the diagnostics in about 1.5 min,
-   before any measurement, and a heavy ion at 943 kHz should expect a high drive-axis bimodality.
+2. **Run the dry run first.** It reports the placement and the diagnostics before any
+   measurement. Expect a high drive-axis bimodality where the drive is fast against the momentum
+   relaxation of the ion.
 3. **A condition without a measured `f` is reported at tier 2,** i.e., as `T_u` with the band
    stated as a systematic and not applied, and with no `T_u_f`.
 4. **What is untested** is another bath, a drive that is not coherent, another drive frequency,
@@ -242,9 +247,8 @@ paying. Report
 `T_u` with the [systematic band](reported-quantities.md#systematic-band) beside
 it, +1.5 to +3.1 % (`pyrometer.sc.BAND`) of the excess temperature turned into kelvin by
 `pyrometer.mc.apply_tier` as `systematic_K`, labelled as a systematic and never subtracted.
-On 2+ bradykinin the measured residual lies above the ceiling of the band from a `T_u` of about
-580 to 610 K up, so below that the band already bounds what tier 3
-would remove, and above it `T_u_f` is the number worth paying for.
+A measured residual can lie above the ceiling of the band, as it does under strong driving on
+2+ bradykinin (Supporting Information). Where it does, `T_u_f` is the number worth paying for.
 
 ## Terms of use
 

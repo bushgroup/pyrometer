@@ -25,23 +25,23 @@ read off the trajectory file.
    a clean result is not proof.
 2. **The time-weighted pool was reached on a known path, and the number says which.** Every
    temperature but `T_rs` starts from the [time-weighted pool](glossary.md#time-weighted-pool),
-   i.e., the time average of the flight, and a flight gives it two ways. A flight with a
-   [time stream](glossary.md#time-stream-row_is) beside its recording gives it directly: the
-   plain `ticks`-weighted mean over the sampled velocities. A flight without one gives it by
-   weighting each [collision record](glossary.md#collision-record) by the mean time between
-   collisions at the recorded speed, which inverts the recording rule exactly, provided one
-   record is one collision carrying the velocity before it. A recording written at fixed
-   time steps, or thinned on export, breaks that rule silently. A record written after the
-   collision, which is what SIMION's own marker recording of the stock hard-sphere program
-   holds, carries a known bias instead: `T_cm` reads 5 to 6 % of the excess temperature low at
-   1060 Da (Supporting Information; [recorded pool](glossary.md#recorded-pool)). The file's
+   i.e., the time average of the flight, and a flight gives it two ways. A flight with a [time
+   stream](glossary.md#time-stream-row_is) beside its recording gives it directly: the plain
+   `ticks`-weighted mean over the sampled velocities. A flight without one gives it by weighting
+   each [collision record](glossary.md#collision-record) by the mean time between collisions at the
+   recorded speed, which inverts the recording rule exactly, provided one record is one collision
+   carrying the velocity before it. A recording written at fixed time steps, or thinned on export,
+   breaks that rule silently. A record written after the collision, which is what SIMION's own
+   marker recording of the stock hard-sphere program holds, carries a known bias instead: `T_cm`
+   reads low by about `2m_g/m_i` of the excess temperature, with `m_g` and `m_i` the masses of the
+   gas and the ion (Supporting Information; [recorded pool](glossary.md#recorded-pool)). The file's
    condition block says which side it holds (`recording_side`) and whether it has a companion.
    Every record this package returns names the path it took in `time_weighted_path`, and the
    sentence that goes with each is `pyrometer.physics.TIME_WEIGHTED_PATHS`; one table or fit reads
-   one path, and the path is stated once beside it
-   ([time-weighted path](reported-quantities.md#time-weighted-path-time_weighted_path)). The two
-   paths give the same `T_cm`: the central difference is below 0.03 % at every condition tested
-   (Supporting Information). What differs is what a reader must be told.
+   one path, and the path is stated once beside it ([time-weighted
+   path](reported-quantities.md#time-weighted-path-time_weighted_path)). The two paths give the
+   same `T_cm`: the central difference is below 0.03 % at every condition tested (Supporting
+   Information). What differs is what a reader must be told.
 
 ## What to quote, in order
 
@@ -72,11 +72,10 @@ For one segmented condition, quote these, in this order.
    `pyrometer.sc.CHRONOLOGICAL_WIDTHS` holds an entry for the condition. Every width is stated as
    the [width ratio](reported-quantities.md#width-ratio-σ_uσ_b) `σ_u/σ_B`, i.e., in units of the
    [canonical width `σ_B`](glossary.md#canonical-width-σ_b). Quote the resampled width, the
-   `sig_ratio` of every report, only as a control on the estimator, with the band of ±0.015
-   within which a width ratio is read as canonical, and quote `σ_T` labelled as a spread. Beside
-   them put the condition's [diagnostics](reported-quantities.md#diagnostics): its shape class,
-   `Q_het` at the longest dwell window, and the drive-axis bimodality with its pool span and path,
-   and the diagnostics warning if one fired.
+   `sig_ratio` of every report, only as a control on the estimator, and quote `σ_T` labelled as a
+   spread. Beside them put the condition's [diagnostics](reported-quantities.md#diagnostics): its
+   shape class, `Q_het` at the longest dwell window, and the drive-axis bimodality with its pool
+   span and path, and the diagnostics warning if one fired.
 4. **`T_rs`**, the temperature of the relative-speed method, only where a comparison with
    published values of that method is wanted: fitted on the recorded pool, as published values
    are, with its recording bias `T_rs − T_cm` beside it and the fit grid stated. It is the one
@@ -122,13 +121,10 @@ self-consistent model, which moves the ion under the drive and lets it recoil at
 of the excess temperature on coherent and Boltzmann-type driving. That band is quoted beside `T_u`
 as a systematic and is never applied to it. Where the residual `f` of a condition has been
 measured, tier 3 divides it out and reports the result as `T_u_f`; 78 conditions
-(`pyrometer.sc.CORRECTIONS`) carry such a measurement. 70 are on one 2+ bradykinin guard axis flown
-in two geometries: 28 in the stock potential arrays, and 42 in the hold region (region 5 of
-SLIMPHONY's boards with both of its junctions), whose case names begin `hold-`. The other 8 are the
-6+ ubiquitin test ion in the hold region, 5 to 40 V, whose names carry the ion
-(`pyrometer.sc.ion_of`). The geometry is read off the name (`pyrometer.sc.geometry_of`), and a
-table or fit holds points of one geometry only: `pyrometer.mc.resolve_tier` refuses a set that
-spans two. A condition outside the store can carry its own measurement in a sidecar file
+(`pyrometer.sc.CORRECTIONS`) carry such a measurement in the package. All of them are of the two
+test ions of the manuscript, on its device, and a table or fit holds conditions of one geometry
+only (`pyrometer.sc.geometry_of`): `pyrometer.mc.resolve_tier` refuses a set that spans two. A
+condition outside the store can carry its own measurement in a sidecar file
 (`pyrometer.sc.load_correction`), whose diagnostics are judged on load in the same way; the worked
 example below does. A measured `f` is applied wherever it exists. On shape class `mixture`, or on
 `Q_het` at the longest dwell window above 0.00225 (`pyrometer.sc.Q_HET_WARN_MAX`), the number keeps
@@ -136,53 +132,51 @@ tier 3 and carries the [diagnostics
 warning](reported-quantities.md#diagnostics-warning-diagnostics_warning), which is quoted beside
 it: the window may pool conditions or be gated, where the residual can change sign and a
 per-condition `f` is not defined (Supporting Information). `T_u_f` also leaves the model-class term
-of `f`, which is not measured on the 2+ bradykinin axis and is taken there at the nearest model
-class's size, 0.005 to 0.017 (`pyrometer.physics.CORRECTION_TIERS[3].leaves`). On 2+ bradykinin the
-measured residuals exceed the band's ceiling from a `T_u` of about 580 to 610 K up, i.e., from 25 V
-guard in the stock potential arrays and from 22 V in the hold region, so there `T_u_f` is the
-number to compare with an internal temperature, and the band beside `T_u` understates its
-systematic. The band does not hold on DC drift, where the residual rises to +10 to +11 %
-(`pyrometer.sc.BAND_NOTE`) near the arm's ceiling.
+of `f`, which was not measured on every condition and is taken elsewhere at the nearest model
+class's size, 0.005 to 0.017 (`pyrometer.physics.CORRECTION_TIERS[3].leaves`). A measured residual
+can exceed the band's ceiling, as it does under strong driving on 2+ bradykinin (Supporting
+Information). There `T_u_f` is the number to compare with an internal temperature, and the band
+beside `T_u` understates its systematic. The band does not hold on DC drift, where the residual
+rises to +10 to +11 % (`pyrometer.sc.BAND_NOTE`) near the arm's ceiling.
 
-**A resampled width near 1 is not evidence of a canonical width.** The
-[exogenous estimator](glossary.md#exogenous-driving) resamples the recorded velocities
-independently, which removes the time structure of the drive, and it reads close to 1 whether or
-not the internal energy is canonical: 0.98 to 1.01 on model pools whose true width is 1.2 to 2.2.
-So the resampled width is quoted only as a control on the estimator, and `σ_T`, which comes from
-the same ensemble, only as a spread. The width of the ion is the chronological width, from a
-[chronological replay](glossary.md#chronological-replay) that supplies each simulated ion with its
-own velocities in the order in which they occurred. It is 1.4 to 2.2 across the 2+ bradykinin axis
-while the resampled width reads 0.98 to 1.00 on the same pools
-(`pyrometer.sc.CHRONOLOGICAL_WIDTHS`, `pyrometer.sc.chronological_width`; the manuscript and its
-Supporting Information). Quote the resampled width only beside the chronological one where that
-exists. No diagnostic turns the resampled width into the width of the ion, and none withholds
-it: the condition's diagnostics are reported beside it and gate nothing.
-They do not test whether the drive is deterministic either: a white-noise drive reads unremarkably
-on `Q_het` and on the drive-axis bimodality at a true width of 1.60 to 1.66 in nitrogen
-(Supporting Information). For the
-conditions this package's corrections cover, stochastic heating is
-excluded because the drive is a programmed radiofrequency waveform whose coherent component is
-measured, not because of any diagnostic reading. The drive-axis bimodality also needs time, not
-events: the statistic follows where the ion sits, and a pool of a few hundred microseconds sees a
-near-fixed micromotion amplitude, so 436 µs windows of a condition whose full plateau reads 1.00
-read above 1.2 in three of seven while the same plateau thinned to a tenth of its events does not.
-On a pool shorter than 3200 µs (`pyrometer.sc.BIMODALITY_MIN_SPAN_US`)
-the reading is therefore marked undetermined. Even at that length a reading near the onset of the
-bimodal regime belongs to the one realization it was read on, and two flights at the same voltages
-can disagree (Supporting Information).
+**A resampled width near 1 is not evidence of a canonical width.** The [exogenous
+estimator](glossary.md#exogenous-driving) resamples the recorded velocities independently, which
+removes the time structure of the drive, and it reads close to 1 whether or not the internal energy
+is canonical. So the resampled width is quoted only as a control on the estimator, and `σ_T`, which
+comes from the same ensemble, only as a spread. The width of the ion is the chronological width,
+from a [chronological replay](glossary.md#chronological-replay) that supplies each simulated ion
+with its own velocities in the order in which they occurred. The two can be far apart: for 2+
+bradykinin on the device of the manuscript the chronological width is 1.44 ± 0.06 at the weakest
+driving and rises to 2.01 ± 0.22, while the resampled width is 0.971 to 1.015 (the manuscript;
+`pyrometer.sc.CHRONOLOGICAL_WIDTHS`, `pyrometer.sc.chronological_width`). Quote the resampled width
+only beside the chronological one where that exists. No diagnostic turns the resampled width into
+the width of the ion, and none withholds it: the condition's diagnostics are reported beside it and
+gate nothing. They do not test whether the drive is deterministic either: a white-noise drive reads
+unremarkably on `Q_het` and on the drive-axis bimodality at a true width of 1.60 to 1.66 in
+nitrogen (Supporting Information). Whether the drive is deterministic is known from the instrument,
+e.g., from a programmed radiofrequency waveform, and not from a diagnostic reading. The drive-axis
+bimodality also needs time, not events: the statistic follows where the ion sits along the drive
+axis, and a pool that is short against the time over which that position decorrelates sees a
+near-fixed amplitude of the driven motion and reads bimodal however many collision records it holds
+(Supporting Information). That time is a property of the device and the ion. The package marks the
+reading undetermined on a pool shorter than 3200 µs (`pyrometer.sc.BIMODALITY_MIN_SPAN_US`), a
+floor calibrated on 2+ bradykinin on the device of the manuscript, so check on your own flight that
+the floor is long enough for yours. Even at that length a reading near the onset of the bimodal
+regime belongs to the one realization it was read on, and two flights at the same settings can
+disagree (Supporting Information).
 
-**The temperature-mixture branch is real, but only under a gated guard.** A guard switched between
-two voltages with a period long against the ion's internal relaxation time produces a genuine
-mixture of temperatures, and on those conditions the resampled width reads 1.013 to
-1.108 where the true internal width is 2.57 to 7.22 (Supporting Information). No stationary trap
-condition in this project reaches that branch, and the branch is a property of the gate period
-rather than of the voltages: the same pair of voltages gated fast enough reads coherent. On a
+**The temperature-mixture branch is real, but only under a gated drive.** A drive that is switched
+between two levels, e.g., by a gated guard potential, with a period long against the ion's internal
+relaxation time produces a genuine mixture of temperatures. In the example of the Supporting
+Information, a guard potential gated on 2+ bradykinin, the resampled width reads 1.013 to 1.108 where
+the true internal width is 2.57 to 7.22. The branch is a property of the gate period rather than of
+the two levels: the same pair gated fast enough reads coherent. On a
 gated condition, report `T_u` and `T_cm`, take the width from
 `pyrometer.timeseries.chronological_width_report` at the programmed period, i.e., from a
 [chronological replay of one flight](glossary.md#chronological-replay-of-one-flight), driven by the
 flight's time stream where it has one, weight the two levels by the time each is held rather than
 by their collision counts, and do not read a `Z_K` sign as a verdict. Expect the diagnostics
-warning there: it fires on all three gated conditions of record (Supporting Information).
+warning there: it fires on all three gated conditions of that example.
 
 **The collision-rate weighting is removed, never reported.** A trajectory file holds one collision
 record per collision, so fast ions are over-represented on the ion side only. Every internal
@@ -190,7 +184,7 @@ temperature starts from the time-weighted pool: the flight's time stream where i
 carries no such weighting, or else the recorded pool under the time weights
 (`pyrometer.physics.time_weighted_pool`), which remove that weighting exactly for any velocity
 distribution. Left in, it reaches +337 K (`pyrometer.physics.CORRECTION_TIERS[0].leaves`)
-in `T_rs` at the hardest real condition measured, in the hold region, an order of magnitude past
+in `T_rs` at the hardest condition measured, an order of magnitude past
 every other error term, and it is correlated with shape, so no single offset corrects a number that
 carries it. The one place it appears is beside `T_rs`, as the stated bias of that column, because
 the column exists to be compared with published values that carry it too. The shape diagnostics, the
@@ -251,20 +245,20 @@ Read the lines against the order above.
    standard deviation. The companion's "`T_u` against `T_cm`" subsection gives the difference four
    ways, including the three quantities that are all called "the Wannier temperature".
 3. **The width of the ion is the chronological width, 2.00 ± 0.21** at this condition
-   (`pyrometer.sc.CHRONOLOGICAL_WIDTHS`). The resampled width, 0.978, is quoted beside it
-   only as a control, with its canonical band. It lies 0.022 below 1, just outside
-   that band and 1.6 times the single-run noise floor. The resampled width is 1 by
-   construction, and two other random streams on this file read 0.981 (the companion) and 0.994,
-   so most of the distance is the Monte Carlo's noise and none of it is a property
-   of the ion. `σ_T` = 42.9 K is quoted as a spread of the exogenous ensemble. The
-   diagnostics beside them are the ones recorded in the sidecar, taken on the 4 360 µs flight, not
-   a re-run on this file: shape class `coherent`, `Q_het` at the longest dwell window 0.00012, and a
-   drive-axis bimodality of 1.00, so no warning fires. On this file's own 436 µs pool the
-   bimodality is undetermined, the pool being shorter than 3200 µs: the statistic follows the
-   ion's position, which a pool this short samples only a few times over. The same condition's
-   full sweep plateau reads 1.00, and 436 µs windows cut from it read above 1.2 in three of seven.
-   The companion shows both readings, and shows the 1+ example's bimodality reading high at every
-   pool size.
+   (`pyrometer.sc.CHRONOLOGICAL_WIDTHS`). The resampled width, 0.978, is quoted beside it only as a
+   control. It lies 0.022 below 1, about 1.6 times the standard deviation of a single run
+   (Supporting Information). The resampled width is 1 by construction, and another random stream on
+   this file reads 0.981 (the companion), so most of the distance is the Monte Carlo's noise and
+   none of it is a property of the ion. `σ_T` = 42.9 K is quoted as a spread of the exogenous
+   ensemble. The diagnostics beside them are the ones recorded in the sidecar, taken on the 4 360
+   µs flight, not a re-run on this file: shape class `coherent`, `Q_het` at the longest dwell
+   window 0.00012, and a drive-axis bimodality of 1.00, so no warning fires. On this file's own 436
+   µs pool the bimodality is undetermined, the pool being shorter than 3200 µs: the statistic
+   follows the ion's position, which a pool this short samples only a few times over. The full
+   plateau of the store's entry for this condition reads 1.00. On this ion and device the position
+   decorrelates over 45 to 285 µs (Supporting Information), so 436 µs is not long against it. The
+   companion shows both readings, and shows the 1+ example's bimodality reading high at every pool
+   size.
 4. **`T_rs` is 844.3 K on the recorded pool**, the number to set beside a published value of the
    relative-speed method, with its bias against `T_cm` of +122.0 K stated beside it. Most of that
    is the collision-rate weighting alone: the same fit on the time-weighted pool reads 744.2 K,
@@ -277,7 +271,7 @@ Read the lines against the order above.
 As a single sentence in a methods or results section, that becomes: "`T_u` = 719.7 K (tier 2;
 systematic −6.2 to −12.7 K) and `T_u_f` = 706.0 K (tier 3; `f` = 0.0335, correction
 −13.7 ± 0.8 K), with `T_cm` = 721.7 ± 6.6 K; the chronological width is 2.00 ± 0.21 times the
-canonical width (resampled control 0.978, band ±0.015; exogenous spread `σ_T` = 42.9 K); the
+canonical width (resampled control 0.978; exogenous spread `σ_T` = 42.9 K); the
 relative-speed distribution is tail-deficient (`excess_K` = −0.043)."
 
 If these lines joined a table with a condition that has no measured residual, every row of that
@@ -285,6 +279,6 @@ table would be reported at tier 2, i.e., on `T_u` with no `T_u_f` column, this c
 The companion's "All points or none" subsection does exactly that with the 1+ example.
 
 Note that these values come from one realisation of a stochastic collision simulation on a
-106 000-event pool. Windows of the same length cut from a longer flight at this condition scatter
-by about 10 K in `T_cm` and `T_u`, and the example is not a calibration
+106 000-event pool. Another flight of the same length would give somewhat different values, which
+is what the error bars state, and the example is not a calibration
 point for bradykinin.
