@@ -38,8 +38,7 @@ uv run tools/check_public.py
   the first time. Never use the `python` on `PATH`.
 - `tools/bootstrap.py` downloads IonSPA into `external/`. IonSPA has its own license, which allows
   non-profit research use within an institution and no redistribution. Point the user to
-  `external/GetIonSPA/LICENSE`. It also downloads two references for a file format of acquired
-  data, which no temperature needs.
+  `external/GetIonSPA/LICENSE`.
 - `tools/check_public.py` is the self-check. It takes several minutes and is optional for a user.
 
 ## 2. Record

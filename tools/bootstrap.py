@@ -41,25 +41,6 @@ GETIONSPA_COMMIT = "e6cc4a2"           # main, README/LICENSE only
 GETIONSPA_RELEASE_TAG = "IonSPAfull1.0"  # the actual programs, as a zip blob
 GETIONSPA_RELEASE_ZIP = "IonSPA-main.zip"
 
-# Pinned 2026-08-31 (lab record, task 82). Neither is imported: `pyrometer.uimf`
-# is a from-scratch decoder, and these are the sources it was checked against.
-# They are cloned rather than cited because the checks are specific enough that
-# a reader needs the code -- the exact guard on a zero-marker skip, and the
-# unit conversions between a stored calibration slope and an m/z.
-#
-# UIMF-Library is the format's reference implementation: `RlzEncode.Decode`
-# fixes how a literal zero after a clamped run is read, and `UIMFDataReader`
-# fixes how `MzCalibrator` is constructed from CalibrationSlope/Intercept.
-UIMF_LIBRARY_URL = "https://github.com/PNNL-Comp-Mass-Spec/UIMF-Library.git"
-UIMF_LIBRARY_COMMIT = "7b08449"          # v3.7.4-147, 2026-05-25
-# uimfpy is what the instrument-side analysis scripts actually ran. Its
-# `decode()` guards the same zero-marker skip on `previousValue < -1e10`, which
-# no int32 value satisfies, so the skip never fires. That is why
-# `pyrometer.uimf` offers ZERO_COUNTED at all: numbers already published from
-# a uimfpy pipeline reproduce only under that reading.
-UIMFPY_URL = "https://github.com/PNNL-Comp-Mass-Spec/uimfpy.git"
-UIMFPY_COMMIT = "e127a91"                # master, 2022-12-14
-
 # The path pyrometer.external actually reads -- verified after cloning.
 _HCPROFILES = os.path.join(EXTERNAL, "GetIonSPA", "release", "ionspa", "hcprofiles2.json")
 
@@ -116,11 +97,6 @@ def bootstrap_getionspa():
 def main():
     os.makedirs(EXTERNAL, exist_ok=True)
     bootstrap_getionspa()
-    # Documentation, not a dependency: check_public.py's UIMF checks are
-    # data-free and self-contained, and pyrometer.uimf imports nothing from
-    # either of these. A clone that skips them still passes every check.
-    clone_and_checkout("UIMF-Library", UIMF_LIBRARY_URL, UIMF_LIBRARY_COMMIT)
-    clone_and_checkout("uimfpy", UIMFPY_URL, UIMFPY_COMMIT)
 
     print()
     missing = [p for p in (_HCPROFILES,) if not os.path.exists(p)]

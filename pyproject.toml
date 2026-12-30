@@ -12,16 +12,6 @@ dependencies = [
     "pyarrow~=25.0.1",
 ]
 
-# Optional: `pyrometer.runs`, the reader for clockwork-acquired UIMF runs, decodes
-# through mainspring. Imported lazily, so a clone without the extra still imports
-# `pyrometer` and passes tools/check_public.py (the runs check reports SKIPPED).
-# A direct reference because mainspring is not on PyPI; `fast` is numba, which the
-# raw per-repetition files need. Install with `uv sync --extra clockwork`.
-[project.optional-dependencies]
-clockwork = [
-    "mainspring[fast] @ git+https://github.com/bushgroup/mainspring@v1.15.0",
-]
-
 # Not runtime dependencies -- the four above stay four. These are what
 # tools/check_public.py needs to *execute* examples/trajectory-walkthrough.ipynb,
 # which is how the worked example is kept from rotting silently. Install with
@@ -36,9 +26,6 @@ dev = [
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
-
-[tool.hatch.metadata]
-allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/pyrometer"]

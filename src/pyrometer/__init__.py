@@ -69,6 +69,10 @@ DATA_EXPERIMENT = _lab_dir("data-experiment")
 # task 61. Legacy in the strict sense: their simulation conditions were not
 # recorded at generation time -- see the lab data-sample README.
 DATA_SAMPLE = _lab_dir("data-sample")
+# Submodules that only the lab repo carries (its readers of raw acquisition
+# files) import as `pyrometer.<name>` where that repo is present. A clone
+# without it has no such directory, and this entry finds nothing.
+__path__.append(_lab_dir("pyrometer_ext"))
 
 # --- physical constants (SI unless suffixed) ------------------------------
 KB = 1.380649e-23          # J/K

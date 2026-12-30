@@ -254,11 +254,8 @@ IonSPA from its authors, and no IonSPA file is included here. Its license allows
 research use within your institution and does not allow you to redistribute it. Read
 `external/GetIonSPA/LICENSE` before you use it.
 
-`tools/bootstrap.py` also downloads two references for the UIMF format of acquired data,
-[UIMF-Library](https://github.com/PNNL-Comp-Mass-Spec/UIMF-Library) and
-[uimfpy](https://github.com/PNNL-Comp-Mass-Spec/uimfpy), each under the license in its own folder
-of `external/`. They document that format for `pyrometer.uimf`. No code is imported from them, and
-no temperature needs them.
+pyrometer does not read acquired data. To read the UIMF files of an ion mobility / mass spectrometry
+acquisition, use [mainspring](https://github.com/bushgroup/mainspring).
 
 Without `external/`, the package imports and everything that needs no heat capacity works,
 including `T_rs` and `T_cm`. The heat capacity and the internal-energy model raise an error that
