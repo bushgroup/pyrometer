@@ -658,8 +658,8 @@ recoiling from each other at every collision.
 
 It answers the same question as exogenous driving with different exposure to error, and it yields
 the temperature `T_sc` against which the [residual](#residual-f) `f` is measured. It keeps the time
-correlations of each ion, so its width is the width of its own ion under its own drive. It does not
-give the width of a trapped ion, because its collision kernel cannot hold one: that width is the
+correlations of each ion, so its width is that of the internal energy of its own ion under its own
+drive. It does not give that width for a trapped ion, because its collision kernel cannot hold one: that width is the
 [chronological width](reported-quantities.md#chronological-width), obtained by [chronological
 replay](#chronological-replay) in the field of the device, or, on a programmed periodic drive, the
 phase-folded [replay of one flight](#chronological-replay-of-one-flight).

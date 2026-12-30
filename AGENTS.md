@@ -165,7 +165,7 @@ see [the README](README.md#what-to-cite).
   holds one condition, so check the window against the time program of the flight.
 - **The width.** The width ratio reported with `T_u` reads near 1 whether or not the internal energy of the
   ion is thermal, so never cite it as evidence that it is. The chronological width is the width of
-  the ion ([definition](docs/reported-quantities.md#chronological-width)).
+  its internal-energy distribution ([definition](docs/reported-quantities.md#chronological-width)).
 - **Old names.** Code, CSV files, and notes written before the names changed use, e.g., `T_amb_E`
   (now `T_cm`), `T_lsq` (`T_rs`), `ambient_*` (`time_weighted_*`), `ordered_*` (`chronological_*`),
   and `tools/tint_queue.py` (`tools/flight_queue.py`). The old names still work and raise a

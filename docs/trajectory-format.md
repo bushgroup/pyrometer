@@ -71,8 +71,8 @@ The condition block states it as `row_is` (`pyrometer.traj.ROW_IS`).
 - **`timestep`**: one row per interval of flight time, i.e., a
   [time stream](glossary.md#time-stream-row_is). It is already a time average.
 
-The estimators weight each collision record by its mean time between collisions. A time stream that
-was treated in the same way would read too cold, with nothing in the numbers to show it, so a
+The estimators weight each collision record by its mean time between collisions. A temperature from a
+time stream that was treated in the same way would read too low, with nothing in the numbers to show it, so a
 function that expects one kind refuses the other (`pyrometer.traj.StreamMismatch`).
 
 A time stream is always stored with the collision records of the same flight, as

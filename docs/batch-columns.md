@@ -58,8 +58,9 @@ tier, so a table or fit across them is consistent, but it must not mix them with
 | `T_cm_sd_K` | Its standard deviation, in K, from a bootstrap over contiguous blocks of the recording. It measures how much a recording of this length limits any temperature that is taken from it. Example: 6.7. |
 
 `sigma_T_spread_K` belongs to the resampled width, i.e., to velocities that are resampled
-independently. The [chronological width](reported-quantities.md#chronological-width) of the ion,
-under its own velocities in the order in which they occurred, is larger wherever it was measured
+independently. The [chronological width](reported-quantities.md#chronological-width), i.e., the width of the
+internal-energy distribution of the ion under its own velocities in the order in which they
+occurred, is larger wherever it was measured
 on a driven condition (`pyrometer.sc.CHRONOLOGICAL_WIDTHS`), so no row says that the
 internal-energy distribution is canonical.
 

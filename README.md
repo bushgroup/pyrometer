@@ -75,7 +75,7 @@ than the band of tier 2. A flight of your own has no measured `f`, so report its
 **For a flight of your own**, the device can be any in which SIMION simulates single collisions of the
 ion with a gas, because pyrometer reads the velocities of the ion and not the fields. Record it as the
 [SIMION recording guide](docs/simion-recording-guide.md) says, because an ordinary SIMION recording
-holds the velocity after each collision and reads too cold. Then change four things in the last
+holds the velocity after each collision, and a temperature from it reads too low. Then change four things in the last
 command of the first block: the file, `--m-da` (the mass of the ion, in Da), `--natoms` (its number
 of atoms), and `--clock-us` (the start and end, in µs of flight, of a window that holds one
 condition). The name of the flag is from CLOCK, the experiment of the examples, and it
@@ -92,7 +92,8 @@ The reported set is declared in code as `pyrometer.physics.REPORTED`. Each quant
 - **`T_u`**, the steady-state internal temperature, is the primary quantity. The internal-energy
   model is driven with velocities from the time-weighted pool, i.e., the collision records with each
   weighted by the mean time between collisions at its speed. An ion collides often while it is fast,
-  so the recorded pool without this weight reads too hot, and by more the more strongly it is driven.
+  so a temperature from the recorded pool without this weight reads too high, and by more the more
+  strongly the ion is driven.
   `pyrometer.physics.time_weights` removes this bias exactly.
 - **`T_u_f`**, the residual-corrected temperature, is
   `T_gas + (T_u − T_gas)/(1 + f)`. It is reported beside `T_u` where the residual `f` of the
@@ -132,10 +133,11 @@ that is read from the differences between conditions.
   amount this project has not measured. No correction tier removes the term, and the
   systematic band does not include it. See
   [the glossary](docs/glossary.md#rotation-of-nitrogen).
-- **The width reported with `T_u` is a control, not the width of the ion.** It is the resampled
-  width, from velocities that are resampled independently. The chronological width, i.e., the width
-  of the ion under its own velocities in the order in which they occurred, is larger
-  (`pyrometer.sc.CHRONOLOGICAL_WIDTHS`).
+- **The width reported with `T_u` is a control, not the width of the internal-energy distribution
+  of the ion.** It is the resampled width, i.e., the width of that distribution when the model is
+  driven with velocities that are resampled independently. The chronological width, i.e., its width
+  when the model is driven with the velocities of the ion in the order in which they occurred, is
+  larger (`pyrometer.sc.CHRONOLOGICAL_WIDTHS`).
 - **One window must hold one condition.** An activation sequence taken whole gives a temperature
   that belongs to none of its parts.
 
@@ -225,11 +227,27 @@ external/        code of other groups, downloaded by bootstrap.py and never incl
 
 ## Reference code
 
-The internal-energy model is read from a copy of
+The internal-energy model follows that of
 **[prellgroup/GetIonSPA](https://github.com/prellgroup/GetIonSPA)** (IonSPA), the published code of
-the Prell group at the University of Oregon, at a commit pinned in `tools/bootstrap.py`. pyrometer
-reads its heat-capacity profiles, and implements the collision update of its published equations in
-code of its own.
+the Prell group at the University of Oregon. pyrometer does not run IonSPA. It reads one data file
+from a copy of it, which `tools/bootstrap.py` downloads at a pinned commit, and computes everything
+in code of its own.
+
+- **The heat capacity is read from IonSPA.** The file `hcprofiles2.json` holds the heat capacity
+  per degree of freedom as a function of temperature for each class of ion.
+  `pyrometer.data.HeatCapacity` reads the profile and integrates it to the internal energy, as
+  IonSPA does.
+- **The collision update is implemented here.** `pyrometer.mc.simulate` implements equations 40 to
+  43 of the paper on the [collision model](#what-to-cite), and was written with the IonSPA code as
+  a reference.
+- **The pseudo-atom mass in nitrogen is the published fit, which is not the fit in the pinned
+  IonSPA code.** Its coefficients are in `pyrometer.physics`, from the paper and the Zenodo record
+  under [What to cite](#what-to-cite). The pinned code holds an earlier fit. That fit and the fit
+  for helium are kept as `pyrometer.physics.pseudoatom_mass_n2_2025` and
+  `pyrometer.physics.pseudoatom_mass_he`, with coefficients from the IonSPA code
+  ([THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)).
+- **The rest has no counterpart in IonSPA:** the time weighting, the self-consistent model, the
+  correction tiers, and the widths.
 
 **IonSPA has its own license, which pyrometer does not change.** `tools/bootstrap.py` downloads
 IonSPA from its authors, and no IonSPA file is included here. Its license allows non-profit
@@ -258,20 +276,20 @@ numbers.
 If you report a temperature from pyrometer, cite the work its model is built on, and state the
 version of pyrometer you used (the tag, or the commit).
 
-- **The collision model.** J. S. Prell, *Int. J. Mass Spectrom.*, 2024, **504**, 117290,
+- **The collision model.** Prell, J. S. *Int. J. Mass Spectrom.* **2024**, *504*, 117290,
   [10.1016/j.ijms.2024.117290](https://doi.org/10.1016/j.ijms.2024.117290).
-- **The heat capacities.** L. R. Paris, A. W. Green and J. S. Prell, *J. Am. Soc. Mass Spectrom.*,
-  2025, **36**, 862–872, [10.1021/jasms.5c00008](https://doi.org/10.1021/jasms.5c00008).
-- **The pseudo-atom mass in nitrogen.** A. W. Green and J. S. Prell, *J. Am. Soc. Mass Spectrom.*,
-  2026, **37**, 2552–2564, [10.1021/jasms.6c00292](https://doi.org/10.1021/jasms.6c00292), and
-  A. Green and J. Prell, Zenodo, 2026,
+- **The heat capacities.** Paris, L. R.; Green, A. W.; Prell, J. S. *J. Am. Soc. Mass Spectrom.*
+  **2025**, *36*, 862–872, [10.1021/jasms.5c00008](https://doi.org/10.1021/jasms.5c00008).
+- **The pseudo-atom mass in nitrogen.** Green, A. W.; Prell, J. S. *J. Am. Soc. Mass Spectrom.*
+  **2026**, *37*, 2552–2564, [10.1021/jasms.6c00292](https://doi.org/10.1021/jasms.6c00292), and
+  Green, A.; Prell, J. *Zenodo* **2026**,
   [10.5281/zenodo.24696407](https://doi.org/10.5281/zenodo.24696407). The Zenodo record is
   licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). pyrometer uses its
   coefficients unchanged and its function with two changes, stated in `pyrometer.physics`: the
   sign of one term, and a floor at the mass of the gas.
-- **IonSPA itself**, whose license asks you to cite the first two papers above and S. O. Shepherd, A. W. Green,
-  E. P. Wylie, K. R. Newton, R. T. Kurulugama and J. S. Prell, *J. Am. Chem. Soc.*, 2025, **147**,
-  46854–46870, [10.1021/jacs.5c07327](https://doi.org/10.1021/jacs.5c07327).
+- **IonSPA itself**, whose license asks you to cite the first two papers above and Shepherd, S. O.;
+  Green, A. W.; Wylie, E. P.; Newton, K. R.; Kurulugama, R. T.; Prell, J. S. *J. Am. Chem. Soc.*
+  **2025**, *147*, 46854–46870, [10.1021/jacs.5c07327](https://doi.org/10.1021/jacs.5c07327).
 
 ## Development record and data
 

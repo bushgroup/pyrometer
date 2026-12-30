@@ -148,14 +148,15 @@ ceiling.
 estimator](glossary.md#exogenous-driving) resamples the recorded velocities independently, which
 removes the time structure of the drive, and it reads close to 1 whether or not the internal energy
 is canonical. So the resampled width is quoted only as a control on the estimator, and `σ_T`, which
-comes from the same ensemble, only as a spread. The width of the ion is the chronological width,
+comes from the same ensemble, only as a spread. The width of the internal-energy distribution of the ion is the chronological
+width,
 from a [chronological replay](glossary.md#chronological-replay) that supplies each simulated ion
 with its own velocities in the order in which they occurred. The two can be far apart: for 2+
 bradykinin on the device of the manuscript the chronological width is 1.44 ± 0.06 at the weakest
 driving and rises to 2.01 ± 0.22, while the resampled width is 0.971 to 1.015 (the manuscript;
 `pyrometer.sc.CHRONOLOGICAL_WIDTHS`, `pyrometer.sc.chronological_width`). Quote the resampled width
 only beside the chronological one where that exists. No diagnostic turns the resampled width into
-the width of the ion, and none withholds it: the condition's diagnostics are reported beside it and
+the width of that distribution, and none withholds it: the condition's diagnostics are reported beside it and
 gate nothing. They do not test whether the drive is deterministic either: a white-noise drive reads
 unremarkably on `Q_het` and on the drive-axis bimodality at a true width of 1.60 to 1.66 in
 nitrogen (Supporting Information). Whether the drive is deterministic is known from the instrument,
@@ -249,7 +250,8 @@ Read the lines against the order above.
    the batch queue reports; section 7's estimate from a gas draw reads 722.3 K, inside that
    standard deviation. The companion's "`T_u` against `T_cm`" subsection gives the difference four
    ways, including the three quantities that are all called "the Wannier temperature".
-3. **The width of the ion is the chronological width, 2.00 ± 0.21** at this condition
+3. **The width of the internal-energy distribution of the ion is the chronological width,
+   2.00 ± 0.21** at this condition
    (`pyrometer.sc.CHRONOLOGICAL_WIDTHS`). The resampled width, 0.978, is quoted beside it only as a
    control. It lies 0.022 below 1, about 1.6 times the single-run noise floor, so it is read as
    canonical. The resampled width is 1 by construction, and another random stream on

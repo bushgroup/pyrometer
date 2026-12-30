@@ -187,7 +187,7 @@ mean is known.
 Tier 3 corrects the mean only, so `σ_T` is the same at either tier.
 
 **Valid when:** read as the spread of the exogenous ensemble, which is what it is, and not as the
-width of the ion. It comes from the same independently resampled driving as the resampled width
+width of the internal-energy distribution of the ion. It comes from the same independently resampled driving as the resampled width
 below, and under its own time-ordered drive the internal energy of the ion is wider, by the
 [chronological width](#chronological-width).
 
@@ -203,7 +203,7 @@ distribution](glossary.md#canonical-distribution) at the same temperature. The r
 the internal-energy model is supplied with velocities. `sig_ratio` is the **resampled width**: the
 recorded velocities are resampled independently, as they are for `T_u`, so the input has the
 recorded distribution and no time structure. It is a control, and it reads near 1 whatever the
-width of the ion: on the flights of the manuscript, for example, 0.971 to 1.015 with a mean of
+width of the internal-energy distribution of the ion: on the flights of the manuscript, for example, 0.971 to 1.015 with a mean of
 0.992. The width under the time-ordered drive of the ion itself is the [chronological
 width](#chronological-width) below. The single-run [noise floor](glossary.md#noise-floor) of the
 ratio is 1.4 % (Supporting Information).
@@ -222,17 +222,20 @@ it.
 **Report as:** dimensionless, labelled as the resampled width, with the single-run noise floor,
 1.4 % (Supporting Information), stated and the drive-axis bimodality of the condition beside it as
 a diagnostic. A width ratio within a few noise floors of 1 is read as canonical. It is a control on
-the estimator, and the width of the ion is the chronological width below; quote that where the
+the estimator, and the width of the internal-energy distribution of the ion is the chronological
+width below; quote that where the
 condition has an entry.
 
 **Valid when:** read as a statement about the exogenous estimator on this pool. No reading of it,
-and no diagnostic beside it, makes it a statement about the width of the ion.
+and no diagnostic beside it, makes it a statement about the width of the internal-energy distribution of
+the ion.
 
 ### Chronological width
 *Also:* ordered width, ordered driving, `pyrometer.sc.CHRONOLOGICAL_WIDTHS`, `width`, `floor`
 
-The width ratio of the ion when it is supplied with its own velocities in the order in which they
-occurred, which independent resampling erases, and the width that is reported for the ion.
+The width ratio of the internal-energy distribution of the ion when the model is supplied with the
+velocities of the ion in the order in which they occurred, which independent resampling erases. It
+is the width that is reported for that distribution.
 
 `σ_u/σ_B` from a [chronological replay](glossary.md#chronological-replay), at the mean before the
 recoil correction: an ensemble of independent ions is moved in the potential arrays of the

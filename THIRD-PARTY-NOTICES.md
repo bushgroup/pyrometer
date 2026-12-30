@@ -15,7 +15,7 @@ numbers, and the comments above `relative_speed_fit` describe them. The license 
 ## Pseudo-atom mass in nitrogen (CC BY 4.0)
 
 The coefficients `_N2_PA_COEFFS` and the function `_c3_gaussian` in `pyrometer.physics` are from
-A. Green and J. Prell, Zenodo, 2026,
+Green, A.; Prell, J. *Zenodo* **2026**,
 [10.5281/zenodo.24696407](https://doi.org/10.5281/zenodo.24696407), licensed
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The coefficients are unchanged. The
 function has two changes: the sign of one term, and a floor at the mass of the gas.
@@ -27,8 +27,8 @@ the code of [IonSPA](https://github.com/prellgroup/GetIonSPA), Copyright (c) 202
 They are distributed here with his permission (December 2026). The BSD 3-Clause license of
 pyrometer does not cover them.
 
-The collision model in pyrometer is our own implementation of equations 40 to 43 of J. S. Prell,
-*Int. J. Mass Spectrom.*, 2024, **504**, 117290,
+The collision model in pyrometer is our own implementation of equations 40 to 43 of Prell, J. S.
+*Int. J. Mass Spectrom.* **2024**, *504*, 117290,
 [10.1016/j.ijms.2024.117290](https://doi.org/10.1016/j.ijms.2024.117290). It was written with the
 IonSPA code as a reference, and is also distributed with his permission.
 
