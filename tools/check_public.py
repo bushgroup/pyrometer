@@ -3799,7 +3799,7 @@ else:
         # branch would otherwise pass this check having computed nothing.
         check_true("the estimator ladder actually ran and reported",
                    not _missing(_text, (
-                       ("T_rs", "T_lsq"), ("T_cm", "T_amb_E"), "T_u", "Z_K",
+                       "T_rs", "T_cm", "T_u", "Z_K",
                        "verdict: coherent",
                        "of pure recording artefact")))
         _nums = re.findall(r"T_u\s+(\d+\.\d+) K", _text)
@@ -3814,23 +3814,21 @@ else:
         check_true("the walkthrough reports at tier 3 on its measured f, its "
                    "diagnostics live and of record, and the chronological width",
                    not _missing(_text, (
-                       "PRIMARY, tier 3 (per-condition self-consistent)",
+                       "residual f divided out, tier 3 (per-condition "
+                       "self-consistent)",
                        "reported at tier 3 (per-condition self-consistent)",
                        "diagnostics of record, from the sidecar",
                        "live diagnostics, on this file's own",
                        "undetermined: 436 us < 3200 us",
-                       ("chronological width at this condition "
-                        "(sc.CHRONOLOGICAL_WIDTHS): 2.00",
-                        "ordered width at this condition "
-                        "(sc.ORDERED_WIDTHS): 2.00"))))
-        check_true("its tier-2 companion value is printed beside the tier-3 "
-                   "one", "the same, at tier 2 -- its companion value" in _text)
+                       "chronological width at this condition "
+                       "(sc.CHRONOLOGICAL_WIDTHS): 2.00")))
+        check_true("T_u at tier 2 is printed beside the tier-3 T_u_f",
+                   "PRIMARY, tier 2 (recoil-corrected exogenous)" in _text)
 
         # docs/reporting-guide.md's worked example quotes the notebook's
         # reported line verbatim; the numbers must still be the notebook's.
         # Same words, and every number within 2 % or its printed half-unit.
-        _NB_LINE = ("T_u  ", "T_u_f  ", "T_cm  ", "T_amb_E  ", "width  ",
-                    "shape  ")
+        _NB_LINE = ("T_u  ", "T_u_f  ", "T_cm  ", "width  ", "shape  ")
         _got = [ln for ln in _text.splitlines() if ln.startswith(_NB_LINE)]
         with open(os.path.join(pyrometer.ROOT, "docs", "reporting-guide.md"),
                   encoding="utf-8") as _fh:
@@ -3871,8 +3869,7 @@ else:
         check_true("both files report the resampled width as a control, each "
                    "with its drive-axis bimodality beside it",
                    not _missing(_text, (
-                       ("width    resampled sigma_u/sigma_B",
-                        "width    i.i.d. sigma_u/sigma_B"),
+                       "width    resampled sigma_u/sigma_B",
                        "drive-axis bimodality 1.00 of record",
                        "(undetermined)")))
         check_true("the one-tier demonstration: the mixed table resolves to "
@@ -3887,7 +3884,7 @@ else:
         check_true("the live self-consistent reproduction is off by default",
                    "RUN_SC is False: skipped." in _text)
         # the tier-3 arithmetic done in the open matches the package's own
-        _m = re.search(r"T_u(?:_f)? tier 3\s+(\d+\.\d+) K.*?\n.*?\n"
+        _m = re.search(r"T_u_f tier 3\s+(\d+\.\d+) K.*?\n.*?\n"
                        r"package's own\s+(\d+\.\d+) K", _text)
         check_true("the open tier-3 arithmetic equals mc.apply_tier's",
                    bool(_m) and _m.group(1) == _m.group(2))
