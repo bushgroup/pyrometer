@@ -254,9 +254,6 @@ IonSPA from its authors, and no IonSPA file is included here. Its license allows
 research use within your institution and does not allow you to redistribute it. Read
 `external/GetIonSPA/LICENSE` before you use it.
 
-pyrometer does not read acquired data. To read the UIMF files of an ion mobility / mass spectrometry
-acquisition, use [mainspring](https://github.com/bushgroup/mainspring).
-
 Without `external/`, the package imports and everything that needs no heat capacity works,
 including `T_rs` and `T_cm`. The heat capacity and the internal-energy model raise an error that
 names what to fetch.
