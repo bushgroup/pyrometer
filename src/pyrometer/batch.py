@@ -603,8 +603,10 @@ def run_queue(paths, out_csv, workers=None, progress=print, **params):
                 msg = ("T_u {:.1f} +/- {:.1f} K (95 %; tier {}, sys {:+.1f} "
                        "to {:+.1f} K)  shape class {}  {} events{}".format(
                            row["T_u_K"], row["T_u_ci95_K"], row["tier"],
-                           row["dT_sys_lo_K"] or 0.0,
-                           row["dT_sys_hi_K"] or 0.0, row["shape_class"],
+                           # the band's smaller end first, as the record's
+                           # `systematic_K` and the reporting guide give it
+                           row["dT_sys_hi_K"] or 0.0,
+                           row["dT_sys_lo_K"] or 0.0, row["shape_class"],
                            row["n_events"],
                            "  WARNS" if row["diagnostics_warning"] else ""))
             else:

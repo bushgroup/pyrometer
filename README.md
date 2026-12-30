@@ -33,7 +33,7 @@ command takes about one minute and prints:
 
 ```
 1 file(s) -> examples/out/quickstart.csv   m 1060 Da, 150 atoms, CLOCK [0, 436) us, 1 ion(s), drive axis y, N2
-[1/1] ok    bradykinin-2plus-35Vguard.txt.gz  59 s  T_u 717.3 +/- 14.3 K (95 %; tier 2, sys -12.6 to -6.2 K)  shape class coherent  106449 events
+[1/1] ok    bradykinin-2plus-35Vguard.txt.gz  59 s  T_u 717.3 +/- 14.3 K (95 %; tier 2, sys -6.2 to -12.6 K)  shape class coherent  106449 events
 ------------------------------------------------------------------------
 1 ok, 0 error, 0 skipped of 1; commit e7bd025
 ```
@@ -44,7 +44,7 @@ The parts of that line are:
 - **`T_u 717.3 +/- 14.3 K (95 %)`** is the steady-state internal temperature and the half-width of
   its 95 % interval. The interval is from the length of this one recording and from the Monte Carlo,
   and independent recordings of the same condition scatter more.
-- **`tier 2, sys -12.6 to -6.2 K`** is a known bias that is stated and not removed. At
+- **`tier 2, sys -6.2 to -12.6 K`** is a known bias that is stated and not removed. At
   [correction tier 2](#what-it-reports), `T_u` reads high, here by about 6 to 13 K.
 - **`shape class coherent`** describes the distribution of relative speeds, which here is narrower
   than a Maxwell-Boltzmann distribution.
@@ -142,7 +142,7 @@ with a reported number.
 `tools/flight_queue.py` also takes a folder, and it writes one row per file:
 
 ```
-uv run tools/flight_queue.py path/to/exports --glob "*.txt.gz" --out series.csv --m-da 1060.56 --natoms 150 --clock-us 6300 9500
+uv run tools/flight_queue.py path/to/exports --glob "*.txt.gz" --out series.csv --m-da 1060 --natoms 150 --clock-us 6300 9500
 ```
 
 Inputs are SIMION recording exports (`.txt` or `.txt.gz`) or converted `.parquet` files, and
@@ -230,6 +230,12 @@ code of its own.
 IonSPA from its authors, and no IonSPA file is included here. Its license allows non-profit
 research use within your institution and does not allow you to redistribute it. Read
 `external/GetIonSPA/LICENSE` before you use it.
+
+`tools/bootstrap.py` also downloads two references for the UIMF format of acquired data,
+[UIMF-Library](https://github.com/PNNL-Comp-Mass-Spec/UIMF-Library) and
+[uimfpy](https://github.com/PNNL-Comp-Mass-Spec/uimfpy), each under the license in its own folder
+of `external/`. They document that format for `pyrometer.uimf`. No code is imported from them, and
+no temperature needs them.
 
 Without `external/`, the package imports and everything that needs no heat capacity works,
 including `T_rs` and `T_cm`. The heat capacity and the internal-energy model raise an error that

@@ -44,6 +44,21 @@ tell you about itself. It then asserts that what it typed agrees with the
 tracked pair. A condition record that exists only inside an editable notebook
 cell is not a record.
 
+**The device and the drive of both flights.** The ion sits in one well of a SLIM device whose
+traveling wave is held still, so that the well is static and the ion does not drift. The
+confining radiofrequency field drives it, along the lateral axis `vy`, which is the default of
+`--drive-axis`. This is the coherent drive for which the stored residuals were measured, and no
+net drift of the ion remains. The gas is nitrogen, at 3.0 Torr for the 2+ flight and 2.5 Torr for
+the 1+ flight; the condition record has no field for the gas temperature, and the package takes
+298 K (`pyrometer.T_GAS`).
+
+**Where the 2+ flight sits in the store of the package.** The store holds measured conditions of
+this device in two geometries. A name without a prefix, e.g., `BK-sweep-35V`, is of the geometry
+of the shipped flights, and a name with the prefix `hold-` is of the geometry of the manuscript.
+The shipped 2+ flight is a short flight at the condition of `BK-sweep-35V`, so that is the entry
+whose chronological width the notebooks quote for it (`pyrometer.sc.chronological_width`). The
+flight itself is not an entry of the store.
+
 The correction sidecar is the same idea one level up. The 2+ condition is not
 an entry of the correction store of the package, so it carries its own
 measurement beside its trajectory: `pyrometer.sc.load_correction` reads it,
@@ -53,6 +68,15 @@ file, for a reason section 8 of the walkthrough explains. Before the file was
 allowed to quote tier 3, the measurement was required to agree with the
 store entry for the same condition, `BK-sweep-35V`, which was measured
 on a different flight.
+
+The sidecar was written before the names of the package followed the manuscript, and data on disk
+keeps its keys; `pyrometer.sc.load_correction` reads them under either name. Three of them are
+easily misread. `T_u_measured` (705.8 K) is `T_u` of the 4 360 µs flight on which `f` was
+measured; it is not `T_u_f` of the shipped file. `shipped_file.T_u_tier2` (717.1 K) is `T_u` of
+the shipped file, under the old name of that key, and `bimodality_ambient` is the drive-axis
+bimodality, now `bimodality_time_weighted`. For the interval of `T_u`, take that of your own run
+and not the one stored under `shipped_file`. `legacy_licensed` records a verdict that the package
+no longer uses.
 
 The `.parquet` files the notebooks produce, and the copies they write, land in
 `examples/out/`, which is gitignored. Only the sources are tracked: a Parquet

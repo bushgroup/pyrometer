@@ -132,7 +132,9 @@ def main():
     print("The reference checkout is present and pyrometer.external's expected "
           "path resolves.")
     print()
-    print("Next: uv run tools/check_public.py")
+    print("Next: the quick start in README.md. The self-check, "
+          "uv run tools/check_public.py, is optional and takes several "
+          "minutes.")
 
 
 if __name__ == "__main__":
