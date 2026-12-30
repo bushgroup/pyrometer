@@ -12,6 +12,7 @@ docs/*
 !docs/simion-recording-guide.md
 !docs/tier3-guide.md
 !docs/README.md
+!docs/pyrometer-banner.png
 .claude/
 CLAUDE.local.md
 # The worked example's own output: the .parquet the notebook builds from the

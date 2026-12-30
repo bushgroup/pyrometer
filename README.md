@@ -1,5 +1,7 @@
 # pyrometer
 
+![pyrometer: How hot is an ion? Illustration of a glowing ion, drawn as a cluster of spheres, among gas particles.](docs/pyrometer-banner.png)
+
 pyrometer estimates the steady-state effective temperature of activated ions during ion
 mobility and mass spectrometry experiments, starting from relative ion-neutral speed
 distributions extracted from SIMION trajectories. The current method, a least-squares
