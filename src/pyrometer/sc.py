@@ -24,9 +24,9 @@ Which tier of correction a reported temperature carries is declared in
 `pyrometer.physics.CORRECTION_TIERS`; `pyrometer.mc.tiered_report` is the
 reporting pathway that applies this store and stamps the tier.
 
-The width the exogenous pathway reports is the *i.i.d.* width, canonical by
-construction; the width the ion has under its own time-ordered driving is a
-separate store, `ORDERED_WIDTHS` (lab record, task 125; its `hold-` entries
+The width the exogenous pathway reports is the *resampled* width, canonical by
+construction; the width the ion has under its own chronological driving is a
+separate store, `CHRONOLOGICAL_WIDTHS` (lab record, task 125; its `hold-` entries
 tasks 176 and 190), measured with
 SIMION's dynamics in the workbench's own field because the stepper below,
 whose rate is thinned on the pseudoatom-gas pair, cannot hold a trapped ion.
@@ -44,7 +44,7 @@ Because the candidate times are homogeneous-Poisson, the ion state *at
 candidate times* is an unbiased time sample. Each run therefore yields three
 pools from one trajectory ensemble:
 
-* `amb`  -- ion velocities at candidate times: the ambient (time-averaged)
+* `amb`  -- ion velocities at candidate times: the time-weighted (time-averaged)
             distribution;
 * `pipe` -- a parallel *observation* stream accepting candidates with
             probability ~ nu_HS(|v_i|): exactly the SIMION HS1 recording
@@ -129,7 +129,7 @@ from a benchmark case's own event rate.
 Bath gas
 --------
 `run()`, `zero_field_control()` and the drive-matching helpers
-(`T_amb_E_from_v2`, `_v2_target`, `_base_amp`, `model_rates`, `qhet_tracks`)
+(`T_cm_from_v2`, `_v2_target`, `_base_amp`, `model_rates`, `qhet_tracks`)
 take `mg` (kg) and, where a collision is modelled, `pseudoatom_mass_fn`, both
 defaulting to the project's N2 branch, so every archived N2 run reproduces
 bit-for-bit and only a caller passing the He pair (`physics.GASES["he"]`)
@@ -151,6 +151,8 @@ import time
 import numpy as np
 
 from . import DA, KB, MG, T_GAS
+from . import deprecated
+from .deprecated import MeasurementDetail, Record, WidthEntry, renamed
 from .physics import mean_rel_speed, pseudoatom_mass_n2
 
 SIG_G = np.sqrt(KB * T_GAS / MG)          # gas per-component velocity sd
@@ -292,7 +294,7 @@ def run(m_da, hc, drive, rng, n_ens=4000, n_coll_target=20000,
     detailed-balance test the zero-field control alone cannot provide).
 
     `snap_every`: every k-th candidate iteration is an observation snapshot
-    (ambient sample of every ion + SIMION-rule pipe acceptance on the same
+    (time-weighted sample of every ion + SIMION-rule pipe acceptance on the same
     rows).  Prime-ish default so snapshots do not phase-lock with anything.
 
     `track_n` (default off): additionally record per-ion time series -- each
@@ -409,7 +411,7 @@ def run(m_da, hc, drive, rng, n_ens=4000, n_coll_target=20000,
             trk["v2"].append(speed[:track_n] ** 2)
             trk["u"].append(u[:track_n].copy())
 
-        # --- observation snapshot (ambient + SIMION-rule pipe) -----------
+        # --- observation snapshot (time-weighted + SIMION-rule pipe) -----------
         if in_post and it % snap_every == 0:
             nu_hs = mean_rel_speed(speed, T_gas, mg)
             acc["v2_amb"] += float(np.sum(speed ** 2))
@@ -738,7 +740,7 @@ def merge_runs(outs, hc, m_da):
     }
 
 
-def T_amb_E_from_v2(v2_amb, m_da, mg=MG, T_gas=T_GAS):
+def T_cm_from_v2(v2_amb, m_da, mg=MG, T_gas=T_GAS):
     """mu <s^2>_amb / (3 kB) with <s^2> = <v^2>_amb + 3 kB T_gas/m_g."""
     mi = m_da * DA
     mu = mi * mg / (mi + mg)
@@ -748,7 +750,8 @@ def T_amb_E_from_v2(v2_amb, m_da, mg=MG, T_gas=T_GAS):
 # ---------------------------------------------------------------------------
 # The per-condition correction store (tier 3).
 #
-# Tier 2 -- the ambient-driven exogenous MC plus `physics.recoil_correct` --
+# Tier 2 -- the exogenous MC driven from the time-weighted pool, plus
+# `physics.recoil_correct` --
 # reads high against this module's steady state by a few per cent of the
 # excess over T_gas. Pooled over synthetic coherent and Boltzmann-type
 # conditions that residual is the standing band, quoted as a systematic
@@ -757,11 +760,11 @@ def T_amb_E_from_v2(v2_amb, m_da, mg=MG, T_gas=T_GAS):
 #
 # Each entry is one condition, keyed by its benchmark case name, carrying
 #
-#   f              the residual as a fraction of the excess, so that
+#   f              the residual as a fraction of the excess temperature, so that
 #                  corrected T = T_gas + (T_u - T_gas)/(1 + f);
 #   sig_stat       seed spread / sqrt(n_seeds) at the matched placement;
 #   sig_match      drive-matching uncertainty: the target-tolerance edge runs
-#                  (at +/- the measured sd of the condition's own T_amb_E)
+#                  (at +/- the measured sd of the condition's own T_cm)
 #                  combined in quadrature with the omega-placement ladder;
 #   diagnostics    the condition's shape class, Q_het and drive-axis
 #                  bimodality (they gate nothing; lab record, task 230);
@@ -881,14 +884,15 @@ def legacy_diagnostics(licence, licensed=None):
         out[LEGACY_KEYS.get(k, k)] = v
     if licensed is not None:
         out["legacy_licensed"] = bool(licensed)
-    return out
+    return renamed(out)
 
 
 class Correction:
     """One condition's measured exogenous-driving error: a tier-3 correction.
 
-    `apply(T_u)` returns the tier-3 temperature; `uncertainty_K(T_u)` the
-    Kelvin uncertainty that the correction itself contributes to it.
+    `apply(T_u)` returns the residual-corrected temperature `T_u_f`;
+    `uncertainty_K(T_u)` the Kelvin uncertainty that the correction itself
+    contributes to it.
     `diagnostics` is the condition's diagnostics block (shape class, `Q_het`
     at the dwell windows, the drive-axis bimodality, ...): it gates nothing,
     and `diagnostics_warning` is judged from it on load (lab record, task
@@ -909,7 +913,7 @@ class Correction:
         self.f = float(f)
         self.sig_stat = float(sig_stat)
         self.sig_match = float(sig_match)
-        self.diagnostics = dict(diagnostics or {})
+        self.diagnostics = renamed(diagnostics or {})
         self.source = source
         self.T_u_measured = T_u_measured
         self.T_u_ci95_measured = T_u_ci95_measured
@@ -1060,9 +1064,9 @@ def load_correction(path):
 # 2+ bradykinin CLOCK conditions of the generated guard sweep (lab record,
 # task 50), then every other condition of the 5-70 V bk-2plus guard axis the
 # licence admitted, 28 of 34 (task 70; 47, 48, 54, 55, 60 and 70 V failed the
-# ambient-bimodality leg on their plateau then) -- with the drive tuned to
-# each condition's own measured `T_amb_E`, three independent seeds at the
-# condition's own omega/nu_drag placement, edge runs at +/- sd(T_amb_E), and
+# time-weighted-bimodality leg on their plateau then) -- with the drive tuned to
+# each condition's own measured `T_cm`, three independent seeds at the
+# condition's own omega/nu_drag placement, edge runs at +/- sd(T_cm), and
 # an omega ladder to 100.
 #
 # Every entry below is the re-measurement of that store on the file now of
@@ -1132,7 +1136,7 @@ CORRECTIONS = {c.case: c for c in [
         omega_over_nu_drag=1.135559729760519,
         diagnostics={"shape_class": "boltzmann", "Q_het_dwell_max": 0.00344108334073781,
                      "Q_het_longest_window": 0.0007651430508275116,
-                     "bimodality_ambient": 1.0}),
+                     "bimodality_time_weighted": 1.0}),
     Correction(
         "BK-sweep-10V", f=0.024873195970507796,
         sig_stat=0.0015770375169017786, sig_match=0.00568232129314423,
@@ -1141,7 +1145,7 @@ CORRECTIONS = {c.case: c for c in [
         omega_over_nu_drag=1.0504386438053133,
         diagnostics={"shape_class": "boltzmann", "Q_het_dwell_max": 0.003279659919536531,
                      "Q_het_longest_window": 0.0001507077054373481,
-                     "bimodality_ambient": 1.0}),
+                     "bimodality_time_weighted": 1.0}),
     Correction(
         "BK-sweep-15V", f=0.028283790668691657,
         sig_stat=0.0010143590302626934, sig_match=0.0015624881564227106,
@@ -1150,7 +1154,7 @@ CORRECTIONS = {c.case: c for c in [
         omega_over_nu_drag=0.9841745044211149,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.002887929485087436,
                      "Q_het_longest_window": 0.00046704548474634357,
-                     "bimodality_ambient": 1.0}),
+                     "bimodality_time_weighted": 1.0}),
     Correction(
         "BK-sweep-20V", f=0.030921259559277325,
         sig_stat=0.00045420871898715627, sig_match=0.0020910173569469413,
@@ -1159,7 +1163,7 @@ CORRECTIONS = {c.case: c for c in [
         omega_over_nu_drag=0.9252066898540253,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0035074346463991094,
                      "Q_het_longest_window": 0.0005954038783491398,
-                     "bimodality_ambient": 1.0}),
+                     "bimodality_time_weighted": 1.0}),
     Correction(
         "BK-sweep-25V", f=0.03144342649662591,
         sig_stat=0.000276687291280024, sig_match=0.002739147838515061,
@@ -1168,7 +1172,7 @@ CORRECTIONS = {c.case: c for c in [
         omega_over_nu_drag=0.8803523742252147,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.003249942952531581,
                      "Q_het_longest_window": 0.0005083448141457921,
-                     "bimodality_ambient": 1.0}),
+                     "bimodality_time_weighted": 1.0}),
     Correction(
         "BK-sweep-30V", f=0.034056420501160846,
         sig_stat=0.0008463957900284825, sig_match=0.006219436612552359,
@@ -1177,7 +1181,7 @@ CORRECTIONS = {c.case: c for c in [
         omega_over_nu_drag=0.8393212009269375,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.002883640834977771,
                      "Q_het_longest_window": 0.00033775150512249484,
-                     "bimodality_ambient": 1.0}),
+                     "bimodality_time_weighted": 1.0}),
     Correction(
         "BK-sweep-31V", f=0.032034110547793766,
         sig_stat=0.0013040406951804354, sig_match=0.0005338932681519012,
@@ -1186,7 +1190,7 @@ CORRECTIONS = {c.case: c for c in [
         omega_over_nu_drag=0.8300069442044599,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0032803109795106872,
                      "Q_het_longest_window": 0.00023868873976982065,
-                     "bimodality_ambient": 1.0088559880103514}),
+                     "bimodality_time_weighted": 1.0088559880103514}),
     Correction(
         "BK-sweep-32V", f=0.03225360857516874,
         sig_stat=0.001014656940380252, sig_match=0.00224630965386501,
@@ -1195,7 +1199,7 @@ CORRECTIONS = {c.case: c for c in [
         omega_over_nu_drag=0.8284175401871509,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.002756070011937396,
                      "Q_het_longest_window": 0.0006306151529350728,
-                     "bimodality_ambient": 1.0}),
+                     "bimodality_time_weighted": 1.0}),
     Correction(
         "BK-sweep-33V", f=0.035233429459612664,
         sig_stat=0.0002942376749017425, sig_match=0.002220237086559818,
@@ -1204,7 +1208,7 @@ CORRECTIONS = {c.case: c for c in [
         omega_over_nu_drag=0.8119143362949811,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0036872910234378962,
                      "Q_het_longest_window": 0.000989962480856215,
-                     "bimodality_ambient": 1.0}),
+                     "bimodality_time_weighted": 1.0}),
     Correction(
         "BK-sweep-34V", f=0.034934224943697745,
         sig_stat=0.0009425473270304851, sig_match=0.0028888832607730742,
@@ -1213,7 +1217,7 @@ CORRECTIONS = {c.case: c for c in [
         omega_over_nu_drag=0.8083166581954109,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0024260292959929135,
                      "Q_het_longest_window": 0.0002711487368399313,
-                     "bimodality_ambient": 1.0}),
+                     "bimodality_time_weighted": 1.0}),
     Correction(
         "BK-sweep-35V", f=0.034153759336371,
         sig_stat=0.0009234388975922904, sig_match=0.0020580700579335472,
@@ -1222,7 +1226,7 @@ CORRECTIONS = {c.case: c for c in [
         omega_over_nu_drag=0.8016535626409702,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.003028150978963098,
                      "Q_het_longest_window": 0.0003162937562054337,
-                     "bimodality_ambient": 1.0}),
+                     "bimodality_time_weighted": 1.0}),
     Correction(
         "BK-sweep-36V", f=0.033162943083929135,
         sig_stat=0.0002500893571523114, sig_match=0.002118838545177339,
@@ -1231,7 +1235,7 @@ CORRECTIONS = {c.case: c for c in [
         omega_over_nu_drag=0.7938699875940063,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.00313501494222169,
                      "Q_het_longest_window": 0.0005352597607392517,
-                     "bimodality_ambient": 1.0237345281930736}),
+                     "bimodality_time_weighted": 1.0237345281930736}),
     Correction(
         "BK-sweep-37V", f=0.034370789511350225,
         sig_stat=0.0008411650310782012, sig_match=0.0011833170661451323,
@@ -1240,7 +1244,7 @@ CORRECTIONS = {c.case: c for c in [
         omega_over_nu_drag=0.7886072992975905,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0028542177336624585,
                      "Q_het_longest_window": 0.0003301075239276185,
-                     "bimodality_ambient": 1.0060005357621151},
+                     "bimodality_time_weighted": 1.0060005357621151},
         note='37 V is a dense-guard plateau: it has a dataset but no benchmark case, so this key names the condition rather than an entry of pyrometer.benchmark.CASES.'),
     Correction(
         "BK-sweep-38V", f=0.03474552980306606,
@@ -1250,7 +1254,7 @@ CORRECTIONS = {c.case: c for c in [
         omega_over_nu_drag=0.7837605522127277,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.002178012105397253,
                      "Q_het_longest_window": 0.00039118817787501755,
-                     "bimodality_ambient": 1.0491346265536001}),
+                     "bimodality_time_weighted": 1.0491346265536001}),
     Correction(
         "BK-sweep-39V", f=0.034885843305352986,
         sig_stat=0.0006359878580303268, sig_match=0.001580991944990084,
@@ -1259,7 +1263,7 @@ CORRECTIONS = {c.case: c for c in [
         omega_over_nu_drag=0.7789035786826176,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0021346041644054324,
                      "Q_het_longest_window": -0.00020829919692096297,
-                     "bimodality_ambient": 1.0150316035480957}),
+                     "bimodality_time_weighted": 1.0150316035480957}),
     Correction(
         "BK-sweep-40V", f=0.03539575657065899,
         sig_stat=0.00020968999783590095, sig_match=0.0023523142796445435,
@@ -1268,7 +1272,7 @@ CORRECTIONS = {c.case: c for c in [
         omega_over_nu_drag=0.7715228918320133,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0026815776559753392,
                      "Q_het_longest_window": 0.0004020804385457253,
-                     "bimodality_ambient": 1.0462408516300732}),
+                     "bimodality_time_weighted": 1.0462408516300732}),
     Correction(
         "BK-sweep-41V", f=0.03539990263915214,
         sig_stat=0.00039369732141233575, sig_match=0.0014452844146770278,
@@ -1277,7 +1281,7 @@ CORRECTIONS = {c.case: c for c in [
         omega_over_nu_drag=0.7639867402460738,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.002555400765682574,
                      "Q_het_longest_window": -0.0002146387873591022,
-                     "bimodality_ambient": 1.0}),
+                     "bimodality_time_weighted": 1.0}),
     Correction(
         "BK-sweep-42V", f=0.03687928388757266,
         sig_stat=4.7402265946694054e-05, sig_match=0.003497010983751041,
@@ -1286,7 +1290,7 @@ CORRECTIONS = {c.case: c for c in [
         omega_over_nu_drag=0.7570795919088974,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.002121103150789496,
                      "Q_het_longest_window": 0.0001146314314638552,
-                     "bimodality_ambient": 1.0}),
+                     "bimodality_time_weighted": 1.0}),
     Correction(
         "BK-sweep-43V", f=0.03662760923170693,
         sig_stat=0.0007289142990286853, sig_match=0.0031745793699145233,
@@ -1295,7 +1299,7 @@ CORRECTIONS = {c.case: c for c in [
         omega_over_nu_drag=0.750525407290873,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0030103403704161815,
                      "Q_het_longest_window": -0.00030955203157826837,
-                     "bimodality_ambient": 1.0167673351050979}),
+                     "bimodality_time_weighted": 1.0167673351050979}),
     Correction(
         "BK-sweep-44V", f=0.03571600439976246,
         sig_stat=0.0008304847343594917, sig_match=0.0018515253468439992,
@@ -1304,7 +1308,7 @@ CORRECTIONS = {c.case: c for c in [
         omega_over_nu_drag=0.750721389931315,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0029014443433615553,
                      "Q_het_longest_window": 0.0008995950046488368,
-                     "bimodality_ambient": 1.021741226378712}),
+                     "bimodality_time_weighted": 1.021741226378712}),
     Correction(
         "BK-sweep-45V", f=0.036052391138623664,
         sig_stat=0.0009028768001180093, sig_match=0.0027883811789612676,
@@ -1313,7 +1317,7 @@ CORRECTIONS = {c.case: c for c in [
         omega_over_nu_drag=0.7417641151929122,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.002375030137007877,
                      "Q_het_longest_window": 0.00031151755511044826,
-                     "bimodality_ambient": 1.045462363125603}),
+                     "bimodality_time_weighted": 1.045462363125603}),
     Correction(
         "BK-sweep-46V", f=0.03767343469700094,
         sig_stat=0.0013260166339402885, sig_match=0.003473899426632697,
@@ -1322,7 +1326,7 @@ CORRECTIONS = {c.case: c for c in [
         omega_over_nu_drag=0.7328706730196228,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0016277962255594027,
                      "Q_het_longest_window": -6.368285750158079e-05,
-                     "bimodality_ambient": 1.0}),
+                     "bimodality_time_weighted": 1.0}),
     Correction(
         "BK-sweep-49V", f=0.038291667469104645,
         sig_stat=0.0003327227047073868, sig_match=0.0038878823890673327,
@@ -1331,7 +1335,7 @@ CORRECTIONS = {c.case: c for c in [
         omega_over_nu_drag=0.7208128315921115,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0010271415889124497,
                      "Q_het_longest_window": 0.0002515851034468779,
-                     "bimodality_ambient": 1.0}),
+                     "bimodality_time_weighted": 1.0}),
     Correction(
         "BK-sweep-50V", f=0.037228791676531835,
         sig_stat=0.0005864723643312735, sig_match=0.00375737971003065,
@@ -1340,7 +1344,7 @@ CORRECTIONS = {c.case: c for c in [
         omega_over_nu_drag=0.7151378420344938,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0017231418008766374,
                      "Q_het_longest_window": 0.00033821776689658457,
-                     "bimodality_ambient": 1.0}),
+                     "bimodality_time_weighted": 1.0}),
     Correction(
         "BK-sweep-51V", f=0.03884740935111846,
         sig_stat=0.0006474610146294213, sig_match=0.004263709600764104,
@@ -1349,7 +1353,7 @@ CORRECTIONS = {c.case: c for c in [
         omega_over_nu_drag=0.708358471444143,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0018382182044794767,
                      "Q_het_longest_window": 0.0002070235079711216,
-                     "bimodality_ambient": 1.0}),
+                     "bimodality_time_weighted": 1.0}),
     Correction(
         "BK-sweep-52V", f=0.03725341573453946,
         sig_stat=0.0006065991338145507, sig_match=0.0028656569125280434,
@@ -1358,7 +1362,7 @@ CORRECTIONS = {c.case: c for c in [
         omega_over_nu_drag=0.7035881574399602,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0015709476076538635,
                      "Q_het_longest_window": 6.998943404934209e-05,
-                     "bimodality_ambient": 1.4820687809447344,
+                     "bimodality_time_weighted": 1.4820687809447344,
                      "legacy_refused_on_this_plateau": True}),
     Correction(
         "BK-sweep-53V", f=0.03811861461215311,
@@ -1368,7 +1372,7 @@ CORRECTIONS = {c.case: c for c in [
         omega_over_nu_drag=0.7006495512595892,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0013969404871664222,
                      "Q_het_longest_window": -3.935946551460522e-05,
-                     "bimodality_ambient": 1.4146974811737139,
+                     "bimodality_time_weighted": 1.4146974811737139,
                      "legacy_refused_on_this_plateau": True}),
     Correction(
         "BK-sweep-65V", f=0.03953697520724711,
@@ -1378,7 +1382,7 @@ CORRECTIONS = {c.case: c for c in [
         omega_over_nu_drag=0.6453617347170505,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.002213584045333287,
                      "Q_het_longest_window": 1.6545917789983328e-07,
-                     "bimodality_ambient": 1.190436676693292}),
+                     "bimodality_time_weighted": 1.190436676693292}),
 ]}
 
 # The onset zone on this axis (lab record, tasks 124 and 130): replicated
@@ -1397,7 +1401,7 @@ CORRECTIONS = {c.case: c for c in [
 # task 130 option A2): task 124's eight post-collision flights per condition
 # and task 130's eight re-flown pre-collision ones (four each at 43 V).
 # `S_median` and `S_sd` are the median and between-realization sd of the
-# whole-flight ambient bimodality, `f_w_3200us` the pooled fraction of
+# whole-flight time-weighted bimodality, `f_w_3200us` the pooled fraction of
 # 3200 us windows over the retired ceiling of 1.2, and
 # `store_verdict_task70` the verdict task 70 recorded, history only.
 _T124 = ("lab record, tasks 124 and 130 (onset-zone licence replication, "
@@ -1479,7 +1483,7 @@ _REPLICATION_STOCK = {
 # above BAND's ceiling, by up to 3.1 sig_total, and is stored as measured.
 # Until lab record, task 230 the retired licence held 43-46 V at tier 2; every entry here is tier 3 now, and
 # `diagnostics["legacy_licensed"]` records the retired verdict. Nothing above
-# 46 V is re-measured here. Ordered widths: `ordered_width`.
+# 46 V is re-measured here. Chronological widths: `chronological_width`.
 GEOMETRY_PREFIXES = {"stock": "", "hold": "hold-"}
 GEOMETRY_DATASET_INFIXES = {"hold": "-hold "}
 _T171 = ("lab record, task 171 (hold region, rotation 0, tandem well), "
@@ -1513,8 +1517,8 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=1.1435390153492182,
         diagnostics={"shape_class": "boltzmann", "Q_het_dwell_max": 0.003548595982184329,
                      "Q_het_longest_window": 0.0008737646530971419,
-                     "bimodality_ambient": 1.0,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+                     "bimodality_time_weighted": 1.0,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 1}),
     Correction(
         "hold-BK-sweep-06V", f=0.026608632897540094,
         sig_stat=0.0028146395347699075, sig_match=0.0018381497244394215,
@@ -1523,8 +1527,8 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=1.1270432369336385,
         diagnostics={"shape_class": "boltzmann", "Q_het_dwell_max": 0.0035769737971554595,
                      "Q_het_longest_window": 0.00042534343523226484,
-                     "bimodality_ambient": 1.0060153913364855,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+                     "bimodality_time_weighted": 1.0060153913364855,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 1}),
     Correction(
         "hold-BK-sweep-07V", f=0.021340844977157766,
         sig_stat=0.001750127576183047, sig_match=0.008188771185435446,
@@ -1533,8 +1537,8 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=1.0986470961217543,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0029034114396885515,
                      "Q_het_longest_window": 0.00043393646760510297,
-                     "bimodality_ambient": 1.0,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+                     "bimodality_time_weighted": 1.0,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 1}),
     Correction(
         "hold-BK-sweep-08V", f=0.023437210949801324,
         sig_stat=0.0018872177679939317, sig_match=0.0019920403252102516,
@@ -1543,8 +1547,8 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=1.0879076571815027,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.00350016457268644,
                      "Q_het_longest_window": 0.0005454336640233132,
-                     "bimodality_ambient": 1.0,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+                     "bimodality_time_weighted": 1.0,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 1}),
     Correction(
         "hold-BK-sweep-09V", f=0.028158787669497354,
         sig_stat=0.002249331052770267, sig_match=0.0045284835443461,
@@ -1553,8 +1557,8 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=1.066575448253969,
         diagnostics={"shape_class": "boltzmann", "Q_het_dwell_max": 0.004416830251705452,
                      "Q_het_longest_window": 0.0009445118947907001,
-                     "bimodality_ambient": 1.0,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+                     "bimodality_time_weighted": 1.0,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 1}),
     Correction(
         "hold-BK-sweep-10V", f=0.028163473163308316,
         sig_stat=0.0012304464578782898, sig_match=0.0024928783593816876,
@@ -1563,9 +1567,9 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=1.0524783009300906,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.004176250696619844,
                      "Q_het_longest_window": 3.5348028679636094e-05,
-                     "bimodality_ambient": 1.0,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
-                     "realizations": {'r0': {'f': 0.027804335740074616, 'sig_stat': 0.0012732075693676168, 'sig_match': 0.004492565604887387, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 441.54094626837843}, 'r1': {'f': 0.028522610586542017, 'sig_stat': 0.0021059288753720825, 'sig_match': 0.0020392904622464143, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 441.67281065407246}}},
+                     "bimodality_time_weighted": 1.0,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.027804335740074616, 'sig_stat': 0.0012732075693676168, 'sig_match': 0.004492565604887387, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 441.54094626837843}, 'r1': {'f': 0.028522610586542017, 'sig_stat': 0.0021059288753720825, 'sig_match': 0.0020392904622464143, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 441.67281065407246}}},
         note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's"),
     Correction(
         "hold-BK-sweep-11V", f=0.021987364863713065,
@@ -1575,8 +1579,8 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=1.034859855459033,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0033951410363545226,
                      "Q_het_longest_window": -0.00024215720684686812,
-                     "bimodality_ambient": 1.0,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+                     "bimodality_time_weighted": 1.0,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 1}),
     Correction(
         "hold-BK-sweep-12V", f=0.02614913154099259,
         sig_stat=0.0011711314694320052, sig_match=0.004928988886415334,
@@ -1585,8 +1589,8 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=1.0186836236957462,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0036484629020570635,
                      "Q_het_longest_window": 0.0008061850209038797,
-                     "bimodality_ambient": 1.0,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+                     "bimodality_time_weighted": 1.0,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 1}),
     Correction(
         "hold-BK-sweep-13V", f=0.02625989588954285,
         sig_stat=0.0007449905619534053, sig_match=0.005333363134729885,
@@ -1595,8 +1599,8 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=1.0049829710001146,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.003228931747534099,
                      "Q_het_longest_window": 0.00044274168565785576,
-                     "bimodality_ambient": 1.0,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+                     "bimodality_time_weighted": 1.0,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 1}),
     Correction(
         "hold-BK-sweep-14V", f=0.03004107484401578,
         sig_stat=0.00021103279545960397, sig_match=0.0050282924040714215,
@@ -1605,8 +1609,8 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.9918871135065228,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.003747020787345913,
                      "Q_het_longest_window": 0.00020264970529632008,
-                     "bimodality_ambient": 1.0,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+                     "bimodality_time_weighted": 1.0,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 1}),
     Correction(
         "hold-BK-sweep-15V", f=0.026457702923575896,
         sig_stat=0.0007810869620156216, sig_match=0.00261676543016509,
@@ -1615,9 +1619,9 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.9864820982543736,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.003514805492092669,
                      "Q_het_longest_window": 0.0005260526873037047,
-                     "bimodality_ambient": 1.0,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
-                     "realizations": {'r0': {'f': 0.02619676621402621, 'sig_stat': 0.0011525794587377005, 'sig_match': 0.0033870886665057047, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 494.0630324845959}, 'r1': {'f': 0.02671863963312558, 'sig_stat': 0.0010544894310608721, 'sig_match': 0.0039553917335321525, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 500.1834324165099}}},
+                     "bimodality_time_weighted": 1.0,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.02619676621402621, 'sig_stat': 0.0011525794587377005, 'sig_match': 0.0033870886665057047, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 494.0630324845959}, 'r1': {'f': 0.02671863963312558, 'sig_stat': 0.0010544894310608721, 'sig_match': 0.0039553917335321525, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 500.1834324165099}}},
         note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's"),
     Correction(
         "hold-BK-sweep-16V", f=0.024142771228968313,
@@ -1627,9 +1631,9 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.9702387853912576,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0023494989437839293,
                      "Q_het_longest_window": 0.00044333283442877266,
-                     "bimodality_ambient": 1.0042640788119352,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
-                     "realizations": {'r0': {'f': 0.023210817653211768, 'sig_stat': 0.0018957300105133478, 'sig_match': 0.006116262239059193, 'bimodality_ambient': 1.0042640788119352, 'legacy_plateau_licensed': True, 'T_u_measured': 505.3888519477409}, 'r1': {'f': 0.02507472480472486, 'sig_stat': 0.001259758314294105, 'sig_match': 0.0059813253498085745, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 505.2389549220219}}},
+                     "bimodality_time_weighted": 1.0042640788119352,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.023210817653211768, 'sig_stat': 0.0018957300105133478, 'sig_match': 0.006116262239059193, 'bimodality_time_weighted': 1.0042640788119352, 'legacy_plateau_licensed': True, 'T_u_measured': 505.3888519477409}, 'r1': {'f': 0.02507472480472486, 'sig_stat': 0.001259758314294105, 'sig_match': 0.0059813253498085745, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 505.2389549220219}}},
         note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's"),
     Correction(
         "hold-BK-sweep-17V", f=0.027415200669148897,
@@ -1639,9 +1643,9 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.9549792004734218,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.003942519501679652,
                      "Q_het_longest_window": 0.00041781275810527516,
-                     "bimodality_ambient": 1.0,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
-                     "realizations": {'r0': {'f': 0.027652139686367688, 'sig_stat': 0.001076667027163575, 'sig_match': 0.005413925592926869, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 519.434156120891}, 'r1': {'f': 0.027178261651930106, 'sig_stat': 0.0016158417262551138, 'sig_match': 0.004404539362805605, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 518.4033632067659}}},
+                     "bimodality_time_weighted": 1.0,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.027652139686367688, 'sig_stat': 0.001076667027163575, 'sig_match': 0.005413925592926869, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 519.434156120891}, 'r1': {'f': 0.027178261651930106, 'sig_stat': 0.0016158417262551138, 'sig_match': 0.004404539362805605, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 518.4033632067659}}},
         note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's"),
     Correction(
         "hold-BK-sweep-18V", f=0.029516139697483186,
@@ -1651,9 +1655,9 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.9425534690436813,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.003989040253373554,
                      "Q_het_longest_window": 0.000530005119485745,
-                     "bimodality_ambient": 1.0,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
-                     "realizations": {'r0': {'f': 0.02893107114164739, 'sig_stat': 0.000589367018355848, 'sig_match': 0.003977604758957806, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 530.1237980485068}, 'r1': {'f': 0.030101208253318978, 'sig_stat': 0.0015522706011447196, 'sig_match': 0.004453672461661879, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 526.769338539452}}},
+                     "bimodality_time_weighted": 1.0,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.02893107114164739, 'sig_stat': 0.000589367018355848, 'sig_match': 0.003977604758957806, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 530.1237980485068}, 'r1': {'f': 0.030101208253318978, 'sig_stat': 0.0015522706011447196, 'sig_match': 0.004453672461661879, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 526.769338539452}}},
         note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's"),
     Correction(
         "hold-BK-sweep-19V", f=0.0296947208277858,
@@ -1663,9 +1667,9 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.9316303896147734,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.003600823550246911,
                      "Q_het_longest_window": 0.0006836792994302041,
-                     "bimodality_ambient": 1.0,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
-                     "realizations": {'r0': {'f': 0.03050346433509517, 'sig_stat': 0.0013111163662442016, 'sig_match': 0.0016432468668623249, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 539.7858469718554}, 'r1': {'f': 0.02888597732047643, 'sig_stat': 0.00042515904361371663, 'sig_match': 0.005259172005284275, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 544.578592918053}}},
+                     "bimodality_time_weighted": 1.0,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.03050346433509517, 'sig_stat': 0.0013111163662442016, 'sig_match': 0.0016432468668623249, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 539.7858469718554}, 'r1': {'f': 0.02888597732047643, 'sig_stat': 0.00042515904361371663, 'sig_match': 0.005259172005284275, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 544.578592918053}}},
         note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's"),
     Correction(
         "hold-BK-sweep-20V", f=0.029190849038069542,
@@ -1675,9 +1679,9 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.9242931904205601,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.00323237245478562,
                      "Q_het_longest_window": 0.00029718950954625464,
-                     "bimodality_ambient": 1.0,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
-                     "realizations": {'r0': {'f': 0.028756124263728356, 'sig_stat': 0.0011092279103429412, 'sig_match': 0.0022548181518559306, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 548.889593496561}, 'r1': {'f': 0.029625573812410728, 'sig_stat': 0.0008663592476053487, 'sig_match': 0.004658812631017909, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 551.8122152558694}}},
+                     "bimodality_time_weighted": 1.0,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.028756124263728356, 'sig_stat': 0.0011092279103429412, 'sig_match': 0.0022548181518559306, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 548.889593496561}, 'r1': {'f': 0.029625573812410728, 'sig_stat': 0.0008663592476053487, 'sig_match': 0.004658812631017909, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 551.8122152558694}}},
         note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's"),
     Correction(
         "hold-BK-sweep-21V", f=0.026664513624221536,
@@ -1687,8 +1691,8 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.9128373274306982,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0028441080900053635,
                      "Q_het_longest_window": 0.000214697753049774,
-                     "bimodality_ambient": 1.0,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+                     "bimodality_time_weighted": 1.0,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 1}),
     Correction(
         "hold-BK-sweep-22V", f=0.03341162550555888,
         sig_stat=0.0005738046452800138, sig_match=0.003152368538854519,
@@ -1697,8 +1701,8 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.8979546933476557,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.004047001881718971,
                      "Q_het_longest_window": 0.0012908187240226743,
-                     "bimodality_ambient": 1.0,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 1}),
+                     "bimodality_time_weighted": 1.0,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 1}),
     Correction(
         "hold-BK-sweep-23V", f=0.03212514108229185,
         sig_stat=0.0008007103444729536, sig_match=0.0016128010918452008,
@@ -1707,9 +1711,9 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.8917442338565716,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0031917163100753407,
                      "Q_het_longest_window": -0.00030223605914226416,
-                     "bimodality_ambient": 1.0,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
-                     "realizations": {'r0': {'f': 0.031474620914272354, 'sig_stat': 0.001095215719465892, 'sig_match': 0.0026331338869422347, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 583.5311232435612}, 'r1': {'f': 0.03277566125031134, 'sig_stat': 0.00116835386369832, 'sig_match': 0.0013335701799546708, 'bimodality_ambient': 1.0051546391752577, 'legacy_plateau_licensed': True, 'T_u_measured': 583.0997155447127}}},
+                     "bimodality_time_weighted": 1.0,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.031474620914272354, 'sig_stat': 0.001095215719465892, 'sig_match': 0.0026331338869422347, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 583.5311232435612}, 'r1': {'f': 0.03277566125031134, 'sig_stat': 0.00116835386369832, 'sig_match': 0.0013335701799546708, 'bimodality_time_weighted': 1.0051546391752577, 'legacy_plateau_licensed': True, 'T_u_measured': 583.0997155447127}}},
         note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's; "
              "f stored as measured: the mean above BAND's ceiling by 0.6 sigma (realization 0 by 0.2)"),
     Correction(
@@ -1720,9 +1724,9 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.8830826583530461,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0027632492916317974,
                      "Q_het_longest_window": 0.000314583229663599,
-                     "bimodality_ambient": 1.0,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
-                     "realizations": {'r0': {'f': 0.03001216147580287, 'sig_stat': 0.0015291737266490326, 'sig_match': 0.003191171336567661, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 596.2089191141349}, 'r1': {'f': 0.02961427198935106, 'sig_stat': 0.0004929596898969175, 'sig_match': 0.0015368718352179597, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 596.0848024981394}}},
+                     "bimodality_time_weighted": 1.0,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.03001216147580287, 'sig_stat': 0.0015291737266490326, 'sig_match': 0.003191171336567661, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 596.2089191141349}, 'r1': {'f': 0.02961427198935106, 'sig_stat': 0.0004929596898969175, 'sig_match': 0.0015368718352179597, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 596.0848024981394}}},
         note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's"),
     Correction(
         "hold-BK-sweep-25V", f=0.03072209678246697,
@@ -1732,9 +1736,9 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.8704771691357234,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.003051869416315502,
                      "Q_het_longest_window": 0.00017203130473427734,
-                     "bimodality_ambient": 1.0,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
-                     "realizations": {'r0': {'f': 0.030584814305878727, 'sig_stat': 0.0007195153779393467, 'sig_match': 0.00242726351428111, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 609.223989347408}, 'r1': {'f': 0.030859379259055214, 'sig_stat': 0.0011189444458077347, 'sig_match': 0.0016611176196737912, 'bimodality_ambient': 1.0124454148471578, 'legacy_plateau_licensed': True, 'T_u_measured': 602.6903585131347}}},
+                     "bimodality_time_weighted": 1.0,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.030584814305878727, 'sig_stat': 0.0007195153779393467, 'sig_match': 0.00242726351428111, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 609.223989347408}, 'r1': {'f': 0.030859379259055214, 'sig_stat': 0.0011189444458077347, 'sig_match': 0.0016611176196737912, 'bimodality_time_weighted': 1.0124454148471578, 'legacy_plateau_licensed': True, 'T_u_measured': 602.6903585131347}}},
         note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's"),
     Correction(
         "hold-BK-sweep-26V", f=0.03054306337111469,
@@ -1744,9 +1748,9 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.8696403624189474,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.002415717515816865,
                      "Q_het_longest_window": 0.00043326371345320616,
-                     "bimodality_ambient": 1.0003623938703627,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
-                     "realizations": {'r0': {'f': 0.030536855741995078, 'sig_stat': 0.0011079656107221886, 'sig_match': 0.001453639548630242, 'bimodality_ambient': 1.0003623938703627, 'legacy_plateau_licensed': True, 'T_u_measured': 609.7711946457277}, 'r1': {'f': 0.0305492710002343, 'sig_stat': 0.000897067233950951, 'sig_match': 0.0022952961091186083, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 610.2383396341191}}},
+                     "bimodality_time_weighted": 1.0003623938703627,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.030536855741995078, 'sig_stat': 0.0011079656107221886, 'sig_match': 0.001453639548630242, 'bimodality_time_weighted': 1.0003623938703627, 'legacy_plateau_licensed': True, 'T_u_measured': 609.7711946457277}, 'r1': {'f': 0.0305492710002343, 'sig_stat': 0.000897067233950951, 'sig_match': 0.0022952961091186083, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 610.2383396341191}}},
         note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's"),
     Correction(
         "hold-BK-sweep-27V", f=0.03189018611851485,
@@ -1756,9 +1760,9 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.856389850373131,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0030118673596821162,
                      "Q_het_longest_window": -0.00033974839135075124,
-                     "bimodality_ambient": 1.0,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
-                     "realizations": {'r0': {'f': 0.032268316526438176, 'sig_stat': 0.0014594202746394994, 'sig_match': 0.002124576937479103, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 627.5576244740737}, 'r1': {'f': 0.03151205571059152, 'sig_stat': 0.0008865725099943506, 'sig_match': 0.0019137133708902767, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 621.9010762288102}}},
+                     "bimodality_time_weighted": 1.0,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.032268316526438176, 'sig_stat': 0.0014594202746394994, 'sig_match': 0.002124576937479103, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 627.5576244740737}, 'r1': {'f': 0.03151205571059152, 'sig_stat': 0.0008865725099943506, 'sig_match': 0.0019137133708902767, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 621.9010762288102}}},
         note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's; "
              "f stored as measured: the mean above BAND's ceiling by 0.5 sigma (realization 0 by 0.5)"),
     Correction(
@@ -1769,9 +1773,9 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.8497103384911836,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0022445137758293518,
                      "Q_het_longest_window": 0.00024353012131686,
-                     "bimodality_ambient": 1.0089491405280844,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
-                     "realizations": {'r0': {'f': 0.03272038415305947, 'sig_stat': 0.0009448236497338346, 'sig_match': 0.0029676146383454754, 'bimodality_ambient': 1.0089491405280844, 'legacy_plateau_licensed': True, 'T_u_measured': 635.6684009466347}, 'r1': {'f': 0.03319535894483851, 'sig_stat': 0.0003850942046485442, 'sig_match': 0.004095787888624367, 'bimodality_ambient': 1.0074393309732734, 'legacy_plateau_licensed': True, 'T_u_measured': 638.5499609815344}}},
+                     "bimodality_time_weighted": 1.0089491405280844,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.03272038415305947, 'sig_stat': 0.0009448236497338346, 'sig_match': 0.0029676146383454754, 'bimodality_time_weighted': 1.0089491405280844, 'legacy_plateau_licensed': True, 'T_u_measured': 635.6684009466347}, 'r1': {'f': 0.03319535894483851, 'sig_stat': 0.0003850942046485442, 'sig_match': 0.004095787888624367, 'bimodality_time_weighted': 1.0074393309732734, 'legacy_plateau_licensed': True, 'T_u_measured': 638.5499609815344}}},
         note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's; "
              "f stored as measured: the mean above BAND's ceiling by 0.8 sigma (realization 0 by 0.6)"),
     Correction(
@@ -1782,9 +1786,9 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.8380274998226187,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0023081892067145712,
                      "Q_het_longest_window": -1.0442943973303607e-05,
-                     "bimodality_ambient": 1.0,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
-                     "realizations": {'r0': {'f': 0.03290966866877331, 'sig_stat': 0.0013397066389443134, 'sig_match': 0.0029755091227407775, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 651.4464847113692}, 'r1': {'f': 0.032198853842102616, 'sig_stat': 0.0003669257089994274, 'sig_match': 0.0010029762605926725, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 642.4297572284531}}},
+                     "bimodality_time_weighted": 1.0,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.03290966866877331, 'sig_stat': 0.0013397066389443134, 'sig_match': 0.0029755091227407775, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 651.4464847113692}, 'r1': {'f': 0.032198853842102616, 'sig_stat': 0.0003669257089994274, 'sig_match': 0.0010029762605926725, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 642.4297572284531}}},
         note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's; "
              "f stored as measured: the mean above BAND's ceiling by 0.9 sigma (realization 0 by 0.6)"),
     Correction(
@@ -1795,9 +1799,9 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.8290482467539041,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.002825299319512202,
                      "Q_het_longest_window": 0.00041837888117145136,
-                     "bimodality_ambient": 1.0,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
-                     "realizations": {'r0': {'f': 0.03376006725785045, 'sig_stat': 0.000642953544704407, 'sig_match': 0.002521136019957176, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 662.4583381829983}, 'r1': {'f': 0.031210890704059666, 'sig_stat': 0.001282167455202087, 'sig_match': 0.0021835721209897546, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 664.8039766127516}}},
+                     "bimodality_time_weighted": 1.0,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.03376006725785045, 'sig_stat': 0.000642953544704407, 'sig_match': 0.002521136019957176, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 662.4583381829983}, 'r1': {'f': 0.031210890704059666, 'sig_stat': 0.001282167455202087, 'sig_match': 0.0021835721209897546, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 664.8039766127516}}},
         note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's; "
              "f stored as measured: the mean above BAND's ceiling by 0.7 sigma (realization 0 by 1.1)"),
     Correction(
@@ -1808,9 +1812,9 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.8275164906379291,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.002329742063034346,
                      "Q_het_longest_window": 0.00039957751469905006,
-                     "bimodality_ambient": 1.1524233049755055,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
-                     "realizations": {'r0': {'f': 0.0323461993936945, 'sig_stat': 0.0005239564869509462, 'sig_match': 0.002104766345239426, 'bimodality_ambient': 1.1524233049755055, 'legacy_plateau_licensed': True, 'T_u_measured': 664.5717418748858}, 'r1': {'f': 0.032927268710460346, 'sig_stat': 0.0007822248580170856, 'sig_match': 0.000957686205867056, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 669.9606111211972}}},
+                     "bimodality_time_weighted": 1.1524233049755055,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.0323461993936945, 'sig_stat': 0.0005239564869509462, 'sig_match': 0.002104766345239426, 'bimodality_time_weighted': 1.1524233049755055, 'legacy_plateau_licensed': True, 'T_u_measured': 664.5717418748858}, 'r1': {'f': 0.032927268710460346, 'sig_stat': 0.0007822248580170856, 'sig_match': 0.000957686205867056, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 669.9606111211972}}},
         note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's; "
              "f stored as measured: the mean above BAND's ceiling by 1.3 sigma (realization 0 by 0.6)"),
     Correction(
@@ -1821,9 +1825,9 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.8165004315346375,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.003432587039595769,
                      "Q_het_longest_window": 0.0009642050497963889,
-                     "bimodality_ambient": 1.0,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
-                     "realizations": {'r0': {'f': 0.03407646167533389, 'sig_stat': 0.0005016049884025596, 'sig_match': 0.0026861656190157613, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 682.4414854113521}, 'r1': {'f': 0.03469819586420555, 'sig_stat': 0.0010954738529299576, 'sig_match': 0.0020016635146367363, 'bimodality_ambient': 1.014928723762484, 'legacy_plateau_licensed': True, 'T_u_measured': 677.1059909197476}}},
+                     "bimodality_time_weighted": 1.0,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.03407646167533389, 'sig_stat': 0.0005016049884025596, 'sig_match': 0.0026861656190157613, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 682.4414854113521}, 'r1': {'f': 0.03469819586420555, 'sig_stat': 0.0010954738529299576, 'sig_match': 0.0020016635146367363, 'bimodality_time_weighted': 1.014928723762484, 'legacy_plateau_licensed': True, 'T_u_measured': 677.1059909197476}}},
         note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's; "
              "f stored as measured: the mean above BAND's ceiling by 1.9 sigma (realization 0 by 1.1)"),
     Correction(
@@ -1834,9 +1838,9 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.8094990919243695,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.002250102968497524,
                      "Q_het_longest_window": 0.0003436873009968604,
-                     "bimodality_ambient": 1.0,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
-                     "realizations": {'r0': {'f': 0.03416596474697209, 'sig_stat': 0.00048410396029483367, 'sig_match': 0.0017989410142833853, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 694.3945351506762}, 'r1': {'f': 0.03519093357515035, 'sig_stat': 0.0011369083711083815, 'sig_match': 0.0024093495263562896, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 694.579537697998}}},
+                     "bimodality_time_weighted": 1.0,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.03416596474697209, 'sig_stat': 0.00048410396029483367, 'sig_match': 0.0017989410142833853, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 694.3945351506762}, 'r1': {'f': 0.03519093357515035, 'sig_stat': 0.0011369083711083815, 'sig_match': 0.0024093495263562896, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 694.579537697998}}},
         note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's; "
              "f stored as measured: the mean above BAND's ceiling by 2.2 sigma (realization 0 by 1.7)"),
     Correction(
@@ -1847,9 +1851,9 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.7984631272746475,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0035176859760822454,
                      "Q_het_longest_window": 0.000940034105529667,
-                     "bimodality_ambient": 1.0,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
-                     "realizations": {'r0': {'f': 0.03532150427768713, 'sig_stat': 0.0004255884116302573, 'sig_match': 0.0033601829820319408, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 707.6211646744496}, 'r1': {'f': 0.03312518724260208, 'sig_stat': 0.0009476415694178126, 'sig_match': 0.0012057223378811475, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 706.4717888906202}}},
+                     "bimodality_time_weighted": 1.0,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.03532150427768713, 'sig_stat': 0.0004255884116302573, 'sig_match': 0.0033601829820319408, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 707.6211646744496}, 'r1': {'f': 0.03312518724260208, 'sig_stat': 0.0009476415694178126, 'sig_match': 0.0012057223378811475, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 706.4717888906202}}},
         note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's; "
              "f stored as measured: the mean above BAND's ceiling by 1.5 sigma (realization 0 by 1.3)"),
     Correction(
@@ -1860,9 +1864,9 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.7954714459690105,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.00233207814859977,
                      "Q_het_longest_window": -0.0001646431386685623,
-                     "bimodality_ambient": 1.0,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
-                     "realizations": {'r0': {'f': 0.03305195827821703, 'sig_stat': 0.0006447610140721597, 'sig_match': 0.001682397088435221, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 714.2376282970839}, 'r1': {'f': 0.034119700973809196, 'sig_stat': 0.0011826942391757885, 'sig_match': 0.0024788200361396825, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 719.7265999790343}}},
+                     "bimodality_time_weighted": 1.0,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.03305195827821703, 'sig_stat': 0.0006447610140721597, 'sig_match': 0.001682397088435221, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 714.2376282970839}, 'r1': {'f': 0.034119700973809196, 'sig_stat': 0.0011826942391757885, 'sig_match': 0.0024788200361396825, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 719.7265999790343}}},
         note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's; "
              "f stored as measured: the mean above BAND's ceiling by 1.5 sigma (realization 0 by 1.1)"),
     Correction(
@@ -1873,9 +1877,9 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.7855438173807356,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.004170885190593864,
                      "Q_het_longest_window": 0.0005672593159619598,
-                     "bimodality_ambient": 1.0026694349695982,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
-                     "realizations": {'r0': {'f': 0.03440078346605029, 'sig_stat': 0.0015765944942865797, 'sig_match': 0.0021371573198093676, 'bimodality_ambient': 1.0026694349695982, 'legacy_plateau_licensed': True, 'T_u_measured': 731.6260832173965}, 'r1': {'f': 0.034046709144841085, 'sig_stat': 0.0004116551483622598, 'sig_match': 0.001550731404655046, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 725.9779234235572}}},
+                     "bimodality_time_weighted": 1.0026694349695982,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.03440078346605029, 'sig_stat': 0.0015765944942865797, 'sig_match': 0.0021371573198093676, 'bimodality_time_weighted': 1.0026694349695982, 'legacy_plateau_licensed': True, 'T_u_measured': 731.6260832173965}, 'r1': {'f': 0.034046709144841085, 'sig_stat': 0.0004116551483622598, 'sig_match': 0.001550731404655046, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 725.9779234235572}}},
         note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's; "
              "f stored as measured: the mean above BAND's ceiling by 2.1 sigma (realization 0 by 1.3)"),
     Correction(
@@ -1886,9 +1890,9 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.7809492983414507,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0022380197864129334,
                      "Q_het_longest_window": -9.307161699774678e-06,
-                     "bimodality_ambient": 1.011545423413721,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
-                     "realizations": {'r0': {'f': 0.03507744161142464, 'sig_stat': 0.000458870849393684, 'sig_match': 0.0018498862818650754, 'bimodality_ambient': 1.011545423413721, 'legacy_plateau_licensed': True, 'T_u_measured': 739.2583223975269}, 'r1': {'f': 0.03571008574515825, 'sig_stat': 0.001389601389196725, 'sig_match': 0.0018606804635310126, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 730.0367622978157}}},
+                     "bimodality_time_weighted": 1.011545423413721,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.03507744161142464, 'sig_stat': 0.000458870849393684, 'sig_match': 0.0018498862818650754, 'bimodality_time_weighted': 1.011545423413721, 'legacy_plateau_licensed': True, 'T_u_measured': 739.2583223975269}, 'r1': {'f': 0.03571008574515825, 'sig_stat': 0.001389601389196725, 'sig_match': 0.0018606804635310126, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 730.0367622978157}}},
         note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's; "
              "f stored as measured: the mean above BAND's ceiling by 2.9 sigma (realization 0 by 2.1)"),
     Correction(
@@ -1899,9 +1903,9 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.7783114203572398,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0025536050136273645,
                      "Q_het_longest_window": 0.0001880264778927256,
-                     "bimodality_ambient": 1.0016021214297555,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
-                     "realizations": {'r0': {'f': 0.03382837793787657, 'sig_stat': 0.0007329541168373347, 'sig_match': 0.0016693003432151523, 'bimodality_ambient': 1.0016021214297555, 'legacy_plateau_licensed': True, 'T_u_measured': 747.67629873114}, 'r1': {'f': 0.035211472387376236, 'sig_stat': 0.000413856362318868, 'sig_match': 0.002978725460976562, 'bimodality_ambient': 1.1807251787635333, 'legacy_plateau_licensed': True, 'T_u_measured': 748.7429936587264}}},
+                     "bimodality_time_weighted": 1.0016021214297555,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.03382837793787657, 'sig_stat': 0.0007329541168373347, 'sig_match': 0.0016693003432151523, 'bimodality_time_weighted': 1.0016021214297555, 'legacy_plateau_licensed': True, 'T_u_measured': 747.67629873114}, 'r1': {'f': 0.035211472387376236, 'sig_stat': 0.000413856362318868, 'sig_match': 0.002978725460976562, 'bimodality_time_weighted': 1.1807251787635333, 'legacy_plateau_licensed': True, 'T_u_measured': 748.7429936587264}}},
         note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's; "
              "f stored as measured: the mean above BAND's ceiling by 1.9 sigma (realization 0 by 1.6)"),
     Correction(
@@ -1912,9 +1916,9 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.7697937949555628,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.001851773050882401,
                      "Q_het_longest_window": 0.0004981304502102482,
-                     "bimodality_ambient": 1.232530673840299,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
-                     "realizations": {'r0': {'f': 0.03503659124361024, 'sig_stat': 0.000282521491078457, 'sig_match': 0.0017837392865450172, 'bimodality_ambient': 1.232530673840299, 'legacy_plateau_licensed': False, 'T_u_measured': 759.979293144988}, 'r1': {'f': 0.0348527265522887, 'sig_stat': 0.00047082832649222406, 'sig_match': 0.0019015539792434806, 'bimodality_ambient': 1.0202267054908487, 'legacy_plateau_licensed': True, 'T_u_measured': 763.6218399317057}}},
+                     "bimodality_time_weighted": 1.232530673840299,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.03503659124361024, 'sig_stat': 0.000282521491078457, 'sig_match': 0.0017837392865450172, 'bimodality_time_weighted': 1.232530673840299, 'legacy_plateau_licensed': False, 'T_u_measured': 759.979293144988}, 'r1': {'f': 0.0348527265522887, 'sig_stat': 0.00047082832649222406, 'sig_match': 0.0019015539792434806, 'bimodality_time_weighted': 1.0202267054908487, 'legacy_plateau_licensed': True, 'T_u_measured': 763.6218399317057}}},
         note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's; realization 0's f is task 177's, measured on the replicated condition; "
              "replicated: four 32 ms steady flights, every S 1.000, 3 of 36 windows "
              "over (its own plateau read 1.23 here; realization 1 read 1.02); "
@@ -1927,9 +1931,9 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.7650504473192294,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.002559476648312171,
                      "Q_het_longest_window": -0.0001397103137103711,
-                     "bimodality_ambient": 1.1248355066395535,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
-                     "realizations": {'r0': {'f': 0.03470765460616556, 'sig_stat': 0.00021506413632362025, 'sig_match': 0.0029246622677260117, 'bimodality_ambient': 1.1248355066395535, 'legacy_plateau_licensed': True, 'T_u_measured': 769.8748037887475}, 'r1': {'f': 0.03447241740006146, 'sig_stat': 0.00034162010682801486, 'sig_match': 0.0017766394155858158, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 772.2936497114677}}},
+                     "bimodality_time_weighted": 1.1248355066395535,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.03470765460616556, 'sig_stat': 0.00021506413632362025, 'sig_match': 0.0029246622677260117, 'bimodality_time_weighted': 1.1248355066395535, 'legacy_plateau_licensed': True, 'T_u_measured': 769.8748037887475}, 'r1': {'f': 0.03447241740006146, 'sig_stat': 0.00034162010682801486, 'sig_match': 0.0017766394155858158, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 772.2936497114677}}},
         note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's; "
              "f stored as measured: the mean above BAND's ceiling by 2.1 sigma (realization 0 by 1.3)"),
     Correction(
@@ -1940,9 +1944,9 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.7538621969217943,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0020994776578278644,
                      "Q_het_longest_window": 0.0004225349607449177,
-                     "bimodality_ambient": 1.0053968411150171,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
-                     "realizations": {'r0': {'f': 0.03647739542174858, 'sig_stat': 0.00023389493870466, 'sig_match': 0.0021802768811546094, 'bimodality_ambient': 1.0053968411150171, 'legacy_plateau_licensed': True, 'T_u_measured': 792.1826434351661}, 'r1': {'f': 0.03590084108648265, 'sig_stat': 0.00044649849790608114, 'sig_match': 0.002368256580986223, 'bimodality_ambient': 1.1843561827139468, 'legacy_plateau_licensed': True, 'T_u_measured': 780.1904766377551}}},
+                     "bimodality_time_weighted": 1.0053968411150171,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.03647739542174858, 'sig_stat': 0.00023389493870466, 'sig_match': 0.0021802768811546094, 'bimodality_time_weighted': 1.0053968411150171, 'legacy_plateau_licensed': True, 'T_u_measured': 792.1826434351661}, 'r1': {'f': 0.03590084108648265, 'sig_stat': 0.00044649849790608114, 'sig_match': 0.002368256580986223, 'bimodality_time_weighted': 1.1843561827139468, 'legacy_plateau_licensed': True, 'T_u_measured': 780.1904766377551}}},
         note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's; "
              "f stored as measured: the mean above BAND's ceiling by 3.1 sigma (realization 0 by 2.5)"),
     Correction(
@@ -1953,9 +1957,9 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.7506198404913951,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0029498156660089543,
                      "Q_het_longest_window": 0.00034859445249449384,
-                     "bimodality_ambient": 1.0,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 2,
-                     "realizations": {'r0': {'f': 0.03639793081308382, 'sig_stat': 0.00025412408923696325, 'sig_match': 0.0032644126507553224, 'bimodality_ambient': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 798.4421948006119}, 'r1': {'f': 0.0370638059143564, 'sig_stat': 0.0012903255404780262, 'sig_match': 0.004177016996543278, 'bimodality_ambient': 1.0247242086590165, 'legacy_plateau_licensed': True, 'T_u_measured': 795.6398772087684}}},
+                     "bimodality_time_weighted": 1.0,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.03639793081308382, 'sig_stat': 0.00025412408923696325, 'sig_match': 0.0032644126507553224, 'bimodality_time_weighted': 1.0, 'legacy_plateau_licensed': True, 'T_u_measured': 798.4421948006119}, 'r1': {'f': 0.0370638059143564, 'sig_stat': 0.0012903255404780262, 'sig_match': 0.004177016996543278, 'bimodality_time_weighted': 1.0247242086590165, 'legacy_plateau_licensed': True, 'T_u_measured': 795.6398772087684}}},
         note="f is the mean of realizations 0 and 1 (task 234 D1, task 190's rule); T_u and omega are realization 0's; "
              "f stored as measured: the mean above BAND's ceiling by 2.1 sigma (realization 0 by 1.6)"),
     Correction(
@@ -1966,9 +1970,9 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.7417905295034054,
         diagnostics={"shape_class": 'coherent', "Q_het_dwell_max": 0.0025901736428086647,
                      "Q_het_longest_window": 0.0001304933759726091,
-                     "bimodality_ambient": 1.0201187967043497,
-                     "ambient_path": 'de-weighted collision stream', "n_realizations": 2,
-                     "realizations": {'r0': {'f': 0.03682867088624254, 'sig_stat': 0.0004670606227870359, 'sig_match': 0.003992749305799466, 'bimodality_ambient': 1.0201187967043497, 'legacy_plateau_licensed': True, 'T_u_measured': 814.7977119225493}, 'r1': {'f': 0.03613368047550933, 'sig_stat': 0.0005792932321954515, 'sig_match': 0.0014448067042765937, 'bimodality_ambient': 1.1376440074793444, 'legacy_plateau_licensed': True, 'T_u_measured': 805.7943856646295}}},
+                     "bimodality_time_weighted": 1.0201187967043497,
+                     "time_weighted_path": 'de-weighted collision stream', "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.03682867088624254, 'sig_stat': 0.0004670606227870359, 'sig_match': 0.003992749305799466, 'bimodality_time_weighted': 1.0201187967043497, 'legacy_plateau_licensed': True, 'T_u_measured': 814.7977119225493}, 'r1': {'f': 0.03613368047550933, 'sig_stat': 0.0005792932321954515, 'sig_match': 0.0014448067042765937, 'bimodality_time_weighted': 1.1376440074793444, 'legacy_plateau_licensed': True, 'T_u_measured': 805.7943856646295}}},
         note="onset zone: f is the mean of realizations 0 and 1 "
              "(task 190 D5); T_u and omega are realization 0's"),
     Correction(
@@ -1979,9 +1983,9 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.7370590864475173,
         diagnostics={"shape_class": 'coherent', "Q_het_dwell_max": 0.0023787683978496346,
                      "Q_het_longest_window": 0.00012572483284352713,
-                     "bimodality_ambient": 1.02076945900505,
-                     "ambient_path": 'de-weighted collision stream', "n_realizations": 2,
-                     "realizations": {'r0': {'f': 0.03710106153042927, 'sig_stat': 0.00018373253734445242, 'sig_match': 0.0024464279472275565, 'bimodality_ambient': 1.02076945900505, 'legacy_plateau_licensed': True, 'T_u_measured': 826.6077356768534}, 'r1': {'f': 0.035351072672937085, 'sig_stat': 0.0005092644979095818, 'sig_match': 0.002551363312951935, 'bimodality_ambient': 1.203317147001331, 'legacy_plateau_licensed': False, 'T_u_measured': 818.2157893232691}}},
+                     "bimodality_time_weighted": 1.02076945900505,
+                     "time_weighted_path": 'de-weighted collision stream', "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.03710106153042927, 'sig_stat': 0.00018373253734445242, 'sig_match': 0.0024464279472275565, 'bimodality_time_weighted': 1.02076945900505, 'legacy_plateau_licensed': True, 'T_u_measured': 826.6077356768534}, 'r1': {'f': 0.035351072672937085, 'sig_stat': 0.0005092644979095818, 'sig_match': 0.002551363312951935, 'bimodality_time_weighted': 1.203317147001331, 'legacy_plateau_licensed': False, 'T_u_measured': 818.2157893232691}}},
         note="onset zone: f is the mean of realizations 0 and 1 "
              "(task 190 D5); T_u and omega are realization 0's"),
     Correction(
@@ -1992,9 +1996,9 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.7361989232667676,
         diagnostics={"shape_class": 'coherent', "Q_het_dwell_max": 0.002283262495817024,
                      "Q_het_longest_window": 0.0005858018801777756,
-                     "bimodality_ambient": 1.1451394862971611,
-                     "ambient_path": 'de-weighted collision stream', "n_realizations": 2,
-                     "realizations": {'r0': {'f': 0.0373317919815731, 'sig_stat': 0.0008850216563193928, 'sig_match': 0.0035805843635720136, 'bimodality_ambient': 1.1451394862971611, 'legacy_plateau_licensed': True, 'T_u_measured': 827.1415276260046}, 'r1': {'f': 0.03644126933978609, 'sig_stat': 0.0004003428705960879, 'sig_match': 0.0025899014532729395, 'bimodality_ambient': 1.0187171398527868, 'legacy_plateau_licensed': True, 'T_u_measured': 833.4840371558615}}},
+                     "bimodality_time_weighted": 1.1451394862971611,
+                     "time_weighted_path": 'de-weighted collision stream', "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.0373317919815731, 'sig_stat': 0.0008850216563193928, 'sig_match': 0.0035805843635720136, 'bimodality_time_weighted': 1.1451394862971611, 'legacy_plateau_licensed': True, 'T_u_measured': 827.1415276260046}, 'r1': {'f': 0.03644126933978609, 'sig_stat': 0.0004003428705960879, 'sig_match': 0.0025899014532729395, 'bimodality_time_weighted': 1.0187171398527868, 'legacy_plateau_licensed': True, 'T_u_measured': 833.4840371558615}}},
         note="onset zone: f is the mean of realizations 0 and 1 "
              "(task 190 D5); T_u and omega are realization 0's"),
     Correction(
@@ -2005,9 +2009,9 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=0.7275317945317777,
         diagnostics={"shape_class": 'coherent', "Q_het_dwell_max": 0.002505327009658347,
                      "Q_het_longest_window": 0.0009118703480023403,
-                     "bimodality_ambient": 1.0039339907014764,
-                     "ambient_path": 'de-weighted collision stream', "n_realizations": 2,
-                     "realizations": {'r0': {'f': 0.036912118160576934, 'sig_stat': 0.0007855982376284357, 'sig_match': 0.003493413501193999, 'bimodality_ambient': 1.0039339907014764, 'legacy_plateau_licensed': True, 'T_u_measured': 847.1769987927519}, 'r1': {'f': 0.03739702014367505, 'sig_stat': 0.00020232802726000574, 'sig_match': 0.003841371106196716, 'bimodality_ambient': 1.093529151943469, 'legacy_plateau_licensed': True, 'T_u_measured': 843.9069973330701}}},
+                     "bimodality_time_weighted": 1.0039339907014764,
+                     "time_weighted_path": 'de-weighted collision stream', "n_realizations": 2,
+                     "realizations": {'r0': {'f': 0.036912118160576934, 'sig_stat': 0.0007855982376284357, 'sig_match': 0.003493413501193999, 'bimodality_time_weighted': 1.0039339907014764, 'legacy_plateau_licensed': True, 'T_u_measured': 847.1769987927519}, 'r1': {'f': 0.03739702014367505, 'sig_stat': 0.00020232802726000574, 'sig_match': 0.003841371106196716, 'bimodality_time_weighted': 1.093529151943469, 'legacy_plateau_licensed': True, 'T_u_measured': 843.9069973330701}}},
         note="onset zone: f is the mean of realizations 0 and 1 "
              "(task 190 D5); T_u and omega are realization 0's"),
 ]})
@@ -2074,8 +2078,8 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=2.6724337133220066,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.00015886974549019018,
                      "Q_het_longest_window": 3.380448297712769e-05,
-                     "bimodality_ambient": 2.4917163684559416,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 1,
+                     "bimodality_time_weighted": 2.4917163684559416,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 1,
                      "tone_minus_ou": 0.002290594991483272},
         note=_UBQ_NOTE),
     Correction(
@@ -2086,8 +2090,8 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=2.561593540284266,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.00015514937959279281,
                      "Q_het_longest_window": 1.7511622323991353e-05,
-                     "bimodality_ambient": 2.644598219492303,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 1,
+                     "bimodality_time_weighted": 2.644598219492303,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 1,
                      "tone_minus_ou": -0.0012764080178108948},
         note=_UBQ_NOTE),
     Correction(
@@ -2098,8 +2102,8 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=2.468427115338102,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0001666871340749278,
                      "Q_het_longest_window": 6.9655973501251015e-06,
-                     "bimodality_ambient": 2.717904454535219,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 1,
+                     "bimodality_time_weighted": 2.717904454535219,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 1,
                      "tone_minus_ou": 4.988259984588586e-05},
         note=_UBQ_NOTE),
     Correction(
@@ -2110,8 +2114,8 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=2.37453204195773,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.00010952647594913561,
                      "Q_het_longest_window": 7.489832564965401e-06,
-                     "bimodality_ambient": 2.82148040638605,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 1,
+                     "bimodality_time_weighted": 2.82148040638605,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 1,
                      "tone_minus_ou": 0.0004547346487548225},
         note=_UBQ_NOTE),
     Correction(
@@ -2122,8 +2126,8 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=2.2887591211702474,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.00016084603999060626,
                      "Q_het_longest_window": 3.0097817639603708e-05,
-                     "bimodality_ambient": 2.8849329952915768,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 1,
+                     "bimodality_time_weighted": 2.8849329952915768,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 1,
                      "tone_minus_ou": 0.002193495990604772},
         note=_UBQ_NOTE),
     Correction(
@@ -2134,8 +2138,8 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=2.209703886442094,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.00012212486585592487,
                      "Q_het_longest_window": 1.2343768328250564e-05,
-                     "bimodality_ambient": 2.9861165919282664,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 1,
+                     "bimodality_time_weighted": 2.9861165919282664,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 1,
                      "tone_minus_ou": 0.0002869233170031127},
         note=_UBQ_NOTE),
     Correction(
@@ -2146,8 +2150,8 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=2.1236619814582083,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.0001167254137160382,
                      "Q_het_longest_window": 3.437675389475104e-05,
-                     "bimodality_ambient": 2.943927139264568,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 1,
+                     "bimodality_time_weighted": 2.943927139264568,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 1,
                      "tone_minus_ou": 0.0010278964397458894},
         note=_UBQ_NOTE_35V),
     Correction(
@@ -2158,8 +2162,8 @@ CORRECTIONS.update({c.case: c for c in [
         omega_over_nu_drag=2.039858733601287,
         diagnostics={"shape_class": "coherent", "Q_het_dwell_max": 0.00014261156049555048,
                      "Q_het_longest_window": -8.865914084663258e-06,
-                     "bimodality_ambient": 3.0309083681176836,
-                     "ambient_path": "de-weighted collision stream", "n_realizations": 1,
+                     "bimodality_time_weighted": 3.0309083681176836,
+                     "time_weighted_path": "de-weighted collision stream", "n_realizations": 1,
                      "tone_minus_ou": 0.0007470196958068581},
         note=_UBQ_NOTE),
 ]})
@@ -2214,7 +2218,7 @@ def ion_of(case):
 # of their own: quoted as a *systematic* on tier 2, never applied as a
 # correction (that is precisely the tier-2/tier-3 distinction).
 BAND = (0.015, 0.031)
-BAND_NOTE = ("+1.5 to +3.1 % of the excess over T_gas, measured on coherent "
+BAND_NOTE = ("+1.5 to +3.1 % of the excess temperature, measured on coherent "
              "and Boltzmann-type synthetic conditions at 485 K driving "
              "(lab record, task 15). Reads -3.0 % on a CV=0.30 mixture and "
              "rises to +10-11 % on the DC drift arm near its 1050 K ceiling "
@@ -2269,19 +2273,19 @@ def measured_cases(geometry="stock", ion="BK"):
 
 
 # ---------------------------------------------------------------------------
-# The ordered-width store (lab record, task 125).
+# The chronological-width store (lab record, task 125).
 #
 # `sig_ratio` as every exogenous report gives it is the width of the internal
-# energy under *independently resampled* driving -- the i.i.d. width. It reads
+# energy under *independently resampled* driving -- the resampled width. It reads
 # 1.00 by construction wherever the driving pool's shape is reproducible, and
 # the width licence certifies it. The width the ion has under its own
-# time-ordered driving is a different quantity. It was measured with an
+# chronological driving is a different quantity. It was measured with an
 # instrument that is SIMION's own hard-sphere dynamics in the workbench's
 # potential arrays with this pipeline's internal update carried in time (the
-# ambient-pool, plain-partner convention, fired at the condition's own rate on
-# each ion's current velocity; the stepper's headline kernel cannot hold a
+# time-weighted-pool, plain-partner convention, fired at the condition's own
+# rate on each ion's current velocity; the stepper's headline kernel cannot hold a
 # trapped ion). It has no knob: its recorded-rule pool lands within 5.6 K of
-# every licence row's T_amb_E. On the same pools the exogenous estimator and
+# every licence row's T_cm. On the same pools the exogenous estimator and
 # a shuffled-ordering control read 0.97-1.00, so the per-ion ordering of the
 # driving is the whole effect, and it is present at 5 V as at 55 V.
 #
@@ -2289,18 +2293,18 @@ def measured_cases(geometry="stock", ion="BK"):
 # convention); `unc` is the three-seed SE in quadrature with the rung spread
 # (collision rate x0.7 / x1.15, span x2, four Verlet sub-steps; a rung that
 # loses ions is excluded, so an entry whose every rung lost ions carries the
-# seed SE alone). `iid` is the exogenous estimator on the run's own ambient
+# seed SE alone). `resampled` is the exogenous estimator on the run's own time-weighted
 # pool, `shuffled` the i.i.d. limit on the same machinery. An entry is
 # `accepted` when at most 0.5 % of ions reached an electrode in 2 ms, the
 # shuffled control is within 1 +/- 0.03, and the pooled-reference gates on
 # shape and position pass; otherwise it carries a `floor` (every valid rung
 # above the canonical band by 2 sigma). The reported temperatures and the
 # corrections above do not move with any of this: the ordering shifts the
-# mean by 0.3-0.8 % of the excess.
+# mean by 0.3-0.8 % of the excess temperature.
 #
 # `time_stream` (lab record, task 138): on the five conditions of the task 134
 # pilot, the same quantity read off a flight's time stream by
-# `timeseries.ordered_width_report(timestep=...)` -- the exogenous update
+# `timeseries.chronological_width_report(timestep=...)` -- the exogenous update
 # fired at the file's own rate on the time-sampled velocity, 256 replicas
 # sharing one ion's drive, pooled time-uniformly over the 6300-9500 us
 # plateau -- as the mean over the pilot's flights with its across-flight SE.
@@ -2309,7 +2313,7 @@ def measured_cases(geometry="stock", ion="BK"):
 # against 1.939 +/- 0.201 at 35 V, 2.099 against 2.069 +/- 0.25 at 50 V,
 # 1.548 against 1.546 +/- 0.206 for ubiquitin at 25 V), and at 70 V, where
 # task 125 holds only a floor, reads 2.570 against its 2.575 reading. The
-# collision stream driven one update per recorded row
+# collision stream driven one update per collision record
 # (`collision_one_update_per_row`) reads 0.04-0.12 wider: the rate-weighted
 # drive. Where a record has no `time_stream`, no pilot flight exists at the
 # condition; the time stream is the natural input to this quantity, and a
@@ -2326,80 +2330,82 @@ def measured_cases(geometry="stock", ion="BK"):
 # flights), both flights in `realizations`. All 27 runs accepted; the four zone
 # entries agree with stock, z +0.04 to +0.06. A bare name is the stock entry.
 # The hold entries carry no `time_stream`, since no hold pilot flight exists.
-ORDERED_WIDTH_SOURCE = ("lab record, task 125 (ordered width in the file's own "
+CHRONOLOGICAL_WIDTH_SOURCE = ("lab record, task 125 (chronological width in the file's own "
                         "field), results.json; hold- entries lab record, tasks "
                         "176 and 190")
-ORDERED_WIDTH_NOTE = ("sigma_u/sigma_B under each ion's own time-ordered driving, "
+CHRONOLOGICAL_WIDTH_NOTE = ("sigma_u/sigma_B under each ion's own chronological driving, "
                       "SIMION's dynamics in the workbench's field with the "
                       "exogenous update carried in time; the exogenous "
-                      "sig_ratio is the i.i.d. width, 1.00 by construction")
-ORDERED_WIDTHS = {
-    "BK-sweep-05V": {"width": 1.453, "unc": 0.065, "iid": 1.0, "shuffled": 1.0, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
-    "BK-sweep-15V": {"width": 1.731, "unc": 0.129, "iid": 1.005, "shuffled": 1.0, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "time_stream": {"width": 1.752, "unc": 0.007, "n_flights": 18, "collision_one_update_per_row": 1.872, "source": "lab record, tasks 138 and 241"}},
-    "BK-sweep-25V": {"width": 1.888, "unc": 0.178, "iid": 0.992, "shuffled": 0.995, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
-    "BK-sweep-35V": {"width": 1.997, "unc": 0.207, "iid": 0.993, "shuffled": 0.991, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "time_stream": {"width": 2.002, "unc": 0.009, "n_flights": 24, "collision_one_update_per_row": 2.117, "source": "lab record, tasks 138 and 241"}},
-    "BK-sweep-43V": {"width": 2.064, "unc": 0.229, "iid": 0.987, "shuffled": 0.986, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
-    "BK-sweep-44V": {"width": 2.072, "unc": 0.232, "iid": 0.991, "shuffled": 0.985, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
-    "BK-sweep-45V": {"width": 2.085, "unc": 0.236, "iid": 0.979, "shuffled": 0.986, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
-    "BK-sweep-46V": {"width": 2.091, "unc": 0.237, "iid": 0.988, "shuffled": 0.985, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
-    "BK-sweep-47V": {"width": 2.098, "unc": 0.246, "iid": 0.98, "shuffled": 0.985, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
-    "BK-sweep-48V": {"width": 2.112, "unc": 0.248, "iid": 0.996, "shuffled": 0.984, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
-    "BK-sweep-49V": {"width": 2.123, "unc": 0.131, "iid": 0.991, "shuffled": 0.983, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
-    "BK-sweep-50V": {"width": 2.133, "unc": 0.254, "iid": 0.988, "shuffled": 0.982, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone', "time_stream": {"width": 2.168, "unc": 0.011, "n_flights": 4, "collision_one_update_per_row": 2.248, "source": "lab record, tasks 138 and 241"}},
-    "BK-sweep-51V": {"width": 2.139, "unc": 0.145, "iid": 0.99, "shuffled": 0.984, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
-    "BK-sweep-52V": {"width": 2.159, "unc": 0.165, "iid": 0.983, "shuffled": 0.982, "accepted": False, "verdict": 'indeterminate, no accepted surrogate', "role": 'onset zone', "floor": 1.89},
-    "BK-sweep-53V": {"width": 2.169, "unc": 0.274, "iid": 0.981, "shuffled": 0.981, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
-    "BK-sweep-54V": {"width": 2.181, "unc": 0.187, "iid": 0.982, "shuffled": 0.981, "accepted": False, "verdict": 'indeterminate, no accepted surrogate', "role": 'onset zone', "floor": 1.905},
-    "BK-sweep-55V": {"width": 2.191, "unc": 0.21, "iid": 0.986, "shuffled": 0.979, "accepted": False, "verdict": 'indeterminate, no accepted surrogate', "role": 'exposed (tasks 54/56)', "floor": 1.905},
-    "BK-sweep-60V": {"width": 2.278, "unc": 0.0, "iid": 0.981, "shuffled": 0.978, "accepted": False, "verdict": 'indeterminate, no accepted surrogate', "role": 'exposed (tasks 54/56)', "floor": 1.934},
-    "BK-sweep-65V": {"width": 2.406, "unc": 0.001, "iid": 0.978, "shuffled": 0.976, "accepted": False, "verdict": 'indeterminate, no accepted surrogate', "role": 'onset zone', "floor": 1.968},
-    "BK-sweep-70V": {"width": 2.585, "unc": 0.001, "iid": 0.98, "shuffled": 0.973, "accepted": False, "verdict": 'indeterminate, no accepted surrogate', "role": 'exposed (tasks 54/56)', "floor": 2.015, "time_stream": {"width": 2.582, "unc": 0.029, "n_flights": 4, "collision_one_update_per_row": 2.591, "source": "lab record, tasks 138 and 241"}},
-    "BK-sweep-hold0": {"width": 1.629, "unc": 0.111, "iid": 0.996, "shuffled": 1.0, "accepted": True, "verdict": 'inflated, measured', "role": 'resting condition'},
-    "BK1-sweep-15V": {"width": 1.467, "unc": 0.099, "iid": 0.999, "shuffled": 1.001, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
-    "BK1-sweep-35V": {"width": 2.054, "unc": 0.479, "iid": 0.991, "shuffled": 1.001, "accepted": False, "verdict": 'indeterminate, no accepted surrogate', "role": 'measured inflated (task 56)'},
-    "BK1TW10-sweep-hold0": {"width": 1.462, "unc": 0.103, "iid": 1.001, "shuffled": 1.001, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
-    "UBQ-sweep-10V": {"width": 1.346, "unc": 0.103, "iid": 0.995, "shuffled": 0.989, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
-    "UBQ-sweep-25V": {"width": 1.576, "unc": 0.214, "iid": 0.998, "shuffled": 0.999, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)', "time_stream": {"width": 1.579, "unc": 0.002, "n_flights": 4, "collision_one_update_per_row": 1.663, "source": "lab record, tasks 138 and 241"}},
-    "UBQ-sweep-40V": {"width": 1.994, "unc": 0.469, "iid": 0.988, "shuffled": 0.993, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
+                      "sig_ratio is the resampled width, 1.00 by construction")
+CHRONOLOGICAL_WIDTHS = {
+    "BK-sweep-05V": {"width": 1.453, "unc": 0.065, "resampled": 1.0, "shuffled": 1.0, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "BK-sweep-15V": {"width": 1.731, "unc": 0.129, "resampled": 1.005, "shuffled": 1.0, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "time_stream": {"width": 1.752, "unc": 0.007, "n_flights": 18, "collision_one_update_per_row": 1.872, "source": "lab record, tasks 138 and 241"}},
+    "BK-sweep-25V": {"width": 1.888, "unc": 0.178, "resampled": 0.992, "shuffled": 0.995, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "BK-sweep-35V": {"width": 1.997, "unc": 0.207, "resampled": 0.993, "shuffled": 0.991, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "time_stream": {"width": 2.002, "unc": 0.009, "n_flights": 24, "collision_one_update_per_row": 2.117, "source": "lab record, tasks 138 and 241"}},
+    "BK-sweep-43V": {"width": 2.064, "unc": 0.229, "resampled": 0.987, "shuffled": 0.986, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
+    "BK-sweep-44V": {"width": 2.072, "unc": 0.232, "resampled": 0.991, "shuffled": 0.985, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
+    "BK-sweep-45V": {"width": 2.085, "unc": 0.236, "resampled": 0.979, "shuffled": 0.986, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
+    "BK-sweep-46V": {"width": 2.091, "unc": 0.237, "resampled": 0.988, "shuffled": 0.985, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
+    "BK-sweep-47V": {"width": 2.098, "unc": 0.246, "resampled": 0.98, "shuffled": 0.985, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
+    "BK-sweep-48V": {"width": 2.112, "unc": 0.248, "resampled": 0.996, "shuffled": 0.984, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
+    "BK-sweep-49V": {"width": 2.123, "unc": 0.131, "resampled": 0.991, "shuffled": 0.983, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
+    "BK-sweep-50V": {"width": 2.133, "unc": 0.254, "resampled": 0.988, "shuffled": 0.982, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone', "time_stream": {"width": 2.168, "unc": 0.011, "n_flights": 4, "collision_one_update_per_row": 2.248, "source": "lab record, tasks 138 and 241"}},
+    "BK-sweep-51V": {"width": 2.139, "unc": 0.145, "resampled": 0.99, "shuffled": 0.984, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
+    "BK-sweep-52V": {"width": 2.159, "unc": 0.165, "resampled": 0.983, "shuffled": 0.982, "accepted": False, "verdict": 'indeterminate, no accepted surrogate', "role": 'onset zone', "floor": 1.89},
+    "BK-sweep-53V": {"width": 2.169, "unc": 0.274, "resampled": 0.981, "shuffled": 0.981, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone'},
+    "BK-sweep-54V": {"width": 2.181, "unc": 0.187, "resampled": 0.982, "shuffled": 0.981, "accepted": False, "verdict": 'indeterminate, no accepted surrogate', "role": 'onset zone', "floor": 1.905},
+    "BK-sweep-55V": {"width": 2.191, "unc": 0.21, "resampled": 0.986, "shuffled": 0.979, "accepted": False, "verdict": 'indeterminate, no accepted surrogate', "role": 'exposed (tasks 54/56)', "floor": 1.905},
+    "BK-sweep-60V": {"width": 2.278, "unc": 0.0, "resampled": 0.981, "shuffled": 0.978, "accepted": False, "verdict": 'indeterminate, no accepted surrogate', "role": 'exposed (tasks 54/56)', "floor": 1.934},
+    "BK-sweep-65V": {"width": 2.406, "unc": 0.001, "resampled": 0.978, "shuffled": 0.976, "accepted": False, "verdict": 'indeterminate, no accepted surrogate', "role": 'onset zone', "floor": 1.968},
+    "BK-sweep-70V": {"width": 2.585, "unc": 0.001, "resampled": 0.98, "shuffled": 0.973, "accepted": False, "verdict": 'indeterminate, no accepted surrogate', "role": 'exposed (tasks 54/56)', "floor": 2.015, "time_stream": {"width": 2.582, "unc": 0.029, "n_flights": 4, "collision_one_update_per_row": 2.591, "source": "lab record, tasks 138 and 241"}},
+    "BK-sweep-hold0": {"width": 1.629, "unc": 0.111, "resampled": 0.996, "shuffled": 1.0, "accepted": True, "verdict": 'inflated, measured', "role": 'resting condition'},
+    "BK1-sweep-15V": {"width": 1.467, "unc": 0.099, "resampled": 0.999, "shuffled": 1.001, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
+    "BK1-sweep-35V": {"width": 2.054, "unc": 0.479, "resampled": 0.991, "shuffled": 1.001, "accepted": False, "verdict": 'indeterminate, no accepted surrogate', "role": 'measured inflated (task 56)'},
+    "BK1TW10-sweep-hold0": {"width": 1.462, "unc": 0.103, "resampled": 1.001, "shuffled": 1.001, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
+    "UBQ-sweep-10V": {"width": 1.346, "unc": 0.103, "resampled": 0.995, "shuffled": 0.989, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
+    "UBQ-sweep-25V": {"width": 1.576, "unc": 0.214, "resampled": 0.998, "shuffled": 0.999, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)', "time_stream": {"width": 1.579, "unc": 0.002, "n_flights": 4, "collision_one_update_per_row": 1.663, "source": "lab record, tasks 138 and 241"}},
+    "UBQ-sweep-40V": {"width": 1.994, "unc": 0.469, "resampled": 0.988, "shuffled": 0.993, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
     # The hold region (lab record, task 176).
-    "hold-BK-sweep-05V": {"width": 1.441, "unc": 0.06, "iid": 1.003, "shuffled": 1.0, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
-    "hold-BK-sweep-15V": {"width": 1.731, "unc": 0.131, "iid": 0.999, "shuffled": 0.999, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 1.731, 'unc': 0.131, 'iid': 0.996, 'shuffled': 0.999}, 'r1': {'width': 1.731, 'unc': 0.122, 'iid': 1.001, 'shuffled': 1.0}}},
-    "hold-BK-sweep-25V": {"width": 1.897, "unc": 0.186, "iid": 0.994, "shuffled": 0.996, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
-    "hold-BK-sweep-35V": {"width": 2.014, "unc": 0.219, "iid": 0.99, "shuffled": 0.991, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
-    "hold-BK-sweep-hold0": {"width": 1.624, "unc": 0.107, "iid": 1.002, "shuffled": 1.001, "accepted": True, "verdict": 'inflated, measured', "role": 'resting condition'},
-    "hold-UBQ-sweep-10V": {"width": 1.335, "unc": 0.101, "iid": 0.985, "shuffled": 0.989, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
-    "hold-UBQ-sweep-25V": {"width": 1.553, "unc": 0.2, "iid": 0.993, "shuffled": 0.998, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
-    "hold-UBQ-sweep-40V": {"width": 1.952, "unc": 0.445, "iid": 0.999, "shuffled": 0.993, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
+    "hold-BK-sweep-05V": {"width": 1.441, "unc": 0.06, "resampled": 1.003, "shuffled": 1.0, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "hold-BK-sweep-15V": {"width": 1.731, "unc": 0.131, "resampled": 0.999, "shuffled": 0.999, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 1.731, 'unc': 0.131, 'resampled': 0.996, 'shuffled': 0.999}, 'r1': {'width': 1.731, 'unc': 0.122, 'resampled': 1.001, 'shuffled': 1.0}}},
+    "hold-BK-sweep-25V": {"width": 1.897, "unc": 0.186, "resampled": 0.994, "shuffled": 0.996, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "hold-BK-sweep-35V": {"width": 2.014, "unc": 0.219, "resampled": 0.99, "shuffled": 0.991, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm'},
+    "hold-BK-sweep-hold0": {"width": 1.624, "unc": 0.107, "resampled": 1.002, "shuffled": 1.001, "accepted": True, "verdict": 'inflated, measured', "role": 'resting condition'},
+    "hold-UBQ-sweep-10V": {"width": 1.335, "unc": 0.101, "resampled": 0.985, "shuffled": 0.989, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
+    "hold-UBQ-sweep-25V": {"width": 1.553, "unc": 0.2, "resampled": 0.993, "shuffled": 0.998, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
+    "hold-UBQ-sweep-40V": {"width": 1.952, "unc": 0.445, "resampled": 0.999, "shuffled": 0.993, "accepted": True, "verdict": 'inflated, measured', "role": 'measured inflated (task 56)'},
     # The kinetics ladder on the hold region (lab record, task 190): every rung task 176 did
     # not measure. One rule wherever a rung has two flights (15, 20 and 23-46 V; 43-46 V lab
     # record, task 190, the rest lab record, task 234): the mean of realizations 0 and 1, the
     # larger single-flight bar (the rate rungs are common-mode between flights), both in
     # `realizations`. At 25 and 35 V the width above (lab record, task 171) is already one
     # replay drawing its ions from both flights, and stands. 5 V and rest have one flight.
-    "hold-BK-sweep-20V": {"width": 1.824, "unc": 0.161, "iid": 0.995, "shuffled": 0.997, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 1.823, 'unc': 0.158, 'iid': 0.997, 'shuffled': 0.997}, 'r1': {'width': 1.826, 'unc': 0.161, 'iid': 0.994, 'shuffled': 0.997}}},
-    "hold-BK-sweep-23V": {"width": 1.866, "unc": 0.175, "iid": 0.993, "shuffled": 0.996, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 1.867, 'unc': 0.175, 'iid': 0.989, 'shuffled': 0.996}, 'r1': {'width': 1.866, 'unc': 0.172, 'iid': 0.997, 'shuffled': 0.996}}},
-    "hold-BK-sweep-24V": {"width": 1.882, "unc": 0.182, "iid": 0.994, "shuffled": 0.996, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 1.883, 'unc': 0.182, 'iid': 0.991, 'shuffled': 0.995}, 'r1': {'width': 1.881, 'unc': 0.176, 'iid': 0.997, 'shuffled': 0.997}}},
-    "hold-BK-sweep-26V": {"width": 1.907, "unc": 0.187, "iid": 0.995, "shuffled": 0.994, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 1.906, 'unc': 0.178, 'iid': 0.998, 'shuffled': 0.994}, 'r1': {'width': 1.909, 'unc': 0.187, 'iid': 0.993, 'shuffled': 0.995}}},
-    "hold-BK-sweep-27V": {"width": 1.92, "unc": 0.193, "iid": 0.99, "shuffled": 0.994, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 1.922, 'unc': 0.192, 'iid': 0.99, 'shuffled': 0.994}, 'r1': {'width': 1.917, 'unc': 0.193, 'iid': 0.99, 'shuffled': 0.995}}},
-    "hold-BK-sweep-28V": {"width": 1.935, "unc": 0.196, "iid": 0.993, "shuffled": 0.994, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 1.933, 'unc': 0.196, 'iid': 0.99, 'shuffled': 0.994}, 'r1': {'width': 1.937, 'unc': 0.195, 'iid': 0.997, 'shuffled': 0.993}}},
-    "hold-BK-sweep-29V": {"width": 1.945, "unc": 0.197, "iid": 0.991, "shuffled": 0.993, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 1.947, 'unc': 0.193, 'iid': 0.986, 'shuffled': 0.994}, 'r1': {'width': 1.943, 'unc': 0.197, 'iid': 0.996, 'shuffled': 0.992}}},
-    "hold-BK-sweep-30V": {"width": 1.959, "unc": 0.205, "iid": 0.997, "shuffled": 0.992, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 1.96, 'unc': 0.202, 'iid': 0.998, 'shuffled': 0.993}, 'r1': {'width': 1.959, 'unc': 0.205, 'iid': 0.995, 'shuffled': 0.992}}},
-    "hold-BK-sweep-31V": {"width": 1.969, "unc": 0.207, "iid": 0.992, "shuffled": 0.993, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 1.969, 'unc': 0.207, 'iid': 0.99, 'shuffled': 0.993}, 'r1': {'width': 1.969, 'unc': 0.204, 'iid': 0.995, 'shuffled': 0.992}}},
-    "hold-BK-sweep-32V": {"width": 1.978, "unc": 0.21, "iid": 0.992, "shuffled": 0.992, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 1.978, 'unc': 0.208, 'iid': 0.991, 'shuffled': 0.991}, 'r1': {'width': 1.978, 'unc': 0.21, 'iid': 0.993, 'shuffled': 0.992}}},
-    "hold-BK-sweep-33V": {"width": 1.99, "unc": 0.21, "iid": 0.989, "shuffled": 0.991, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 1.99, 'unc': 0.208, 'iid': 0.989, 'shuffled': 0.992}, 'r1': {'width': 1.99, 'unc': 0.21, 'iid': 0.988, 'shuffled': 0.991}}},
-    "hold-BK-sweep-34V": {"width": 2.003, "unc": 0.217, "iid": 0.99, "shuffled": 0.991, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 2.002, 'unc': 0.213, 'iid': 0.996, 'shuffled': 0.991}, 'r1': {'width': 2.004, 'unc': 0.217, 'iid': 0.984, 'shuffled': 0.99}}},
-    "hold-BK-sweep-36V": {"width": 2.019, "unc": 0.214, "iid": 0.991, "shuffled": 0.99, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 2.021, 'unc': 0.214, 'iid': 0.995, 'shuffled': 0.991}, 'r1': {'width': 2.018, 'unc': 0.213, 'iid': 0.987, 'shuffled': 0.989}}},
-    "hold-BK-sweep-37V": {"width": 2.027, "unc": 0.221, "iid": 0.993, "shuffled": 0.989, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 2.029, 'unc': 0.221, 'iid': 0.996, 'shuffled': 0.989}, 'r1': {'width': 2.024, 'unc': 0.217, 'iid': 0.99, 'shuffled': 0.989}}},
-    "hold-BK-sweep-38V": {"width": 2.039, "unc": 0.225, "iid": 0.988, "shuffled": 0.988, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 2.039, 'unc': 0.225, 'iid': 0.985, 'shuffled': 0.988}, 'r1': {'width': 2.038, 'unc': 0.224, 'iid': 0.992, 'shuffled': 0.988}}},
-    "hold-BK-sweep-39V": {"width": 2.047, "unc": 0.226, "iid": 0.991, "shuffled": 0.988, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm (by replication)', "realizations": {'r0': {'width': 2.047, 'unc': 0.225, 'iid': 0.991, 'shuffled': 0.988}, 'r1': {'width': 2.047, 'unc': 0.226, 'iid': 0.99, 'shuffled': 0.988}}},
-    "hold-BK-sweep-40V": {"width": 2.054, "unc": 0.226, "iid": 0.986, "shuffled": 0.988, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 2.054, 'unc': 0.225, 'iid': 0.991, 'shuffled': 0.988}, 'r1': {'width': 2.053, 'unc': 0.226, 'iid': 0.981, 'shuffled': 0.988}}},
-    "hold-BK-sweep-41V": {"width": 2.064, "unc": 0.232, "iid": 0.984, "shuffled": 0.988, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 2.065, 'unc': 0.232, 'iid': 0.982, 'shuffled': 0.989}, 'r1': {'width': 2.062, 'unc': 0.229, 'iid': 0.986, 'shuffled': 0.987}}},
-    "hold-BK-sweep-42V": {"width": 2.073, "unc": 0.234, "iid": 0.991, "shuffled": 0.987, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 2.076, 'unc': 0.232, 'iid': 0.998, 'shuffled': 0.986}, 'r1': {'width': 2.071, 'unc': 0.234, 'iid': 0.985, 'shuffled': 0.988}}},
-    "hold-BK-sweep-43V": {"width": 2.084, "unc": 0.239, "iid": 0.987, "shuffled": 0.986, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone', "realizations": {'r0': {'width': 2.085, 'unc': 0.096, 'iid': 0.984, 'shuffled': 0.986}, 'r1': {'width': 2.083, 'unc': 0.239, 'iid': 0.99, 'shuffled': 0.987}}},
-    "hold-BK-sweep-44V": {"width": 2.091, "unc": 0.24, "iid": 0.984, "shuffled": 0.986, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone', "realizations": {'r0': {'width': 2.093, 'unc': 0.24, 'iid': 0.985, 'shuffled': 0.985}, 'r1': {'width': 2.089, 'unc': 0.236, 'iid': 0.983, 'shuffled': 0.986}}},
-    "hold-BK-sweep-45V": {"width": 2.099, "unc": 0.241, "iid": 0.986, "shuffled": 0.984, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone', "realizations": {'r0': {'width': 2.096, 'unc': 0.241, 'iid': 0.991, 'shuffled': 0.984}, 'r1': {'width': 2.103, 'unc': 0.24, 'iid': 0.981, 'shuffled': 0.984}}},
-    "hold-BK-sweep-46V": {"width": 2.111, "unc": 0.244, "iid": 0.986, "shuffled": 0.985, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone', "realizations": {'r0': {'width': 2.108, 'unc': 0.242, 'iid': 0.991, 'shuffled': 0.985}, 'r1': {'width': 2.113, 'unc': 0.244, 'iid': 0.982, 'shuffled': 0.985}}},
+    "hold-BK-sweep-20V": {"width": 1.824, "unc": 0.161, "resampled": 0.995, "shuffled": 0.997, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 1.823, 'unc': 0.158, 'resampled': 0.997, 'shuffled': 0.997}, 'r1': {'width': 1.826, 'unc': 0.161, 'resampled': 0.994, 'shuffled': 0.997}}},
+    "hold-BK-sweep-23V": {"width": 1.866, "unc": 0.175, "resampled": 0.993, "shuffled": 0.996, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 1.867, 'unc': 0.175, 'resampled': 0.989, 'shuffled': 0.996}, 'r1': {'width': 1.866, 'unc': 0.172, 'resampled': 0.997, 'shuffled': 0.996}}},
+    "hold-BK-sweep-24V": {"width": 1.882, "unc": 0.182, "resampled": 0.994, "shuffled": 0.996, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 1.883, 'unc': 0.182, 'resampled': 0.991, 'shuffled': 0.995}, 'r1': {'width': 1.881, 'unc': 0.176, 'resampled': 0.997, 'shuffled': 0.997}}},
+    "hold-BK-sweep-26V": {"width": 1.907, "unc": 0.187, "resampled": 0.995, "shuffled": 0.994, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 1.906, 'unc': 0.178, 'resampled': 0.998, 'shuffled': 0.994}, 'r1': {'width': 1.909, 'unc': 0.187, 'resampled': 0.993, 'shuffled': 0.995}}},
+    "hold-BK-sweep-27V": {"width": 1.92, "unc": 0.193, "resampled": 0.99, "shuffled": 0.994, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 1.922, 'unc': 0.192, 'resampled': 0.99, 'shuffled': 0.994}, 'r1': {'width': 1.917, 'unc': 0.193, 'resampled': 0.99, 'shuffled': 0.995}}},
+    "hold-BK-sweep-28V": {"width": 1.935, "unc": 0.196, "resampled": 0.993, "shuffled": 0.994, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 1.933, 'unc': 0.196, 'resampled': 0.99, 'shuffled': 0.994}, 'r1': {'width': 1.937, 'unc': 0.195, 'resampled': 0.997, 'shuffled': 0.993}}},
+    "hold-BK-sweep-29V": {"width": 1.945, "unc": 0.197, "resampled": 0.991, "shuffled": 0.993, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 1.947, 'unc': 0.193, 'resampled': 0.986, 'shuffled': 0.994}, 'r1': {'width': 1.943, 'unc': 0.197, 'resampled': 0.996, 'shuffled': 0.992}}},
+    "hold-BK-sweep-30V": {"width": 1.959, "unc": 0.205, "resampled": 0.997, "shuffled": 0.992, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 1.96, 'unc': 0.202, 'resampled': 0.998, 'shuffled': 0.993}, 'r1': {'width': 1.959, 'unc': 0.205, 'resampled': 0.995, 'shuffled': 0.992}}},
+    "hold-BK-sweep-31V": {"width": 1.969, "unc": 0.207, "resampled": 0.992, "shuffled": 0.993, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 1.969, 'unc': 0.207, 'resampled': 0.99, 'shuffled': 0.993}, 'r1': {'width': 1.969, 'unc': 0.204, 'resampled': 0.995, 'shuffled': 0.992}}},
+    "hold-BK-sweep-32V": {"width": 1.978, "unc": 0.21, "resampled": 0.992, "shuffled": 0.992, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 1.978, 'unc': 0.208, 'resampled': 0.991, 'shuffled': 0.991}, 'r1': {'width': 1.978, 'unc': 0.21, 'resampled': 0.993, 'shuffled': 0.992}}},
+    "hold-BK-sweep-33V": {"width": 1.99, "unc": 0.21, "resampled": 0.989, "shuffled": 0.991, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 1.99, 'unc': 0.208, 'resampled': 0.989, 'shuffled': 0.992}, 'r1': {'width': 1.99, 'unc': 0.21, 'resampled': 0.988, 'shuffled': 0.991}}},
+    "hold-BK-sweep-34V": {"width": 2.003, "unc": 0.217, "resampled": 0.99, "shuffled": 0.991, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 2.002, 'unc': 0.213, 'resampled': 0.996, 'shuffled': 0.991}, 'r1': {'width': 2.004, 'unc': 0.217, 'resampled': 0.984, 'shuffled': 0.99}}},
+    "hold-BK-sweep-36V": {"width": 2.019, "unc": 0.214, "resampled": 0.991, "shuffled": 0.99, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 2.021, 'unc': 0.214, 'resampled': 0.995, 'shuffled': 0.991}, 'r1': {'width': 2.018, 'unc': 0.213, 'resampled': 0.987, 'shuffled': 0.989}}},
+    "hold-BK-sweep-37V": {"width": 2.027, "unc": 0.221, "resampled": 0.993, "shuffled": 0.989, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 2.029, 'unc': 0.221, 'resampled': 0.996, 'shuffled': 0.989}, 'r1': {'width': 2.024, 'unc': 0.217, 'resampled': 0.99, 'shuffled': 0.989}}},
+    "hold-BK-sweep-38V": {"width": 2.039, "unc": 0.225, "resampled": 0.988, "shuffled": 0.988, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 2.039, 'unc': 0.225, 'resampled': 0.985, 'shuffled': 0.988}, 'r1': {'width': 2.038, 'unc': 0.224, 'resampled': 0.992, 'shuffled': 0.988}}},
+    "hold-BK-sweep-39V": {"width": 2.047, "unc": 0.226, "resampled": 0.991, "shuffled": 0.988, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm (by replication)', "realizations": {'r0': {'width': 2.047, 'unc': 0.225, 'resampled': 0.991, 'shuffled': 0.988}, 'r1': {'width': 2.047, 'unc': 0.226, 'resampled': 0.99, 'shuffled': 0.988}}},
+    "hold-BK-sweep-40V": {"width": 2.054, "unc": 0.226, "resampled": 0.986, "shuffled": 0.988, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 2.054, 'unc': 0.225, 'resampled': 0.991, 'shuffled': 0.988}, 'r1': {'width': 2.053, 'unc': 0.226, 'resampled': 0.981, 'shuffled': 0.988}}},
+    "hold-BK-sweep-41V": {"width": 2.064, "unc": 0.232, "resampled": 0.984, "shuffled": 0.988, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 2.065, 'unc': 0.232, 'resampled': 0.982, 'shuffled': 0.989}, 'r1': {'width': 2.062, 'unc': 0.229, 'resampled': 0.986, 'shuffled': 0.987}}},
+    "hold-BK-sweep-42V": {"width": 2.073, "unc": 0.234, "resampled": 0.991, "shuffled": 0.987, "accepted": True, "verdict": 'inflated, measured', "role": 'licensed arm', "realizations": {'r0': {'width': 2.076, 'unc': 0.232, 'resampled': 0.998, 'shuffled': 0.986}, 'r1': {'width': 2.071, 'unc': 0.234, 'resampled': 0.985, 'shuffled': 0.988}}},
+    "hold-BK-sweep-43V": {"width": 2.084, "unc": 0.239, "resampled": 0.987, "shuffled": 0.986, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone', "realizations": {'r0': {'width': 2.085, 'unc': 0.096, 'resampled': 0.984, 'shuffled': 0.986}, 'r1': {'width': 2.083, 'unc': 0.239, 'resampled': 0.99, 'shuffled': 0.987}}},
+    "hold-BK-sweep-44V": {"width": 2.091, "unc": 0.24, "resampled": 0.984, "shuffled": 0.986, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone', "realizations": {'r0': {'width': 2.093, 'unc': 0.24, 'resampled': 0.985, 'shuffled': 0.985}, 'r1': {'width': 2.089, 'unc': 0.236, 'resampled': 0.983, 'shuffled': 0.986}}},
+    "hold-BK-sweep-45V": {"width": 2.099, "unc": 0.241, "resampled": 0.986, "shuffled": 0.984, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone', "realizations": {'r0': {'width': 2.096, 'unc': 0.241, 'resampled': 0.991, 'shuffled': 0.984}, 'r1': {'width': 2.103, 'unc': 0.24, 'resampled': 0.981, 'shuffled': 0.984}}},
+    "hold-BK-sweep-46V": {"width": 2.111, "unc": 0.244, "resampled": 0.986, "shuffled": 0.985, "accepted": True, "verdict": 'inflated, measured', "role": 'onset zone', "realizations": {'r0': {'width': 2.108, 'unc': 0.242, 'resampled': 0.991, 'shuffled': 0.985}, 'r1': {'width': 2.113, 'unc': 0.244, 'resampled': 0.982, 'shuffled': 0.985}}},
 }
+CHRONOLOGICAL_WIDTHS = {k: renamed(e, WidthEntry)
+                        for k, e in CHRONOLOGICAL_WIDTHS.items()}
 
 # The bar, split (lab record, task 196; ruled 2026-12-22). `unc` above is the move
 # of the width under the rate x0.7 rung, which scales the hard-sphere translation
@@ -2407,7 +2413,7 @@ ORDERED_WIDTHS = {
 # on the archived flights themselves with common random numbers: `coupling` is
 # the width's move with the internal coupling at x0.7 and x1.1 and translation
 # untouched, `translation` its move with translation at x0.7 and x1.15 and the
-# coupling at stock (`ORDERED_WIDTH_SPLIT_SCALES`). `unc` stays the measured
+# coupling at stock (`CHRONOLOGICAL_WIDTH_SPLIT_SCALES`). `unc` stays the measured
 # combined move. The two parts do not add exactly: at x0.7 their sum, taken in
 # ln(width^2 - 1), is 8 to 15 % short of the combined move. For 2+ bradykinin
 # the coupling's x0.7 move is 73 to 83 % of `unc`; for 6+ ubiquitin translation
@@ -2415,8 +2421,8 @@ ORDERED_WIDTHS = {
 # at 43 V, where its x0.7 rung lost ions and realization 1 (whose bar is the one
 # stored) is read. `None`: the rung lost ions and was not flown. The stock
 # entries carry no split.
-ORDERED_WIDTH_SPLIT_SCALES = {"coupling": (0.7, 1.1), "translation": (0.7, 1.15)}
-ORDERED_WIDTH_SPLIT = {
+CHRONOLOGICAL_WIDTH_SPLIT_SCALES = {"coupling": (0.7, 1.1), "translation": (0.7, 1.15)}
+CHRONOLOGICAL_WIDTH_SPLIT = {
     "hold-BK-sweep-05V": {"coupling": (-0.047, 0.014), "translation": (-0.007, 0.014)},
     "hold-BK-sweep-15V": {"coupling": (-0.096, 0.03), "translation": (-0.026, 0.007)},
     "hold-BK-sweep-25V": {"coupling": (-0.137, 0.044), "translation": (-0.026, 0.01)},
@@ -2449,8 +2455,8 @@ ORDERED_WIDTH_SPLIT = {
     "hold-BK-sweep-46V": {"coupling": (-0.202, 0.065), "translation": (-0.012, 0.008)},
     "hold-BK-sweep-43V": {"coupling": (-0.193, 0.062), "translation": (-0.017, 0.006)},
 }
-for _k, _s in ORDERED_WIDTH_SPLIT.items():
-    ORDERED_WIDTHS[_k]["split"] = _s
+for _k, _s in CHRONOLOGICAL_WIDTH_SPLIT.items():
+    CHRONOLOGICAL_WIDTHS[_k]["split"] = _s
 
 
 # The bracket on the internal coupling (lab record, task 239; ruled 2026-12-22).
@@ -2467,7 +2473,7 @@ for _k, _s in ORDERED_WIDTH_SPLIT.items():
 # `coupling` the width's move at each. Realizations as in the split. For 2+
 # bradykinin the upper move is 0.81 to 0.97 of `unc`, for 6+ ubiquitin 0.46 to
 # 0.67. `unc` and the split are unchanged.
-ORDERED_WIDTH_BRACKET = {
+CHRONOLOGICAL_WIDTH_BRACKET = {
     "hold-BK-sweep-05V": {"scales": (0.7, 1.348), "coupling": (-0.047, 0.05)},
     "hold-BK-sweep-15V": {"scales": (0.7, 1.359), "coupling": (-0.096, 0.108)},
     "hold-BK-sweep-25V": {"scales": (0.7, 1.366), "coupling": (-0.137, 0.157)},
@@ -2500,43 +2506,43 @@ ORDERED_WIDTH_BRACKET = {
     "hold-BK-sweep-46V": {"scales": (0.7, 1.372), "coupling": (-0.202, 0.237)},
     "hold-BK-sweep-43V": {"scales": (0.7, 1.372), "coupling": (-0.193, 0.226)},
 }
-for _k, _s in ORDERED_WIDTH_BRACKET.items():
-    ORDERED_WIDTHS[_k]["bracket"] = _s
+for _k, _s in CHRONOLOGICAL_WIDTH_BRACKET.items():
+    CHRONOLOGICAL_WIDTHS[_k]["bracket"] = _s
 
 
-def ordered_width(case, default=None):
-    """The measured ordered width for a case name, or `default` if unmeasured.
+def chronological_width(case, default=None):
+    """The measured chronological width for a case name, or `default` if unmeasured.
 
     An accepted entry carries `width` and `unc`; one that is not accepted
     carries the same numbers as a reading and a `floor`, and its `verdict`
-    says so. The exogenous `sig_ratio` for the same condition is the i.i.d.
-    width, which `iid` records from the same run.
+    says so. The exogenous `sig_ratio` for the same condition is the
+    resampled width, which `resampled` records from the same run.
 
     A hold entry also carries `split`: the bar's two parts, the width's move
     with the internal coupling scaled alone and with translation scaled alone
-    (`ORDERED_WIDTH_SPLIT`; lab record, task 196). `unc` is their measured
+    (`CHRONOLOGICAL_WIDTH_SPLIT`; lab record, task 196). `unc` is their measured
     combination, not their sum.
 
     It carries `bracket` too: the range over which the internal coupling may
     differ from the model's value, x0.7 to full translational accommodation
     (`scales`), and the width's move at each edge (`coupling`), both flown
-    (`ORDERED_WIDTH_BRACKET`; lab record, task 239).
+    (`CHRONOLOGICAL_WIDTH_BRACKET`; lab record, task 239).
 
     A bare name is the stock geometry's entry; a `hold-` name is the hold
     region's (lab record, tasks 176 and 190), measured for 2+ bradykinin at
     5, 15 and 20-46 V (the kinetics ladder, the onset zone's 43-46 V at the
     mean of two realizations), the resting condition and ubiquitin's three.
-    **A hold name outside those returns `default`, never a stock width**; `ORDERED_WIDTH_NOT_MEASURED`
-    says why.
+    **A hold name outside those returns `default`, never a stock width**;
+    `CHRONOLOGICAL_WIDTH_NOT_MEASURED` says why.
     """
-    return ORDERED_WIDTHS.get(case, default)
+    return CHRONOLOGICAL_WIDTHS.get(case, default)
 
 
-# Geometries whose ordered widths are measured only in part, and what a row
+# Geometries whose chronological widths are measured only in part, and what a row
 # outside the measured cases says instead of a width (lab record, task 171
 # adopted the hold region's temperatures first; task 176 measured eight cases,
 # task 190 the rest of the kinetics ladder).
-ORDERED_WIDTH_NOT_MEASURED = {
+CHRONOLOGICAL_WIDTH_NOT_MEASURED = {
     "hold": "not measured on the hold region for the onset zone above 46 V, "
             "the exposed cases and the 1+ sets (lab record, tasks 176 and "
             "190); the stock width is not quoted",
@@ -2559,7 +2565,7 @@ ORDERED_WIDTH_NOT_MEASURED = {
 #     warning fires an order of magnitude below the lower edge, at the
 #     longest window measured (`Q_HET_WARN_MAX`). Whether the spectrum decays
 #     is reported (`Q_het_decays`) and triggers nothing.
-#   * the drive-axis bimodality of the *ambient* pool -- `Q_het` is blind to
+#   * the drive-axis bimodality of the *time-weighted* pool -- `Q_het` is blind to
 #     internal energy following the drive period itself (the half-difference
 #     noise estimator books sub-window variation as noise), and the model
 #     structure that produces that following also produces a bimodal driven
@@ -2644,10 +2650,10 @@ def bimodality(v_comp, n_bins=61, ticks=None):
     return float(h.max() / centre) if centre > 0 else float("inf")
 
 
-def _ambient_T_block(v, w, m_da, rng, n_blocks, n_boot):
-    """`T_amb_E` of a weighted pool and its contiguous-block bootstrap sd.
+def _time_weighted_T_block(v, w, m_da, rng, n_blocks, n_boot):
+    """`T_cm` of a weighted pool and its contiguous-block bootstrap sd.
 
-    -> (T_amb_E, sd, v2_amb). Rows are one long trajectory, so blocks of
+    -> (T_cm, sd, v2_amb). Rows are one long trajectory, so blocks of
     rows, never i.i.d. rows; on a time stream the blocks are blocks of time
     (its rows are equally spaced), on a collision stream blocks of events.
     """
@@ -2655,7 +2661,7 @@ def _ambient_T_block(v, w, m_da, rng, n_blocks, n_boot):
     mu = mi * MG / (mi + MG)
     v2 = np.einsum("ij,ij->i", v, v)
     v2_amb = float(np.average(v2, weights=w))
-    T_amb_E = mu * (v2_amb + 3.0 * KB * T_GAS / MG) / (3.0 * KB)
+    T_cm = mu * (v2_amb + 3.0 * KB * T_GAS / MG) / (3.0 * KB)
     idx = np.array_split(np.arange(v2.size), n_blocks)
     sw = np.array([w[i].sum() for i in idx])
     swv = np.array([(w[i] * v2[i]).sum() for i in idx])
@@ -2664,18 +2670,18 @@ def _ambient_T_block(v, w, m_da, rng, n_blocks, n_boot):
         pick = rng.integers(0, n_blocks, n_blocks)
         v2m = swv[pick].sum() / sw[pick].sum()
         draws[b] = mu * (v2m + 3.0 * KB * T_GAS / MG) / (3.0 * KB)
-    return float(T_amb_E), float(np.std(draws, ddof=1)), v2_amb
+    return float(T_cm), float(np.std(draws, ddof=1)), v2_amb
 
 
 #: Keys of the pre-change condition record that now sit in its
 #: `diagnostics` block (lab record, task 231).
 MOVED_TO_DIAGNOSTICS = ("Q_het_dwell_max", "Q_het_longest_window",
-                        "bimodality_ambient", "bimodality_recorded",
-                        "bimodality_undetermined", "ambient_path",
+                        "bimodality_time_weighted", "bimodality_recorded",
+                        "bimodality_undetermined", "time_weighted_path",
                         "drive_axis")
 
 
-class ConditionRecord(dict):
+class ConditionRecord(Record):
     """`diagnose_condition`'s record: a plain dict, except that asking for a
     retired licence key (`licensed`, `reasons`, `gates`, `verdict`) raises
     `LicenceRetiredError`, and a key that moved into the `diagnostics` block
@@ -2686,25 +2692,28 @@ class ConditionRecord(dict):
     def __getitem__(self, key):
         if key in self._RETIRED and not dict.__contains__(self, key):
             raise _retired(key)
-        if key in MOVED_TO_DIAGNOSTICS and not dict.__contains__(self, key):
+        new = self.ALIASES.get(key, key)
+        if new in MOVED_TO_DIAGNOSTICS and not dict.__contains__(self, new):
             raise KeyError("{!r} moved to record['diagnostics'][{!r}] (lab "
-                           "record, task 231)".format(key, key))
+                           "record, task 231)".format(key, new))
         return dict.__getitem__(self, key)
 
     def get(self, key, default=None):
         if key in self._RETIRED and not dict.__contains__(self, key):
             raise _retired(key)
-        return dict.get(self, key, default)
+        return Record.get(self, key, default)
 
 
 def diagnostics_of(record):
     """The `diagnostics` block of a condition record, store entry or
     sidecar: the block itself where there is one, else a pre-change licence
-    record read through `legacy_diagnostics` (archived records still load)."""
+    record read through `legacy_diagnostics` (archived records still load,
+    whichever names their keys were written under)."""
     if isinstance(record, Correction):
         return record.diagnostics
     if "diagnostics" in record:
-        return record["diagnostics"]
+        block = record["diagnostics"]
+        return block if isinstance(block, Record) else renamed(block)
     return legacy_diagnostics(record)
 
 
@@ -2729,24 +2738,24 @@ def diagnose_condition(v_ion, tof, m_da, rng, T_u_est=None, drive_axis=1,
 
     `timestep` (lab record, task 138): the flight's time stream over the
     same window, `(v, tof, ticks)` as `pyrometer.data.Flight.timestep`
-    carries it, or None for a file without a companion. The ambient readings
-    -- the target `T_amb_E` with its sd, and the drive-axis bimodality --
+    carries it, or None for a file without a companion. The time-weighted readings
+    -- the target `T_cm` with its sd, and the drive-axis bimodality --
     read the time stream when it is given (a plain `ticks`-weighted mean) and
-    the de-weighted collision rows otherwise (`physics.ambient_weights`; the
-    bimodality on the `physics.ambient_pool` resample, as every stored value
-    was read); `diagnostics["ambient_path"]` says which. The shape statistics,
+    the de-weighted collision records otherwise (`physics.time_weights`; the
+    bimodality on the `physics.time_weighted_pool` resample, as every stored value
+    was read); `diagnostics["time_weighted_path"]` says which. The shape statistics,
     `Q_het`, the event rate and the placement stay on the recorded pool on
     both paths.
 
-    Returns a `ConditionRecord`: the drive-matching target (`T_amb_E` with
+    Returns a `ConditionRecord`: the drive-matching target (`T_cm` with
     its contiguous-block bootstrap sd), the placement, the `Q_het` spectrum,
     a `diagnostics` block (shape class, `Q_het` at the dwell windows and
-    whether it decays, the drive-axis bimodality on the ambient and recorded
-    pools, `bimodality_undetermined`, the span, the ambient path, the drive
+    whether it decays, the drive-axis bimodality on the time-weighted and recorded
+    pools, `bimodality_undetermined`, the span, the time-weighted path, the drive
     axis) and `warning`, `diagnostics_warning`'s sentence or None. Nothing in
     it gates (lab record, task 230). The shape statistics are taken on the
     recorded pool, where the metric's Maxwellian null cancels the recording
-    bias; the temperature target is taken on the ambient pool, where it
+    bias; the temperature target is taken on the time-weighted pool, where it
     must be. (Until lab record, task 231 this was `license_condition`.)
     """
     from . import metric, physics
@@ -2758,12 +2767,12 @@ def diagnose_condition(v_ion, tof, m_da, rng, T_u_est=None, drive_axis=1,
     shape_class = metric.classify(rec)
     spectrum = metric.heterogeneity_spectrum(v_ion, tof, taus_us)
 
-    v_pool, w, path = physics.ambient_source(v_ion, timestep)
-    T_amb_E, sd_T_amb_E, v2_amb = _ambient_T_block(v_pool, w, m_da, rng,
-                                                    n_blocks, n_boot)
+    v_pool, w, path = physics.time_weighted_source(v_ion, timestep)
+    T_cm, sd_T_cm, v2_amb = _time_weighted_T_block(v_pool, w, m_da, rng,
+                                                   n_blocks, n_boot)
     bim_rec = bimodality(v_ion[:, drive_axis])
     if timestep is None:
-        v_amb, diag = physics.ambient_pool(v_ion, rng)
+        v_amb, diag = physics.time_weighted_pool(v_ion, rng)
         bim_amb = bimodality(v_amb[:, drive_axis])
         ess_frac = diag["ess_frac"]
     else:
@@ -2777,7 +2786,7 @@ def diagnose_condition(v_ion, tof, m_da, rng, T_u_est=None, drive_axis=1,
     nu_coll = v_ion.shape[0] / span_s / max(int(n_ions), 1) if span_s > 0 \
         else float("nan")
     speed = np.sqrt(v2)
-    T_pa = T_amb_E if T_u_est is None else float(T_u_est)
+    T_pa = T_cm if T_u_est is None else float(T_u_est)
     ma = pseudoatom_mass_n2(np.full(speed.shape, T_pa), speed) * DA
     gamma = float(np.mean(2.0 * ma * MG / ((ma + MG) * mi)))
     nu_drag = gamma * nu_coll
@@ -2791,26 +2800,26 @@ def diagnose_condition(v_ion, tof, m_da, rng, T_u_est=None, drive_axis=1,
 
     span_eval_us = span_s * 1e6
     spans_floor = bool(span_eval_us >= BIMODALITY_MIN_SPAN_US - 1e-6)
-    diagnostics = {
+    diagnostics = Record({
         "shape_class": shape_class,
         "Q_het_dwell": [{"tau_us": float(s["tau_us"]),
                          "Q_het": float(s["Q_het"])} for s in dwell],
         "Q_het_dwell_max": q_dwell_max,
         "Q_het_longest_window": q_longest,
         "Q_het_decays": q_decays,
-        "bimodality_ambient": bim_amb,
+        "bimodality_time_weighted": bim_amb,
         "bimodality_recorded": bim_rec,
         "bimodality_undetermined": not spans_floor,
         "span_us": float(span_eval_us),
-        "ambient_path": path,
+        "time_weighted_path": path,
         "drive_axis": int(drive_axis),
-    }
+    })
     return ConditionRecord(
         n_events=int(v_ion.shape[0]), span_us=float(span_eval_us),
         Q_het_spectrum=spectrum,
-        T_amb_E=float(T_amb_E), sd_T_amb_E=sd_T_amb_E,
+        T_cm=float(T_cm), sd_T_cm=sd_T_cm,
         v2_amb=v2_amb, ess_frac=float(ess_frac),
-        n_ambient_rows=int(v_pool.shape[0]),
+        n_time_weighted_rows=int(v_pool.shape[0]),
         nu_coll_s=float(nu_coll), gamma_drag=gamma,
         nu_drag_s=float(nu_drag), omega_rad_s=omega_rad_s,
         omega_over_nu_drag=ratio,
@@ -2824,22 +2833,22 @@ def nu_ref_from_rate(nu_coll_s, v_ion, T_gas=T_GAS, weights=None):
 
     `run()` sets hazard(v) = C * mean_rel_speed(|v|) with C = nu_ref / mrs0
     (its rate-normalisation block), and a condition's recorded per-ion event
-    rate is the ambient time average of that hazard, so
+    rate is the time average of that hazard, so
 
         nu_ref = nu_coll_s * mrs0 / <mean_rel_speed(|v|)>_amb
 
-    with the ambient mean taken under `physics.ambient_weights` on the
+    with the time average taken under `physics.time_weights` on the
     recorded pool `v_ion` (which makes it the harmonic mean of the recorded
     per-event rates -- exactly the inversion of the recording rule), or,
     given `weights`, as a plain weighted mean over `v_ion`: pass a flight's
-    time stream as `v_ion` with its `ticks` as `weights` and the ambient
+    time stream as `v_ion` with its `ticks` as `weights` and the
     mean is the time average read directly (lab record, task 138). The rate
     `nu_coll_s` is events per second **per ion**, from the collision file's
     row count on either path.
     """
     from . import physics
     v_ion = np.asarray(v_ion)
-    w = (physics.ambient_weights(v_ion, T_gas) if weights is None
+    w = (physics.time_weights(v_ion, T_gas) if weights is None
          else np.asarray(weights, dtype=float))
     speed = np.linalg.norm(v_ion, axis=1)
     mrs_amb = float(np.average(mean_rel_speed(speed, T_gas), weights=w))
@@ -2872,11 +2881,11 @@ def condition_clock(case_key=None, n_ions=1, span_us=None,
 
     `timestep` (lab record, task 138): `"auto"` reads the case's time stream
     (`benchmark.Case.timestep`) when its file has a companion, so the
-    ambient means -- `T_amb_E` and `<mean_rel_speed>_amb` in `nu_ref` -- are
+    time averages -- `T_cm` and `<mean_rel_speed>_amb` in `nu_ref` -- are
     the time average read directly; a file without one, every file of
     record so far, de-weights the recorded pool. Pass a `(v, tof, ticks)`
     triple to use that stream, or None to force the de-weighting path. The
-    rate is the collision file's row count either way, and `ambient_path`
+    rate is the collision file's row count either way, and `time_weighted_path`
     says which path the means took.
 
     A file instead of a case (lab record, task 226): give exactly one of
@@ -2927,12 +2936,12 @@ def condition_clock(case_key=None, n_ions=1, span_us=None,
         else float("nan")
 
     # drag placement, diagnose_condition's block verbatim
-    v_pool, w, path = physics.ambient_source(v_ion, timestep)
+    v_pool, w, path = physics.time_weighted_source(v_ion, timestep)
     v2_amb = float(np.average(np.einsum("ij,ij->i", v_pool, v_pool),
                               weights=w))
-    T_amb_E = mu * (v2_amb + 3.0 * KB * T_GAS / MG) / (3.0 * KB)
+    T_cm = mu * (v2_amb + 3.0 * KB * T_GAS / MG) / (3.0 * KB)
     speed = np.linalg.norm(v_ion, axis=1)
-    T_pa = T_amb_E if T_u_est is None else float(T_u_est)
+    T_pa = T_cm if T_u_est is None else float(T_u_est)
     ma = pseudoatom_mass_n2(np.full(speed.shape, T_pa), speed) * DA
     gamma = float(np.mean(2.0 * ma * MG / ((ma + MG) * mi)))
     nu_drag = gamma * nu_coll
@@ -2953,12 +2962,13 @@ def condition_clock(case_key=None, n_ions=1, span_us=None,
         ratio = None if corr is None else corr.omega_over_nu_drag
         omega_rad_s = None if ratio is None else ratio * nu_drag
 
-    return {"case": case_key, "m_da": float(m_da),
+    return Record({
+            "case": case_key, "m_da": float(m_da),
             "n_events": int(v_ion.shape[0]), "span_us": float(span),
             "nu_coll_s": float(nu_coll), "gamma_drag": gamma,
             "nu_drag_s": float(nu_drag), "nu_ref": float(nu_ref),
-            "T_amb_E": float(T_amb_E), "ambient_path": path,
-            "omega_over_nu_drag": ratio, "omega_rad_s": omega_rad_s}
+            "T_cm": float(T_cm), "time_weighted_path": path,
+            "omega_over_nu_drag": ratio, "omega_rad_s": omega_rad_s})
 
 
 # ---------------------------------------------------------------------------
@@ -2987,10 +2997,10 @@ RUN_SIZES_PROD = {"n_ens": N_ENS_PROD, "n_coll": N_COLL_PROD,
 TOY_SIZE_SOURCE = "TOY SIZE, not a store entry -- "
 
 
-def _v2_target(T_amb_E, m_da, mg=MG, T_gas=T_GAS):
+def _v2_target(T_cm, m_da, mg=MG, T_gas=T_GAS):
     mi = m_da * DA
     mu = mi * mg / (mi + mg)
-    return 3.0 * KB * T_amb_E / mu - 3.0 * KB * T_gas / mg
+    return 3.0 * KB * T_cm / mu - 3.0 * KB * T_gas / mg
 
 
 def _base_amp(v2_tgt, m_da, mg=MG, T_gas=T_GAS):
@@ -3061,8 +3071,8 @@ def tune_amplitude(m_da, hc, omega, T_target, stream_fn, label, n_iter=2,
         exc = out["v2_amb"] - 3.0 * KB * T_gas / (m_da * DA)
         scale *= exc_tgt / exc
         if verbose:
-            print("  tune {} it{}: T_amb_E {:7.2f} -> scale {:.4f}".format(
-                label, it, T_amb_E_from_v2(out["v2_amb"], m_da, mg, T_gas),
+            print("  tune {} it{}: T_cm {:7.2f} -> scale {:.4f}".format(
+                label, it, T_cm_from_v2(out["v2_amb"], m_da, mg, T_gas),
                 scale), flush=True)
     return _base_amp(v2_tgt, m_da, mg, T_gas) * float(np.sqrt(scale))
 
@@ -3102,7 +3112,7 @@ def qhet_tracks(track, tau_s, min_samples=20, mg=MG, T_gas=T_GAS):
 
 def _chain_job(job):
     """One shard of `sc_vs_exogenous`'s chain: the self-consistent shard, then
-    the exogenous estimator on that shard's own ambient pool."""
+    the exogenous estimator on that shard's own time-weighted pool."""
     from . import mc
     (m_da, hc, spec, stream_fn, label, exog_label, n, n_exog, mc_steps,
      kw, ex_kw) = job
@@ -3121,8 +3131,8 @@ def sc_vs_exogenous(m_da, hc, omega, amp, T_target, stream_fn, label,
     """One production run: the self-consistent truth and the estimator's gap.
 
     Runs the stepper at (`omega`, `amp`), then the exogenous estimator on
-    *that run's own ambient pool* at the store's settings, and reports the
-    residual as a fraction of the excess over T_gas -- the quantity `f` a
+    *that run's own time-weighted pool* at the store's settings, and reports the
+    residual as a fraction of the excess temperature -- the quantity `f` a
     tier-3 correction divides through by. The run-size arguments (`n_ens`,
     `n_coll`, `track_n`, `track_every`, and the estimator's `mc_ens`,
     `mc_steps`) default to the store's production settings; override them
@@ -3132,7 +3142,7 @@ def sc_vs_exogenous(m_da, hc, omega, amp, T_target, stream_fn, label,
     `n_shards` (lab record, task 108): `None` or 1 is the unsharded run
     above, unchanged. `n_shards >= 2` runs the whole chain per shard -- the
     self-consistent shard from `stream_fn(label + ":shard<k>")` and its own
-    exogenous `mc.simulate` on *that shard's* ambient pool, with
+    exogenous `mc.simulate` on *that shard's* time-weighted pool, with
     `shard.sizes(mc_ens, n_shards)[k]` members from
     `stream_fn(label + ":exog:shard<k>")` -- because the residual is a ratio
     through that step. The pooled record is the union's (`merge_runs`, and
@@ -3188,16 +3198,16 @@ def sc_vs_exogenous(m_da, hc, omega, amp, T_target, stream_fn, label,
                   snap_every=61, track_n=track_n, track_every=track_every,
                   **bath_kw, **headline)
     amb = out["pools"]["amb"]
-    rec = {k: out[k] for k in
-           ("n_ens", "n_coll_mean", "acceptance", "clip_count", "T_int",
-            "se_T_int", "sig_ratio", "sigma_T", "T_tr_xz", "v2_amb",
-            "se_v2_amb")}
+    rec = Record({k: out[k] for k in
+                  ("n_ens", "n_coll_mean", "acceptance", "clip_count",
+                   "T_int", "se_T_int", "sig_ratio", "sigma_T", "T_tr_xz",
+                   "v2_amb", "se_v2_amb")})
     rec.update(label=label, omega=float(omega), amp=float(amp),
                T_target=float(T_target), n_amb=int(amb.shape[0]))
-    rec["T_amb_E"] = float(T_amb_E_from_v2(out["v2_amb"], m_da, mg, T_gas))
+    rec["T_cm"] = float(T_cm_from_v2(out["v2_amb"], m_da, mg, T_gas))
     rec["T_steady_amb"] = float(physics.recoil_correct(
         physics.wannier_T_from_v2(out["v2_amb"], T_gas, mg), m_da, mg_da))
-    rec["target_miss_K"] = rec["T_amb_E"] - float(T_target)
+    rec["target_miss_K"] = rec["T_cm"] - float(T_target)
 
     if sharded:
         u = np.concatenate(u_ex)
@@ -3234,10 +3244,10 @@ def sc_vs_exogenous(m_da, hc, omega, amp, T_target, stream_fn, label,
     rec["track"] = out["track"]
     rec["wall_s"] = time.time() - t0
     if verbose:
-        print("  {:<22s} T_int {:7.2f}(+/-{:.2f})  T_amb_E {:7.2f} "
+        print("  {:<22s} T_int {:7.2f}(+/-{:.2f})  T_cm {:7.2f} "
               "(miss {:+.2f})  T_u {:7.2f}  resid {:+5.2f} K ({:+.3%})  "
               "sig SC {:.3f} ex {:.3f}  {:4.0f} s".format(
-                  label, rec["T_int"], rec["se_T_int"], rec["T_amb_E"],
+                  label, rec["T_int"], rec["se_T_int"], rec["T_cm"],
                   rec["target_miss_K"], rec["T_u_amb"], rec["resid_exog"],
                   rec["resid_exog_frac_excess"], rec["sig_ratio"],
                   rec["sig_ratio_exog"], rec["wall_s"]), flush=True)
@@ -3254,13 +3264,13 @@ def measure_correction(case, condition, hc, m_da, T_u_real, stream_fn,
 
     `condition` is a `diagnose_condition` record for the same condition (a
     pre-change licence record still reads): it supplies the drive target
-    (`T_amb_E` and its sd) and the placement
+    (`T_cm` and its sd) and the placement
     (`omega/nu_drag`) that make the model run *matched* rather than merely
     similar. `stream_fn(label)` supplies named generators (pass
     `pyrometer.rng.stream`).
 
     The measurement is three independent seeds at the condition's own
-    placement, two target-tolerance edge runs at +/- sd(`T_amb_E`), and one
+    placement, two target-tolerance edge runs at +/- sd(`T_cm`), and one
     run per `ladder` rung, so the reported uncertainty separates a
     statistical part (seed spread) from a matching part (target tolerance and
     placement, in quadrature). Nothing in the record refuses the measurement
@@ -3319,11 +3329,13 @@ def measure_correction(case, condition, hc, m_da, T_u_real, stream_fn,
     tune_kw = {"n_ens": sizes["n_ens_tune"], "n_coll": sizes["n_coll_tune"]}
     run_kw = {k: sizes[k] for k in ("n_ens", "n_coll", "mc_ens", "mc_steps",
                                     "track_n", "track_every")}
+    if not isinstance(condition, Record):
+        condition = renamed(condition)      # an archived record's old keys
     diag_in = diagnostics_of(condition)
     diag_warning = diagnostics_warning(diag_in.get("shape_class"),
                                        diag_in.get("Q_het_longest_window"))
-    T_target = condition["T_amb_E"]
-    sd_target = condition["sd_T_amb_E"]
+    T_target = condition["T_cm"]
+    sd_target = condition["sd_T_cm"]
     ratio_primary = condition["omega_over_nu_drag"]
     if ratio_primary is None:
         raise ValueError(
@@ -3343,7 +3355,7 @@ def measure_correction(case, condition, hc, m_da, T_u_real, stream_fn,
         T_target, v2_tgt, m_da, mg=mg, pseudoatom_mass_fn=pa_fn, T_gas=T_gas)
     ratios = (ratio_primary,) + tuple(ladder)
     if verbose:
-        print("{}: target T_amb_E {:.2f} +/- {:.2f} K; model nu_drag "
+        print("{}: target T_cm {:.2f} +/- {:.2f} K; model nu_drag "
               "{:.3e}/s; primary omega/nu_drag {:.3f}".format(
                   case, T_target, sd_target, nu_drag_m, ratio_primary),
               flush=True)
@@ -3424,19 +3436,19 @@ def measure_correction(case, condition, hc, m_da, T_u_real, stream_fn,
             "shape_class": diag_in.get("shape_class"),
             "Q_het_dwell_max": diag_in.get("Q_het_dwell_max"),
             "Q_het_longest_window": diag_in.get("Q_het_longest_window"),
-            "bimodality_ambient": diag_in.get("bimodality_ambient"),
+            "bimodality_time_weighted": diag_in.get("bimodality_time_weighted"),
             # which stream the target and the bimodality were read on (lab
             # record, task 138); absent on entries measured before the field
             # existed, all read on the de-weighted collision stream
-            "ambient_path": diag_in.get("ambient_path"),
+            "time_weighted_path": diag_in.get("time_weighted_path"),
             "bimodality_undetermined": diag_in.get("bimodality_undetermined"),
             "warning_when_measured": diag_warning})
     corr.extra = {DOMAIN_KEY: dict(verdict), FIT_KEY: fit_stamp(gas)}
     if toy:
         corr.extra.update({"toy_size": True, "run_sizes": dict(sizes)})
-    detail = {
+    detail = MeasurementDetail({
         "case": case, "T_target": T_target, "sd_target": sd_target,
-        "ambient_path": diag_in.get("ambient_path"),
+        "time_weighted_path": diag_in.get("time_weighted_path"),
         "ratio_primary": ratio_primary, "nu_coll_model_s": nu_coll_m,
         "gamma_drag_model": gamma_m, "nu_drag_model_s": nu_drag_m,
         "f_primary_seeds": f_seeds.tolist(), "sd_seed": sd_seed,
@@ -3453,10 +3465,10 @@ def measure_correction(case, condition, hc, m_da, T_u_real, stream_fn,
                      "ratios": [float(r) for r in ratios]},
         "domain": dict(verdict),
         "runs": runs,
-    }
+    })
     if T_u_real is not None:
-        detail["T_u_corrected"] = float(corr.apply(T_u_real, T_gas))
-        detail["sd_T_u_corrected"] = float(np.hypot(
+        detail["T_u_f"] = float(corr.apply(T_u_real, T_gas))
+        detail["sd_T_u_f"] = float(np.hypot(
             corr.uncertainty_K(T_u_real, T_gas),
             0.0 if T_u_ci95_real is None else T_u_ci95_real / 1.96))
     if verbose:
@@ -3493,7 +3505,7 @@ def zero_field_control(m_da, hc, rng, n_ens=N_ENS_PROD, n_coll=12000,
 
 
 __all__ = ["NoDrive", "CoherentDrive", "DriftDrive", "NoiseDrive", "run",
-           "HEADLINE", "NU_REF_DEFAULT", "SIG_G", "T_amb_E_from_v2",
+           "HEADLINE", "NU_REF_DEFAULT", "SIG_G", "T_cm_from_v2",
            "Correction", "CORRECTIONS", "BAND", "BAND_NOTE", "correction",
            "load_correction",
            "measured_cases", "ion_of", "ION_CODES", "bimodality", "diagnose_condition",
@@ -3513,9 +3525,9 @@ __all__ = ["NoDrive", "CoherentDrive", "DriftDrive", "NoiseDrive", "run",
 
 def __getattr__(name):
     """A retired licence name raises `LicenceRetiredError` naming what
-    replaced it (lab record, task 231); anything else is an AttributeError."""
+    replaced it (lab record, task 231); a renamed name resolves with a
+    warning (`pyrometer.deprecated`); anything else is an AttributeError."""
     if name in RETIRED_NAMES and name not in ("licensed", "licence",
                                               "reasons", "gates", "verdict"):
         raise _retired(name)
-    raise AttributeError("module {!r} has no attribute {!r}".format(
-        __name__, name))
+    return deprecated.module_attribute(__name__, name)

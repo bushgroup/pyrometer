@@ -19,7 +19,7 @@ What is stored
   trajectory store rather than a SIMION dump.
 * **What a row is**: the condition block's `row_is`, `collision` or
   `timestep` (`ROW_IS`), absent meaning `collision`. Every estimator assumes
-  collision rows, so the package's readers refuse a `timestep` file
+  collision records, so the package's readers refuse a `timestep` file
   (`require_rows`); `read` itself refuses only when asked.
 * **A flight's pair**: a `timestep` file is never alone. It is the companion
   of the collision file from the same flight, in the same directory; both
@@ -114,9 +114,9 @@ _ARROW = {"int64": pa.int64(), "float32": pa.float32(),
 #: What one row of a file is, declared as `row_is` in its condition block.
 #: `collision`: one row per HS1 collision, sampled at the ion's own collision
 #: rate -- the recorded pool every estimator in the package de-weights
-#: (`pyrometer.physics.ambient_weights`). `timestep`: one row per fixed
+#: (`pyrometer.physics.time_weights`). `timestep`: one row per fixed
 #: interval of flight time, already a time average; de-weighted as if it were
-#: collisions it reads `T_amb_E` low by tens of kelvin, silently (lab record,
+#: collisions it reads `T_cm` low by tens of kelvin, silently (lab record,
 #: task 134).
 ROW_IS = ("collision", "timestep")
 
@@ -448,12 +448,12 @@ def require_rows(doc, rows, consumer, path=None):
     said = ("declares row_is {!r}".format(got) if declared else
             "has no row_is in its condition block, which reads as {!r}"
             .format(got))
-    why = ("De-weighted as if it were collisions, a time stream reads T_amb_E "
+    why = ("De-weighted as if it were collisions, a time stream reads T_cm "
            "and T_u low by tens of kelvin (lab record, task 134). Read the "
            "collision file of the same flight instead."
            if rows == "collision" else
            "A collision stream is rate-weighted and needs "
-           "pyrometer.physics.ambient_weights before it is a time average.")
+           "pyrometer.physics.time_weights before it is a time average.")
     raise StreamMismatch(
         "{} reads {} rows ({}), but {} {} ({}). {}".format(
             consumer, rows, _ROW_MEANS[rows], name, said, _ROW_MEANS[got],
@@ -857,7 +857,7 @@ def read_pair(path, columns=None, timestep_columns=None, tof_range=None,
     `path` may be either file; the tie is checked first (`pair`). Each side is
     `read`'s dict -- or (dict, doc) with `meta` -- read with `rows=` its own
     stream, and the same `tof_range` applies to both: a row is in the window
-    by its own `tof`, as a collision row is. `timestep` is None for a
+    by its own `tof`, as a collision record is. `timestep` is None for a
     collision file that names no companion. `columns` selects the collision
     file's columns and `timestep_columns` the time stream's.
     """
@@ -895,7 +895,7 @@ def read_simion_text(path):
                     "{} is a time stream (it opens with {!r}): one row per "
                     "fixed interval of flight time, already a time average. "
                     "Read as a SIMION recording it would be taken as one row "
-                    "per collision and de-weighted, reading T_amb_E and T_u "
+                    "per collision and de-weighted, reading T_cm and T_u "
                     "low by tens of kelvin (lab record, task 134). Convert it "
                     "beside its recording with traj.from_simion_pair, or "
                     "tools/simion_to_parquet.py --time-stream.".format(
@@ -1048,7 +1048,7 @@ def flight_tie(collision, timestep):
     sampled a step HS1 ended with a collision, and its velocity is the one
     that step flew with -- the very velocity the recording's row for that
     collision holds, at the same printed TOF. So every such row must be a
-    collision row, and a flight with collisions must leave some: two files
+    collision record, and a flight with collisions must leave some: two files
     from different flights fail on the first row (lab record, task 134).
     """
     if "collided" not in timestep:
@@ -1068,7 +1068,7 @@ def flight_tie(collision, timestep):
     if hit.all():
         return []
     j = int(np.flatnonzero(on)[np.flatnonzero(~hit)[0]])
-    return ["{} of {} time rows on a collision have no collision row with "
+    return ["{} of {} time rows on a collision have no collision record with "
             "their TOF and velocity (first: time row {}, TOF {:g} us): the "
             "two files are not one flight".format(
                 int((~hit).sum()), int(on.sum()), j, timestep["tof"][j])]

@@ -35,7 +35,7 @@ here verbatim from the task 04 exploration's cw.py (lab record) because the
 metric needs them; the grid and the analytic Boltzmann family are transcribed
 from `src/iontemperature.py:relative_speed_distribution` in
 bushgroup/translational-temperature at commit 6b51d4c, so `misfit` is the same
-number the published pipeline computes. `physics.lsq_baseline` shares
+number the published pipeline computes. `physics.relative_speed_fit` shares
 `boltzmann_speeds` from here rather than keeping a second copy (task 61).
 """
 
@@ -44,12 +44,14 @@ from scipy.optimize import leastsq
 
 from . import ALPHA_N2, DA, EPS0, KB, MG, QE, T_GAS
 from .physics import K_MB, mean_rel_speed
+from . import deprecated
+from .deprecated import Record
 from .rng import stream
 
 # The current method's default grid: relative_speed_distribution(high=2000,
 # step=20).  Fits are computed on this grid so `misfit` is comparable with
-# pyrometer.physics.lsq_baseline, whose `lsq_grid()` builds the same thing at
-# an arbitrary `high`.
+# pyrometer.physics.relative_speed_fit, whose `relative_speed_grid()` builds
+# the same thing at an arbitrary `high`.
 V_EDGES = np.arange(0.0, 2000.0, 20.0)
 V_CENT = 0.5 * (V_EDGES[:-1] + V_EDGES[1:])
 DV = float(V_EDGES[1] - V_EDGES[0])
@@ -176,20 +178,20 @@ class Summary:
         if sel is None:
             sel = np.arange(self.n_blocks)
         mu = self.mu
-        out = {}
+        out = Record()
         h = self.hist["pipe"][sel].sum(axis=0)
         dens = h / (h.sum() * DV)
-        out["T_lsq"], out["misfit"] = fit_boltzmann(dens, mu, T0)
+        out["T_rs"], out["misfit"] = fit_boltzmann(dens, mu, T0)
         m = {mode: self.psum[mode][sel].sum(axis=0) for mode in MODES}
         p = m["pipe"]
         out["K"] = float(p[4] * p[0] / p[2] ** 2)
         out["R"] = 0.75 * float(p[3] * p[0] / (p[1] * p[2]))
         out["T_pipe_E"] = float(mu * (p[2] / p[0]) / (3.0 * KB))
         a = m["amb"]
-        out["T_amb_E"] = float(mu * (a[2] / a[0]) / (3.0 * KB))
+        out["T_cm"] = float(mu * (a[2] / a[0]) / (3.0 * KB))
         c = m["coll"]
         out["T_coll_E"] = T_collision_E(float(c[2] / c[0]), mu, self.sigma)
-        out["dT_coll"] = out["T_coll_E"] - out["T_amb_E"]
+        out["dT_coll"] = out["T_coll_E"] - out["T_cm"]
         return out
 
     def density(self, mode="pipe"):
@@ -197,7 +199,7 @@ class Summary:
         return h / (h.sum() * DV)
 
 
-STAT_KEYS = ("T_lsq", "misfit", "K", "R", "T_pipe_E", "T_amb_E", "T_coll_E",
+STAT_KEYS = ("T_rs", "misfit", "K", "R", "T_pipe_E", "T_cm", "T_coll_E",
              "dT_coll")
 
 
@@ -205,11 +207,11 @@ STAT_KEYS = ("T_lsq", "misfit", "K", "R", "T_pipe_E", "T_amb_E", "T_coll_E",
 # The matched null: a Maxwellian ion that would have produced this pool
 # ---------------------------------------------------------------------------
 
-def ambient_T_ion(v_ion, mi):
+def time_weighted_T_ion(v_ion, mi):
     """Translational temperature of the *time-averaged* ion, m_i <v^2>_amb/3k.
 
     The recorded pool is collision-rate weighted, so its raw <v^2> is biased
-    high; un-weighting by 1/nu_HS(|v_i|) recovers the ambient ion (task 04).
+    high; un-weighting by 1/nu_HS(|v_i|) recovers the time-weighted ion (task 04).
     """
     v2 = np.einsum("ij,ij->i", v_ion, v_ion)
     w = 1.0 / mean_rel_speed(np.sqrt(v2))
@@ -250,8 +252,8 @@ def null_reference(n, T_ion, mi, mu, rng, sigma=SIG_HS, n_rep=12, T0=400.0):
         st = Summary(v, gas, mu, sigma, n_blocks=8).stats(T0=T0)
         for k in STAT_KEYS:
             draws[k].append(st[k])
-    return ({k: float(np.mean(v)) for k, v in draws.items()},
-            {k: float(np.std(v, ddof=1)) for k, v in draws.items()})
+    return (Record({k: float(np.mean(v)) for k, v in draws.items()}),
+            Record({k: float(np.std(v, ddof=1)) for k, v in draws.items()}))
 
 
 # ---------------------------------------------------------------------------
@@ -266,7 +268,7 @@ def noise_floor(v_ion, mu, rng, sigma=SIG_HS, n_blocks=50, n_boot=200,
     autocorrelation of a single long trajectory -- the published pipeline
     resamples rows i.i.d. instead and so understates its own uncertainty.
     `sd_gas` redraws the stochastic gas partner (task 07: this alone gives
-    T_lsq a 0.35-0.53 K run-to-run spread).  They are independent sources, so
+    T_rs a 0.35-0.53 K run-to-run spread).  They are independent sources, so
     the reported floor adds them in quadrature.
     """
     gas0 = rng.normal(0.0, np.sqrt(KB * T_GAS / MG), v_ion.shape)
@@ -276,21 +278,22 @@ def noise_floor(v_ion, mu, rng, sigma=SIG_HS, n_blocks=50, n_boot=200,
     boot = {k: [] for k in STAT_KEYS}
     for _ in range(n_boot):
         sel = rng.integers(0, n_blocks, n_blocks)
-        st = su.stats(sel, T0=point["T_lsq"])
+        st = su.stats(sel, T0=point["T_rs"])
         for k in STAT_KEYS:
             boot[k].append(st[k])
-    sd_block = {k: float(np.std(boot[k], ddof=1)) for k in STAT_KEYS}
-    ci = {k: [float(np.percentile(boot[k], 2.5)),
-              float(np.percentile(boot[k], 97.5))] for k in STAT_KEYS}
+    sd_block = Record({k: float(np.std(boot[k], ddof=1)) for k in STAT_KEYS})
+    ci = Record({k: [float(np.percentile(boot[k], 2.5)),
+                     float(np.percentile(boot[k], 97.5))] for k in STAT_KEYS})
 
     gas_draws = {k: [point[k]] for k in STAT_KEYS}
     for _ in range(n_gas - 1):
         g = rng.normal(0.0, np.sqrt(KB * T_GAS / MG), v_ion.shape)
-        st = Summary(v_ion, g, mu, sigma, n_blocks=4).stats(T0=point["T_lsq"])
+        st = Summary(v_ion, g, mu, sigma, n_blocks=4).stats(T0=point["T_rs"])
         for k in STAT_KEYS:
             gas_draws[k].append(st[k])
-    sd_gas = {k: float(np.std(gas_draws[k], ddof=1)) for k in STAT_KEYS}
-    sd_tot = {k: float(np.hypot(sd_block[k], sd_gas[k])) for k in STAT_KEYS}
+    sd_gas = Record({k: float(np.std(gas_draws[k], ddof=1)) for k in STAT_KEYS})
+    sd_tot = Record({k: float(np.hypot(sd_block[k], sd_gas[k]))
+                     for k in STAT_KEYS})
     return point, sd_block, sd_gas, sd_tot, ci, su
 
 
@@ -468,15 +471,15 @@ def assess(v_ion, m_da, rng, tof=None, sigma=SIG_HS, n_blocks=50, n_boot=200,
     mu = mi * MG / (mi + MG)
     point, sd_block, sd_gas, sd_tot, ci, _ = noise_floor(
         v_ion, mu, rng, sigma, n_blocks, n_boot, n_gas, T0)
-    T_ion = ambient_T_ion(v_ion, mi)
+    T_ion = time_weighted_T_ion(v_ion, mi)
     null_mean, null_sd = null_reference(v_ion.shape[0], T_ion, mi, mu, rng,
-                                        sigma, n_null, T0=point["T_lsq"])
+                                        sigma, n_null, T0=point["T_rs"])
 
-    rec = {"label": label, "m_da": m_da, "n_events": int(v_ion.shape[0]),
+    rec = Record({"label": label, "m_da": m_da, "n_events": int(v_ion.shape[0]),
            "T_ion_ambient": T_ion,
            "point": point, "sd_block": sd_block, "sd_gas": sd_gas,
            "sd_total": sd_tot, "ci95": ci,
-           "null_mean": null_mean, "null_sd_iid": null_sd}
+           "null_mean": null_mean, "null_sd_iid": null_sd})
 
     for k in ("K", "R", "misfit", "dT_coll"):
         d = point[k] - null_mean[k]
@@ -484,8 +487,8 @@ def assess(v_ion, m_da, rng, tof=None, sigma=SIG_HS, n_blocks=50, n_boot=200,
         rec["Z_" + k] = float(d / floor) if floor > 0 else float("nan")
         rec["d_" + k] = float(d)
     # variance inflation of the current method's own uncertainty estimate
-    rec["vif_T_lsq"] = (float(sd_block["T_lsq"] / null_sd["T_lsq"])
-                        if null_sd["T_lsq"] > 0 else float("nan"))
+    rec["vif_T_rs"] = (float(sd_block["T_rs"] / null_sd["T_rs"])
+                        if null_sd["T_rs"] > 0 else float("nan"))
 
     # fractional shape excess and its mixture / instantaneous partition
     rec["excess_K"] = float((point["K"] - null_mean["K"]) / K_MB)
@@ -505,3 +508,8 @@ def classify(rec, z_thresh=3.0):
     if not np.isfinite(z) or abs(z) < z_thresh:
         return "boltzmann"
     return "mixture" if z > 0 else "coherent"
+
+
+def __getattr__(name):
+    """The renamed names' deprecated aliases (`pyrometer.deprecated`)."""
+    return deprecated.module_attribute(__name__, name)

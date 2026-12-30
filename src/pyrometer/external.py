@@ -26,7 +26,7 @@ frozen at the commit `tools/bootstrap.py` pinned, and a frozen upstream cannot
 fork -- leaving only the costs (a large clone, a sys.path mutation, a
 module-scope matplotlib import in every script that touched the baseline, and
 a control a public clone could not run). Its one function is now transcribed,
-under the escape hatch above, into `physics.lsq_baseline`; its two benchmark
+under the escape hatch above, into `physics.relative_speed_fit`; its two benchmark
 trajectory files moved to the lab repo's `data-sample/`. The rationale still
 holds for GetIonSPA, which is another lab's and still evolving.
 """

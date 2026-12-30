@@ -2,12 +2,12 @@
 
 Promoted from the windowed-trace exploration in the lab record (task 18), the
 same promotion event that moved the exogenous MC (task 11) and the
-self-consistent stepper here; the ordered-replay channel followed under its
+self-consistent stepper here; the chronological-replay channel followed under its
 own pre-registered gates (lab record, tasks 58, 59). Three channels:
 
 * `window_report` -- the reported channel. Slice one segmented condition's
   recorded events into fixed-width time windows and run the standing tier-2
-  estimator independently per window (ambient re-weighting, reduced exogenous
+  estimator independently per window (time re-weighting, reduced exogenous
   MC, recoil correction), returning both the energy (`u_mean`, `sigma_u`) and
   temperature (`T_u`, `sig_ratio`, `sigma_T`) channels per window, each window
   tier-stamped through the same `mc.apply_tier` pathway a steady-state report
@@ -22,44 +22,44 @@ own pre-registered gates (lab record, tasks 58, 59). Three channels:
   tier stamp; its clock is physical only when `nu_ref` was matched to the
   condition's own event rate (`pyrometer.sc.condition_clock`).
 
-* `ordered_width_report` / `ordered_trace` -- the ordered-replay channel
-  (lab record, tasks 18, 35, 58): one ensemble carried through the *actual*
-  recorded collision sequence in chronological order, the only estimator here
-  that carries internal-energy state through time. `ordered_width_report`
+* `chronological_width_report` / `chronological_trace` -- the
+  chronological-replay channel (lab record, tasks 18, 35, 58): one ensemble
+  carried through the *actual* recorded collision sequence in chronological
+  order, the only estimator here that carries internal-energy state through time. `chronological_width_report`
   phase-folds the replay at a stated **programmed** period and reports
   `sig_ratio_folded` -- the phase-locked width at that period, the true-width
   estimator on a gated (programmed-modulation) condition and a lower bound
   everywhere else, because the fold removes aperiodic envelope-following
   width -- what the ensemble mean does as it follows the one shared drive,
   common-mode and phase-uncorrelated (measured: folded 1.022 at 70 V, where
-  the ordered width is 2.57; lab record, tasks 59, 125, 142). Unfolded and
-  pooled, the replay *is* that ordered width: `sig_ratio_pooled` on a time
+  the chronological width is 2.57; lab record, tasks 59, 125, 142). Unfolded and
+  pooled, the replay *is* that chronological width: `sig_ratio_pooled` on a time
   stream, rate-weighted as `sig_ratio_pooled_naive` on a collision record.
-  `ordered_trace` is the unfolded trace, for lag work (`transition_lag`).
+  `chronological_trace` is the unfolded trace, for lag work (`transition_lag`).
   **Neither reports a temperature**: driven from a collision record the
-  replay is rate-weighted and no ordered analog of the ambient re-weighting
+  replay is rate-weighted and no chronological analog of the time re-weighting
   exists; driven from a time stream that ground is gone, and the channel
   still leaves the temperature to `window_report` -- the records refuse
-  temperature keys with the explanation (see `OrderedRecord`).
+  temperature keys with the explanation (see `ChronologicalRecord`).
 
-**Which stream the ambient legs read** (lab record, tasks 134 and 138). A
+**Which stream the time-weighted legs read** (lab record, tasks 134 and 138). A
 flight may carry a `row_is: timestep` companion beside its collision file
 (`pyrometer.data.open_flight`). Every entry point here takes it as
 `timestep=(v, tof, ticks)`: `window_report`'s per-window driver and
-`T_amb_E`, `segment_diagnostics`'s and `window_gates`'s bimodality, and the ordered
+`T_cm`, `segment_diagnostics`'s and `window_gates`'s bimodality, and the chronological
 replay's drive then read the time stream -- a plain `ticks`-weighted mean,
-updates at the file's own rate -- and the de-weighted collision rows
+updates at the file's own rate -- and the de-weighted collision records
 otherwise, which is every file of record without a companion. The event
-floor (`min_events`) and the event rate stay on the collision rows on both
-paths, and every record says which path it took in `ambient_path`
-(`physics.AMBIENT_PATHS` has the sentence a reader needs).
+floor (`min_events`) and the event rate stay on the collision records on both
+paths, and every record says which path it took in `time_weighted_path`
+(`physics.TIME_WEIGHTED_PATHS` has the sentence a reader needs).
 
 Structural caveats a caller must know (all measured, lab record, task 18):
 
 * **This estimator cannot show an equilibration lag.** Each window's MC runs
   to its own steady state under its own driving, so a real lag between the
   driving and the internal energy is invisible by construction. The lag was
-  measured separately with an ordered (chronological-replay) estimator: it is
+  measured separately with the chronological-replay estimator: it is
   consistent with zero to +/- 9-23 us on all four ramps measured, below one
   default window.
 
@@ -71,18 +71,18 @@ Structural caveats a caller must know (all measured, lab record, task 18):
   and use `excess_K`/`dT_coll` (no measured quantity in the denominator) for
   anything quantitative.
 
-* **Per-window `sig_ratio` is the exogenous (i.i.d.) width, not the ion's
+* **Per-window `sig_ratio` is the resampled (exogenous) width, not the ion's
   own width.** It reads near 1 by construction wherever the driving pool's
-  shape is reproducible; the ion's time-ordered width is 1.4-2.1 on the
-  record's axis (`sc.ORDERED_WIDTHS`; lab record, task 125). Since task 230
+  shape is reproducible; the ion's chronological width is 1.4-2.1 on the
+  record's axis (`sc.CHRONOLOGICAL_WIDTHS`; lab record, task 125). Since task 230
   the width channel is reported in every window that has the events for it,
   with the segment's drive-axis bimodality beside it as a diagnostic; it is
   never withheld on that reading. Only `min_events` masks a window.
 
 * **The drive-axis bimodality is a property of the condition, not of the
-  window** -- it is read once, on the whole segment's ambient pool
+  window** -- it is read once, on the whole segment's time-weighted pool
   (`segment_diagnostics`), and every window carries the same reading. Per-window
-  `bimodality_ambient` is still reported, a diagnostic like the segment's:
+  `bimodality_time_weighted` is still reported, a diagnostic like the segment's:
   at window scale it is duration-driven, the same trap the windowed `Z_K`
   falls into, arrived at from the other direction. See `segment_diagnostics` for
   the measurement that settled it.
@@ -93,11 +93,12 @@ import numpy as np
 from scipy.optimize import curve_fit
 
 from . import DA, KB, MG_DA, T_GAS
-from . import mc, physics, sc
+from . import deprecated, mc, physics, sc
+from .deprecated import Record, renamed
 from .rng import stream
 
 # The measured window-width knee (lab record, task 18): block-bootstrap
-# sd(T_lsq) vs window width on the noisier real file falls 24.9 K (10 us)
+# sd(T_rs) vs window width on the noisier real file falls 24.9 K (10 us)
 # -> 8.6 K (100 us) -> 2.2 K (1600 us); 100 us keeps the noise floor well
 # under the ~150 K plateau-to-plateau swing while giving ~4 points across a
 # ~400 us ramp.
@@ -140,7 +141,7 @@ def segment_diagnostics(v_ion, rng, *, drive_axis=1, T_gas=T_GAS,
                         min_span_us=GATE_MIN_SPAN_US, ticks=None):
     """The drive-axis bimodality of a whole segmented condition.
 
-    `sc.bimodality` of the ambient-resampled `drive_axis` component of the
+    `sc.bimodality` of the time-weighted resampled `drive_axis` component of the
     **entire** input pool: `sc.diagnose_condition`'s bimodality, read at the
     scale it was calibrated at; `window_report` reads it once and stamps every
     window of the segment with it. It gates nothing (lab record, task 230;
@@ -151,7 +152,7 @@ def segment_diagnostics(v_ion, rng, *, drive_axis=1, T_gas=T_GAS,
     stream** and `ticks` its row weights; the statistic is then read on
     that sample directly, no resample. The time stream reads a little higher
     than the resample near 1.2 (`sc.bimodality`). The reading carries
-    `ambient_path`.
+    `time_weighted_path`.
 
     `span_us`, if given, is the segment's duration, and a segment shorter
     than `min_span_us` is marked **undetermined**: the statistic follows the ion's positional
@@ -191,27 +192,33 @@ def segment_diagnostics(v_ion, rng, *, drive_axis=1, T_gas=T_GAS,
     Returns a dict carrying the value, the path, the span and
     `undetermined`; pass it to `window_gates`, or hand `window_report` one
     measured elsewhere (`sc.diagnose_condition`'s
-    `diagnostics["bimodality_ambient"]` on the same pool is this same
+    `diagnostics["bimodality_time_weighted"]` on the same pool is this same
     quantity).
     """
     v_ion = np.asarray(v_ion)
     if ticks is None:
-        path = physics.AMBIENT_PATH_DEWEIGHTED
-        v_amb, _ = physics.ambient_pool(v_ion, rng, T_gas=T_gas,
+        path = physics.TIME_WEIGHTED_PATH_DEWEIGHTED
+        v_amb, _ = physics.time_weighted_pool(v_ion, rng, T_gas=T_gas,
                                         mg=mg_da * DA)
         bim = float(sc.bimodality(v_amb[:, drive_axis]))
     else:
-        path = physics.AMBIENT_PATH_TIME
+        path = physics.TIME_WEIGHTED_PATH_TIME
         bim = float(sc.bimodality(v_ion[:, drive_axis], ticks=ticks))
     undetermined = bool(span_us is not None
                         and float(span_us) < float(min_span_us) - 1e-6)
-    return {"n_events": int(v_ion.shape[0]),
-            "bimodality_ambient": bim,
-            "ambient_path": path,
+    return Record({
+            "n_events": int(v_ion.shape[0]),
+            "bimodality_time_weighted": bim,
+            "time_weighted_path": path,
             "drive_axis": int(drive_axis),
             "span_us": None if span_us is None else float(span_us),
             "min_span_us": float(min_span_us),
-            "undetermined": undetermined}
+            "undetermined": undetermined})
+
+
+def _segment(reading):
+    """A caller's `segment=` reading under the current key names."""
+    return reading if isinstance(reading, Record) else renamed(reading)
 
 
 def window_gates(v_w, rng, segment, *, min_events=MIN_EVENTS, drive_axis=1,
@@ -225,46 +232,49 @@ def window_gates(v_w, rng, segment, *, min_events=MIN_EVENTS, drive_axis=1,
 
     `timestep_w` (lab record, task 138): the window's rows of the flight's
     time stream, `(v, ticks)`, when the flight has one. The event floor is
-    still taken on the window's recorded events `v_w`; the ambient pool is
+    still taken on the window's recorded events `v_w`; the time-weighted pool is
     then the time rows at their `ticks` -- returned as `v_amb` with
     `diag["ticks"]`, no resample -- and the diagnostic bimodality is read on
-    them. `diag["ambient_path"]` says which.
+    them. `diag["time_weighted_path"]` says which.
 
     The one gate: `"min_events"` -- fewer than `min_events` recorded events.
-    Nothing sound can be computed, so the ambient resample is skipped too and
+    Nothing sound can be computed, so the time-weighted resample is skipped too and
     `(gates, None, None)` is returned. Since task 230 (lab record) the
     segment's drive-axis bimodality, and whether it could be read at all
     (`segment["undetermined"]`, task 107), are diagnostics carried in
     `thresholds["segment_bimodality"]` and `thresholds["segment_span_us"]`;
     neither fails a window.
 
-    `gates["bimodality_ambient"]` is this window's own value of the
+    `gates["bimodality_time_weighted"]` is this window's own value of the
     statistic, a diagnostic as well: at window scale it is duration-driven.
 
-    `v_amb`/`diag` are `physics.ambient_pool`'s resample and diagnostics --
+    `v_amb`/`diag` are `physics.time_weighted_pool`'s resample and diagnostics --
     returned so the estimator consumes exactly the pool the gate judged (one
     resample per window).
     """
+    segment = _segment(segment)
     v_w = np.asarray(v_w)
     n = int(v_w.shape[0])
-    gates = {"n_events": n, "failed": [],
-             "bimodality_ambient": float("nan"),
+    gates = Record({
+             "n_events": n, "failed": [],
+             "bimodality_time_weighted": float("nan"),
              "thresholds": {
                  "min_events": int(min_events),
                  "segment_bimodality":
-                     float(segment["bimodality_ambient"]),
+                     float(segment["bimodality_time_weighted"]),
                  "segment_span_us": segment.get("span_us"),
                  "min_span_us": float(segment.get("min_span_us",
-                                                  GATE_MIN_SPAN_US))}}
+                                                  GATE_MIN_SPAN_US))}})
     if n < int(min_events):
         gates["failed"].append("min_events")
         gates["passed"] = False
         return gates, None, None
     if timestep_w is None:
-        v_amb, diag = physics.ambient_pool(v_w, rng, T_gas=T_gas,
+        v_amb, diag = physics.time_weighted_pool(v_w, rng, T_gas=T_gas,
                                            mg=mg_da * DA)
-        diag["ambient_path"] = physics.AMBIENT_PATH_DEWEIGHTED
-        gates["bimodality_ambient"] = float(sc.bimodality(
+        diag = Record(
+            diag, time_weighted_path=physics.TIME_WEIGHTED_PATH_DEWEIGHTED)
+        gates["bimodality_time_weighted"] = float(sc.bimodality(
             v_amb[:, drive_axis]))
     else:
         v_amb, tk = timestep_w
@@ -274,13 +284,14 @@ def window_gates(v_w, rng, segment, *, min_events=MIN_EVENTS, drive_axis=1,
             raise ValueError("the window holds recorded events but no time "
                              "rows; the two streams do not cover the same "
                              "span")
-        diag = {"n_in": int(v_amb.shape[0]), "n_out": int(v_amb.shape[0]),
+        diag = Record({
+                "n_in": int(v_amb.shape[0]), "n_out": int(v_amb.shape[0]),
                 "ess": physics.effective_sample_size(tk),
                 "ess_frac": physics.effective_sample_size(tk) / tk.size,
                 "w_min": float(tk.min()), "w_max": float(tk.max()),
                 "v2_ratio": 1.0, "ticks": tk,
-                "ambient_path": physics.AMBIENT_PATH_TIME}
-        gates["bimodality_ambient"] = float(sc.bimodality(
+                "time_weighted_path": physics.TIME_WEIGHTED_PATH_TIME})
+        gates["bimodality_time_weighted"] = float(sc.bimodality(
             v_amb[:, drive_axis], ticks=tk))
     gates["passed"] = not gates["failed"]
     return gates, v_amb, diag
@@ -288,8 +299,8 @@ def window_gates(v_w, rng, segment, *, min_events=MIN_EVENTS, drive_axis=1,
 def resolve_tier(case, tier="auto"):
     """`mc.resolve_tier` with the time-resolved cap at tier 2.
 
-    The tier-3 transform divides the excess through by the condition's own
-    measured exogenous residual `f` -- but every `f` in `sc.CORRECTIONS` was
+    The tier-3 transform divides the excess temperature through by the
+    condition's own measured residual `f` -- but every `f` in `sc.CORRECTIONS` was
     measured against a steady-state self-consistent run (lab record, tasks
     18, 50), and nothing establishes that the residual of a *transient*
     window is the same fraction. So an explicit request for a tier above 2
@@ -319,7 +330,7 @@ def resolve_tier(case, tier="auto"):
 
 
 def _masked_record(t0, t1, window_us, gates, gate_mode, case, resolved,
-                   T_gas, m_da, mg_da, ambient_path):
+                   T_gas, m_da, mg_da, time_weighted_path):
     """A NaN record with the full key set, so a masked trace stays plottable."""
     rec = mc.apply_tier(float("nan"), case=case, resolved=resolved,
                         T_gas=T_gas)
@@ -328,18 +339,17 @@ def _masked_record(t0, t1, window_us, gates, gate_mode, case, resolved,
         "t0_us": float(t0), "t1_us": float(t1),
         "window_us": float(window_us),
         "n_events": gates["n_events"],
-        "n_ambient_rows": 0,
-        "ambient_ess_frac": float("nan"),
+        "n_time_weighted_rows": 0,
+        "time_weighted_ess_frac": float("nan"),
         "u_mean": float("nan"), "sigma_u": float("nan"),
         "sig_ratio": float("nan"), "sigma_T": float("nan"),
         "T_u_sd": float("nan"), "T_u_ci95": float("nan"),
-        "T_u_sd_tier2": float("nan"), "T_u_ci95_tier2": float("nan"),
         "T_u_sd_within": float("nan"), "T_u_ci95_within": float("nan"),
         "error_kind": None, "error": None, "error_settings": None,
         "m_da": m_da, "mg_da": mg_da,
-        "T_amb_E": float("nan"),
-        "ambient_path": ambient_path,
-        "bimodality_ambient": gates["bimodality_ambient"],
+        "T_cm": float("nan"),
+        "time_weighted_path": time_weighted_path,
+        "bimodality_time_weighted": gates["bimodality_time_weighted"],
         "gates": {"passed": gates["passed"], "failed": list(gates["failed"]),
                   "mode": gate_mode, "thresholds": gates["thresholds"]},
     })
@@ -365,7 +375,7 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
     `v_ion`/`tof` are the recorded events of **one segmented condition**
     (segment first -- `pyrometer.metric.detect_pooling`); `tof` in
     microseconds. Each `window_us`-wide window is estimated independently at
-    the standing tier-2 pathway: `physics.ambient_pool` (tier 1),
+    the standing tier-2 pathway: `physics.time_weighted_pool` (tier 1),
     `mc.simulate` at the reduced settings, `mc.steady_state_report` (recoil),
     `mc.apply_tier` with the trace's single resolved tier -- run as
     `mc.recorded_pool_report` on the window's recorded events, so each
@@ -384,12 +394,12 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
 
     `timestep` (lab record, task 138): the flight's time stream over the
     same segment, `(v, tof, ticks)` as `pyrometer.data.Flight.timestep`
-    carries it. Given, every ambient leg reads it -- the segment gate, each
+    carries it. Given, every time-weighted leg reads it -- the segment gate, each
     window's driver (`mc.recorded_pool_many` on the window's time rows at
-    their `ticks`, blocks of time) and its `T_amb_E` -- and the de-weighted
+    their `ticks`, blocks of time) and its `T_cm` -- and the de-weighted
     recorded events otherwise. The windows are still cut on `tof`, the
     `min_events` floor is still the window's recorded-event count, and every
-    record carries `ambient_path`.
+    record carries `time_weighted_path`.
 
     `gate_mode="mask"` (default): a window failing `min_events` gets NaN
     values, plus `gates["failed"]` naming it, so the trace stays plottable
@@ -400,7 +410,7 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
     `segment_diagnostics` on the entire input pool (`segment_diagnostics` says why it
     cannot be per-window), and travels with every window as a diagnostic;
     it masks nothing (lab record, task 230). Pass `segment=` a reading dict
-    to skip the extra ambient resample -- e.g. one built from an
+    to skip the extra time-weighted resample -- e.g. one built from an
     `sc.diagnose_condition` run on the same pool. A trace shorter than
     `GATE_MIN_SPAN_US` gets an **undetermined** reading (lab record, task
     107); a precomputed `segment=` carries its own. The segmentation
@@ -412,7 +422,7 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
     and its result stamps every window (the `tiered_report_set` mechanism),
     capped at tier 2.
 
-    Reproducibility: window `k` draws its gate's ambient resample from
+    Reproducibility: window `k` draws its gate's time-weighted resample from
     `rng.stream("timeseries:{label}:{k}")` and shard `j` of its estimator from
     `rng.stream("timeseries:{label}:{k}:mc:shard{j}")`, `label` defaulting to
     `case`, so the whole trace reproduces from the label (and `n_shards`)
@@ -433,8 +443,8 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
     mi = m_da * DA
     mg = mg_da * DA
     mu = mi * mg / (mi + mg)
-    ambient_path = (physics.AMBIENT_PATH_DEWEIGHTED if timestep is None
-                    else physics.AMBIENT_PATH_TIME)
+    time_weighted_path = (physics.TIME_WEIGHTED_PATH_DEWEIGHTED if timestep is None
+                    else physics.TIME_WEIGHTED_PATH_TIME)
 
     resolved = resolve_tier(case, tier)
     t0, t1 = float(tof.min()), float(tof.max())
@@ -450,6 +460,7 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
                 v_ts, stream("timeseries:{}:segment".format(label)),
                 drive_axis=drive_axis,
                 T_gas=T_gas, mg_da=mg_da, span_us=t1 - t0, ticks=tk_s)
+    segment = _segment(segment)
 
     n_win = max(1, int((t1 - t0) / float(window_us)))
     edges = np.linspace(t0, t1 + 1e-6, n_win + 1)
@@ -483,7 +494,7 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
         if "min_events" in gates["failed"]:
             rows.append(_masked_record(edges[k], edges[k + 1], window_us,
                                        gates, gate_mode, case, resolved,
-                                       T_gas, m_da, mg_da, ambient_path))
+                                       T_gas, m_da, mg_da, time_weighted_path))
             n_masked += 1
             continue
 
@@ -495,41 +506,39 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
                     label, k), case=case, resolved=resolved,
                 n_steps=n_steps, n_blocks=n_blocks,
                 span_us=float(edges[k + 1] - edges[k]), mg_da=mg_da,
-                T_gas=T_gas, ambient_path=ambient_path)
+                T_gas=T_gas, time_weighted_path=time_weighted_path)
         else:
             rec = mc.tiered_report(u, hc, m_da, case=case, mg_da=mg_da,
                                    T_gas=T_gas, resolved=resolved)
             rec.update(T_u_sd=float("nan"), T_u_ci95=float("nan"),
-                       T_u_sd_tier2=float("nan"),
-                       T_u_ci95_tier2=float("nan"),
                        T_u_sd_within=float("nan"),
                        T_u_ci95_within=float("nan"), error_kind=None,
                        error=None, error_settings=None,
-                       ambient_path=ambient_path)
+                       time_weighted_path=time_weighted_path)
         sig_ratio, sigma_T = rec["sig_ratio"], rec["sigma_T"]
 
         # the tier-1 pool-level channel, at the condition record's own estimator:
-        # the ambient mean on the window's own path -- the time rows at
-        # their ticks, or the ambient-weighted recorded window (never the
+        # the time average on the window's own path -- the time rows at
+        # their ticks, or the time-weighted recorded window (never the
         # resample).
-        v_src, w, _ = physics.ambient_source(
+        v_src, w, _ = physics.time_weighted_source(
             v_w, None if ts_w is None else (ts_w[0], None, ts_w[1]),
             T_gas=T_gas, mg=mg)
         v2_amb = float(np.average(np.einsum("ij,ij->i", v_src, v_src),
                                   weights=w))
-        T_amb_E = mu * (v2_amb + 3.0 * KB * T_gas / mg) / (3.0 * KB)
+        T_cm = mu * (v2_amb + 3.0 * KB * T_gas / mg) / (3.0 * KB)
 
         rec.update({
             "t_center_us": float(0.5 * (edges[k] + edges[k + 1])),
             "t0_us": float(edges[k]), "t1_us": float(edges[k + 1]),
             "window_us": float(window_us),
             "n_events": gates["n_events"],
-            "n_ambient_rows": int(v_src.shape[0]),
-            "ambient_ess_frac": float(diag["ess_frac"]),
+            "n_time_weighted_rows": int(v_src.shape[0]),
+            "time_weighted_ess_frac": float(diag["ess_frac"]),
             "u_mean": float(u.mean()), "sigma_u": float(u.std(ddof=1)),
             "sig_ratio": float(sig_ratio), "sigma_T": float(sigma_T),
-            "T_amb_E": float(T_amb_E),
-            "bimodality_ambient": gates["bimodality_ambient"],
+            "T_cm": float(T_cm),
+            "bimodality_time_weighted": gates["bimodality_time_weighted"],
             "gates": {"passed": gates["passed"],
                       "failed": list(gates["failed"]),
                       "mode": gate_mode, "thresholds": gates["thresholds"]},
@@ -539,15 +548,16 @@ def window_report(v_ion, tof, m_da, hc, case=None, label=None,
     return {
         "windows": rows, "resolved": resolved, "segment": segment,
         "n_windows": len(rows), "n_masked": n_masked,
-        "settings": {"window_us": float(window_us), "n_ens": int(n_ens),
+        "settings": Record({
+                     "window_us": float(window_us), "n_ens": int(n_ens),
                      "n_steps": int(n_steps), "min_events": int(min_events),
-                     "ambient_path": ambient_path,
+                     "time_weighted_path": time_weighted_path,
                      "gate_mode": gate_mode, "drive_axis": int(drive_axis),
                      "mg_da": float(mg_da), "T_gas": float(T_gas),
                      "label": label, "n_shards": int(n_shards),
                      "n_blocks": None if not n_blocks else int(n_blocks),
                      "rng_labels": "timeseries:{}:<k>[:mc:shard<j>]".format(
-                         label)},
+                         label)}),
     }
 
 
@@ -591,7 +601,7 @@ def model_series(out, hc):
 
 
 # ---------------------------------------------------------------------------
-# The ordered-replay channel (lab record, tasks 18, 35, 58, 59).
+# The chronological-replay channel (lab record, tasks 18, 35, 58, 59).
 # ---------------------------------------------------------------------------
 
 # Defaults promoted from the measurements that set them (lab record, tasks 18,
@@ -599,13 +609,13 @@ def model_series(out, hc):
 # statistic; the trace runs 300 because a lag fit wants time resolution, not
 # ensemble depth. Burn-in is max(2 periods, 400 us) -- the slower of the two
 # equilibration scales seen on the real holds.
-ORDERED_N_ENS = 1500
-ORDERED_TRACE_N_ENS = 300
-ORDERED_PHASE_BINS = 20
-ORDERED_BURN_CYCLES = 2.0
-ORDERED_BURN_MIN_US = 400.0
-ORDERED_MIN_CYCLES = 2
-ORDERED_RECORD_US = 2.0
+CHRONOLOGICAL_N_ENS = 1500
+CHRONOLOGICAL_TRACE_N_ENS = 300
+CHRONOLOGICAL_PHASE_BINS = 20
+CHRONOLOGICAL_BURN_CYCLES = 2.0
+CHRONOLOGICAL_BURN_MIN_US = 400.0
+CHRONOLOGICAL_MIN_CYCLES = 2
+CHRONOLOGICAL_RECORD_US = 2.0
 
 # Ensemble shards of one replay (lab record, task 108). Members share only the
 # recorded sequence, so the replay splits into independent shards whose
@@ -614,13 +624,13 @@ ORDERED_RECORD_US = 2.0
 # the ensemble mean following the one shared drive -- is common to all of
 # them, and their spread says nothing about it or about the between-phase
 # term: no error bar is formed from these shards.
-ORDERED_N_SHARDS = 8
+CHRONOLOGICAL_N_SHARDS = 8
 
-_ORDERED_T_REFUSAL = (
-    "the ordered-replay channel reports no temperature -- permanently on a "
+_CHRONOLOGICAL_T_REFUSAL = (
+    "the chronological-replay channel reports no temperature -- permanently on a "
     "collision-recorded sequence (lab record, tasks 58, 142). There the "
     "replay drives from the recorded -- rate-weighted, pipe-biased -- event "
-    "sequence, and no ordered analog of the ambient re-weighting exists: the "
+    "sequence, and no chronological analog of the time re-weighting exists: the "
     "update is stateful, so importance weights on increments change the "
     "dynamics rather than the average, and thinning events to 1/w breaks the "
     "real per-time collision rate that the lag channel exists to preserve. A "
@@ -685,26 +695,26 @@ def _is_temperature_key(key):
             or k.endswith("_T") or "temperature" in k.lower())
 
 
-class OrderedRecord(dict):
-    """An ordered-channel record: a dict that refuses temperature keys.
+class ChronologicalRecord(dict):
+    """A chronological-channel record: a dict that refuses temperature keys.
 
     Reading *or writing* any temperature-vocabulary key (`T_u`, `T_int`,
-    `T_amb_E`, `phase_T*`, `sigma_T`, ...) raises a `KeyError` carrying the
+    `T_cm`, `phase_T*`, `sigma_T`, ...) raises a `KeyError` carrying the
     weighting explanation, so `rec["T_u"]` is an explained refusal rather
     than a bare missing-key error. On a collision-recorded drive the refusal
     is structural and permanent; on a time-stream drive its ground is gone
     and it stands as the record's policy -- see the module docstring and
-    `ordered_width_report`. Everything else behaves as a plain dict.
+    `chronological_width_report`. Everything else behaves as a plain dict.
     """
 
     def __missing__(self, key):
         if _is_temperature_key(key):
-            raise KeyError("{!r}: {}".format(key, _ORDERED_T_REFUSAL))
+            raise KeyError("{!r}: {}".format(key, _CHRONOLOGICAL_T_REFUSAL))
         raise KeyError(key)
 
     def __setitem__(self, key, value):
         if _is_temperature_key(key):
-            raise KeyError("{!r}: {}".format(key, _ORDERED_T_REFUSAL))
+            raise KeyError("{!r}: {}".format(key, _CHRONOLOGICAL_T_REFUSAL))
         dict.__setitem__(self, key, value)
 
 
@@ -800,7 +810,7 @@ class _PhaseAccum:
         return out
 
 
-def _ordered_replay(v_ord, tof_ord, hc, rng, n_ens, mg, T_gas):
+def _chronological_replay(v_ord, tof_ord, hc, rng, n_ens, mg, T_gas):
     """Carry ONE ensemble through the recorded collision sequence, in order.
 
     The private core both public entry points consume. Same per-collision
@@ -832,7 +842,7 @@ def _ordered_replay(v_ord, tof_ord, hc, rng, n_ens, mg, T_gas):
 
 
 def _replay_fused(v_ord, hc, rngs, sizes, mg, T_gas):
-    """`_ordered_replay` for several shards at once. -> (s1, s2), (K, n_ev).
+    """`_chronological_replay` for several shards at once. -> (s1, s2), (K, n_ev).
 
     Shard `k` owns `sizes[k]` contiguous members and draws from `rngs[k]` in
     the order a lone replay would; `s1[k, i]`/`s2[k, i]` are its sum of `u`
@@ -880,7 +890,7 @@ def _replay_job(job):
 
 
 def _replay_moments(v_ord, hc, label, n_ens, mg, T_gas, n_shards, workers):
-    """The ordered replay of `n_ens` members as `n_shards` shards.
+    """The chronological replay of `n_ens` members as `n_shards` shards.
 
     -> `(S1, S2, n)`: per recorded event, the whole ensemble's sum of `u` and
     of `u^2` (shard sums added in shard order, so the result is the same bits
@@ -902,15 +912,16 @@ def _replay_moments(v_ord, hc, label, n_ens, mg, T_gas, n_shards, workers):
     return S1, S2, int(n_ens)
 
 
-def ordered_width_report(v_ion, tof, m_da, hc, period_us, *, label=None,
-                         n_ens=ORDERED_N_ENS, n_phase_bins=ORDERED_PHASE_BINS,
-                         burn_cycles=ORDERED_BURN_CYCLES,
-                         burn_min_us=ORDERED_BURN_MIN_US,
-                         min_cycles=ORDERED_MIN_CYCLES,
-                         record_every_us=ORDERED_RECORD_US, drive_axis=1,
-                         segment=None, mg_da=MG_DA, T_gas=T_GAS,
-                         n_shards=ORDERED_N_SHARDS, workers=1, timestep=None,
-                         dt_us=None):
+def chronological_width_report(v_ion, tof, m_da, hc, period_us, *, label=None,
+                               n_ens=CHRONOLOGICAL_N_ENS,
+                               n_phase_bins=CHRONOLOGICAL_PHASE_BINS,
+                               burn_cycles=CHRONOLOGICAL_BURN_CYCLES,
+                               burn_min_us=CHRONOLOGICAL_BURN_MIN_US,
+                               min_cycles=CHRONOLOGICAL_MIN_CYCLES,
+                               record_every_us=CHRONOLOGICAL_RECORD_US, drive_axis=1,
+                               segment=None, mg_da=MG_DA, T_gas=T_GAS,
+                               n_shards=CHRONOLOGICAL_N_SHARDS, workers=1, timestep=None,
+                               dt_us=None):
     """The phase-locked internal-energy width at a stated programmed period.
 
     **On a flight's time stream** (`timestep=(v, tof, ticks)` over the same
@@ -920,16 +931,16 @@ def ordered_width_report(v_ion, tof, m_da, hc, period_us, *, label=None,
     own rate (`_time_stream_updates`) instead of one update per recorded
     event. That drive is rate-unbiased, and the record gains
     `sig_ratio_pooled`, the time-uniform pooled width over the whole-cycle
-    window at the raw mean -- task 125's ordered-width convention
-    (`sc.ORDERED_WIDTHS`) read off the record, which reproduces that
+    window at the raw mean -- task 125's chronological-width convention
+    (`sc.CHRONOLOGICAL_WIDTHS`) read off the record, which reproduces that
     instrument inside its uncertainty at every pilot condition. On the
     collision stream the same pooled quantity is `sig_ratio_pooled_naive`,
-    the ordered width read rate-weighted, 0.04-0.12 wider. The fold
+    the chronological width read rate-weighted, 0.04-0.12 wider. The fold
     runs on both paths unchanged; `drive_path` says which drove the replay.
-    The temperature refusal stands on both (`OrderedRecord`).
+    The temperature refusal stands on both (`ChronologicalRecord`).
 
     Replays the recorded events of **one segmented condition** in
-    chronological order (`_ordered_replay`), burns in
+    chronological order (`_chronological_replay`), burns in
     `max(burn_cycles * period_us, burn_min_us)`, pools **whole cycles only**
     (raises if fewer than `min_cycles` fit -- no silent fallback), and folds
     in the accumulator at `period_us` (`_PhaseAccum`). The reported number is
@@ -942,38 +953,38 @@ def ordered_width_report(v_ion, tof, m_da, hc, period_us, *, label=None,
     period by construction, so this is the true-width estimator of record
     there (measured 2.52-7.13 on the time-stream drive against exogenous
     reads of 1.01-1.11; lab record, task 151). On a gated condition the drive
-    path matters: one update per collision row over-represents the hot phase,
+    path matters: one update per collision record over-represents the hot phase,
     and the folded width reads 0.2-0.4 off the time-stream drive, all of it in
     the between part, so pass `timestep=` there whenever the flight has one.
     **What it is everywhere else**: a lower bound. The fold
     removes everything not phase-locked at `period_us`, which includes the
     ion's aperiodic envelope-following width -- the ensemble mean following
-    the shared drive, whose pooled size is the ordered width -- so a folded
+    the shared drive, whose pooled size is the chronological width -- so a folded
     ~1 on a non-gated condition says only that nothing is locked at that
     period, never that the width is canonical (measured: folded 1.022 at
-    70 V, where the ordered width is 2.57; lab record, tasks 58, 125, 142).
+    70 V, where the chronological width is 2.57; lab record, tasks 58, 125, 142).
 
     `period_us` is the **programmed** modulation period (the gate period on
     the gated class) and must be passed explicitly. Never a carrier period
     and never estimated from the data: the fold survives only while
     dP/P << 1/(n_phase_bins * n_cycles), a budget the carrier knowledge
-    misses ~30x over a hold-length pool (lab record, task 58). The
+    misses ~30x over a CLOCK-length pool (lab record, task 58). The
     `phase_split_half` diagnostic (first- vs second-half phase profiles) is
     the internal check that the stated period is right; nothing gates on it.
 
-    **No temperature is ever reported** -- the returned `OrderedRecord`
+    **No temperature is ever reported** -- the returned `ChronologicalRecord`
     refuses temperature keys with the explanation, and there is no tier
     stamp: the tier ladder is temperature vocabulary. The mean is
     `u_mean_replay` (J/ion, named for what it is; rate-weighted on a
     collision record); the phase profile is `phase_u` (J/ion).
     `sig_ratio_pooled_naive` is the un-folded pooled value on the collision
-    stream, kept as a diagnostic of what the fold cannot see -- the ordered
+    stream, kept as a diagnostic of what the fold cannot see -- the chronological
     width, read rate-weighted (1.47-2.49 on stationary plateaus at 5-70 V
     where the fold reads 0.98-1.02; lab record, tasks 35, 142).
 
     Diagnostics: `segment` is a `segment_diagnostics` reading, computed
     here if not passed, and attached as **context that decides nothing**. On
-    a gated condition it reads high by construction -- the ambient pool is a
+    a gated condition it reads high by construction -- the time-weighted pool is a
     duty-weighted mixture -- and that is precisely why this channel is the
     estimator of record there; likewise `metric.detect_pooling`
     flagging a gated hold is the correct answer, not a defect (lab record,
@@ -984,7 +995,7 @@ def ordered_width_report(v_ion, tof, m_da, hc, period_us, *, label=None,
     unsharded process -- one numpy op per recorded collision, with a fixed
     per-event floor. The replay runs as `n_shards` ensemble shards
     (`pyrometer.shard`; `workers` as there, serial by default), for speed
-    only: see `ORDERED_N_SHARDS` for why no error bar comes from them.
+    only: see `CHRONOLOGICAL_N_SHARDS` for why no error bar comes from them.
     Reproducibility: shard `k` of the replay draws from
     `rng.stream("timeseries:ordered:{label}:replay:shard{k}")` and the segment
     gate from `...:segment`, so the record reproduces from the label and
@@ -1005,7 +1016,7 @@ def ordered_width_report(v_ion, tof, m_da, hc, period_us, *, label=None,
     n_cyc = int(np.floor((t_last - t0) / period))
     if n_cyc < int(min_cycles):
         raise ValueError(
-            "ordered_width_report pools whole cycles only: {} cycle(s) of "
+            "chronological_width_report pools whole cycles only: {} cycle(s) of "
             "period_us={} fit after the {:.1f} us burn-in of a "
             "[{:.1f}, {:.1f}] us input, below min_cycles={}. A partial cycle "
             "weights one phase above its duty for a bookkeeping reason, so "
@@ -1026,6 +1037,7 @@ def ordered_width_report(v_ion, tof, m_da, hc, period_us, *, label=None,
                 stream("timeseries:ordered:{}:segment".format(label)),
                 drive_axis=drive_axis, T_gas=T_gas, mg_da=mg_da,
                 span_us=t_last - t_first, ticks=timestep[2])
+    segment = _segment(segment)
 
     drive = _replay_input(v_ord, tof_ord, timestep, dt_us, label)
     acc = _PhaseAccum(t_first, period, n_phase_bins, t0, t1)
@@ -1053,8 +1065,8 @@ def ordered_width_report(v_ion, tof, m_da, hc, period_us, *, label=None,
              if m.any() else float("nan"))
     idx = np.arange(acc.n_bins)[dec["ok"]]
 
-    rec = OrderedRecord({
-        "channel": "ordered",
+    rec = ChronologicalRecord({
+        "channel": "chronological",
         "drive_path": drive["path"],
         "period_us": period,
         "n_phase_bins": int(n_phase_bins),
@@ -1116,7 +1128,7 @@ def _replay_input(v_ord, tof_ord, timestep, dt_us, label):
     """What the replay is driven with: the recorded events in order, or the
     time stream's Poisson update sequence at the file's own rate."""
     if timestep is None:
-        return {"path": physics.AMBIENT_PATH_DEWEIGHTED, "v": v_ord,
+        return {"path": physics.TIME_WEIGHTED_PATH_DEWEIGHTED, "v": v_ord,
                 "t": tof_ord, "nu_per_us": None, "dt_us": None}
     v_t, tof_t, ticks = timestep
     v_t = np.asarray(v_t, dtype=float)
@@ -1133,22 +1145,22 @@ def _replay_input(v_ord, tof_ord, timestep, dt_us, label):
     v_seq, t_seq, n_row = _time_stream_updates(
         v_t, tof_t, ticks, nu_per_us,
         dt, stream("timeseries:ordered:{}:updates".format(label)))
-    return {"path": physics.AMBIENT_PATH_TIME, "v": v_seq, "t": t_seq,
+    return {"path": physics.TIME_WEIGHTED_PATH_TIME, "v": v_seq, "t": t_seq,
             "nu_per_us": float(nu_per_us), "dt_us": dt, "n_per_row": n_row,
             "tof_t": tof_t, "ticks": ticks}
 
 
-def ordered_trace(v_ion, tof, m_da, hc, *, label=None,
-                  n_ens=ORDERED_TRACE_N_ENS, record_every_us=1.0,
-                  mg_da=MG_DA, T_gas=T_GAS, n_shards=ORDERED_N_SHARDS,
-                  workers=1, timestep=None, dt_us=None):
+def chronological_trace(v_ion, tof, m_da, hc, *, label=None,
+                        n_ens=CHRONOLOGICAL_TRACE_N_ENS, record_every_us=1.0,
+                        mg_da=MG_DA, T_gas=T_GAS, n_shards=CHRONOLOGICAL_N_SHARDS,
+                        workers=1, timestep=None, dt_us=None):
     """The unfolded chronological replay trace, for lag work and plotting.
 
-    `timestep` / `dt_us` as in `ordered_width_report`: given, the replay
+    `timestep` / `dt_us` as in `chronological_width_report`: given, the replay
     drives from the flight's time stream at the file's own rate, and the
     trace is recorded at the update times; `drive_path` says which.
 
-    One ensemble through the recorded sequence (`_ordered_replay`), recorded
+    One ensemble through the recorded sequence (`_chronological_replay`), recorded
     every `record_every_us`: `t_us`, `u_mean`, `u_sd_ens` (numpy arrays,
     J/ion). This is the only estimator in the package that carries
     internal-energy state through time, so a transition in `u_mean(t)`
@@ -1158,9 +1170,9 @@ def ordered_trace(v_ion, tof, m_da, hc, *, label=None,
     before any feature of interest (the measured lags used ~500 us; lab
     record, task 18).
 
-    Same temperature refusal as `ordered_width_report`, same grounds; the
-    record is an `OrderedRecord` and the trace is published in J/ion.
-    Sharded as `ordered_width_report` is (`n_shards`, `workers`), for speed
+    Same temperature refusal as `chronological_width_report`, same grounds; the
+    record is a `ChronologicalRecord` and the trace is published in J/ion.
+    Sharded as `chronological_width_report` is (`n_shards`, `workers`), for speed
     only. Reproducibility: shard `k` draws from
     `rng.stream("timeseries:ordered:{label}:trace:shard{k}")`.
     """
@@ -1185,8 +1197,8 @@ def ordered_trace(v_ion, tof, m_da, hc, *, label=None,
             trace_sd.append(float(np.sqrt(max(float(S2[i]) / n - m * m,
                                               0.0))))
             last = t
-    return OrderedRecord({
-        "channel": "ordered",
+    return ChronologicalRecord({
+        "channel": "chronological",
         "drive_path": drive["path"],
         "t_us": np.array(trace_t),
         "u_mean": np.array(trace_u),
@@ -1232,7 +1244,7 @@ def transition_lag(t_ref, y_ref, t_probe, y_probe, tmid_guess, *,
 
     Fits `A0 + (A1 - A0) / (1 + exp(-(t - tmid)/w))` independently to the
     reference series (typically a translational trace) and the probe series
-    (typically `ordered_trace`'s `u_mean`), and differences the centers:
+    (typically `chronological_trace`'s `u_mean`), and differences the centers:
     `lag_us = tmid_probe - tmid_ref`, positive when the probe trails. The fit
     is unit-agnostic -- the two series need not share units or sampling, only
     a clock -- and each must span its transition with settled ends (the
@@ -1261,10 +1273,12 @@ __all__ = ["WINDOW_US", "MC_N_ENS", "MC_N_STEPS", "MIN_EVENTS", "TIER_CAP",
            "GATE_MIN_SPAN_US", "segment_diagnostics",
            "window_gates",
            "resolve_tier", "window_report", "model_series",
-           "ORDERED_N_ENS", "ORDERED_TRACE_N_ENS", "ORDERED_PHASE_BINS",
-           "ORDERED_BURN_CYCLES", "ORDERED_BURN_MIN_US", "ORDERED_MIN_CYCLES",
-           "ORDERED_RECORD_US", "ORDERED_N_SHARDS", "OrderedRecord", "ordered_width_report",
-           "ordered_trace", "transition_lag"]
+           "CHRONOLOGICAL_N_ENS", "CHRONOLOGICAL_TRACE_N_ENS",
+           "CHRONOLOGICAL_PHASE_BINS", "CHRONOLOGICAL_BURN_CYCLES",
+           "CHRONOLOGICAL_BURN_MIN_US", "CHRONOLOGICAL_MIN_CYCLES",
+           "CHRONOLOGICAL_RECORD_US", "CHRONOLOGICAL_N_SHARDS",
+           "ChronologicalRecord", "chronological_width_report",
+           "chronological_trace", "transition_lag"]
 
 
 _RETIRED = {"segment_gate": "segment_diagnostics (it gates nothing)",
@@ -1274,10 +1288,10 @@ _RETIRED = {"segment_gate": "segment_diagnostics (it gates nothing)",
 
 def __getattr__(name):
     """A retired gate name raises `sc.LicenceRetiredError` naming what
-    replaced it (lab record, task 231)."""
+    replaced it (lab record, task 231); a renamed name resolves with a
+    warning (`pyrometer.deprecated`)."""
     if name in _RETIRED:
         raise sc.LicenceRetiredError(
             "{!r} is retired with the width licence (lab record, task 230): "
             "use {}".format(name, _RETIRED[name]))
-    raise AttributeError("module {!r} has no attribute {!r}".format(
-        __name__, name))
+    return deprecated.module_attribute(__name__, name)

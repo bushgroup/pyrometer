@@ -37,6 +37,7 @@ import numpy as np
 
 from . import DA, KB, MG, T_GAS
 from . import data as _data
+from . import deprecated
 from . import metric as _metric
 from .physics import mean_rel_speed
 from .rng import stream
@@ -62,7 +63,7 @@ CLOCK_SEGMENTS = {"preCLOCK": (0.0, 3200.0),
 
 
 # ---------------------------------------------------------------------------
-# Synthetic generators.  Each returns an *ambient* pool; `record()` turns it
+# Synthetic generators.  Each returns a *time-weighted* pool; `record()` turns it
 # into a recorded (collision-sampled) one.
 # ---------------------------------------------------------------------------
 
@@ -83,13 +84,13 @@ def _excess_variance(mi, T_target):
     return var_hot - KB * T_GAS / mi
 
 
-def thermal_ambient(n, mi, T_target, rng):
+def thermal_time_weighted(n, mi, T_target, rng):
     """Isotropic Maxwellian ion whose f(s) is Boltzmann at T_target."""
     var = KB * T_GAS / mi + _excess_variance(mi, T_target)
     return rng.normal(0.0, np.sqrt(var), (n, 3))
 
 
-def coherent_ambient(n, mi, T_target, fc, rng):
+def coherent_time_weighted(n, mi, T_target, fc, rng):
     """Fraction `fc` of the excess KE moved into a coherent oscillation.
 
     The CLOCK Fig. 6A mechanism: a bimodal, near-fixed-|v| velocity in one
@@ -102,7 +103,7 @@ def coherent_ambient(n, mi, T_target, fc, rng):
     return v
 
 
-def mixture_ambient(n, mi, T_target, cv, rng, n_episodes=200):
+def mixture_time_weighted(n, mi, T_target, cv, rng, n_episodes=200):
     """Local temperature wandering between contiguous episodes, CV = `cv`.
 
     Parameterised so that the local relative-kinetic-energy temperature (what
@@ -158,7 +159,7 @@ class Case:
     decided the synthetic cases stay collision-only). `timestep()` is the
     real case's time stream over the same window when its file of record
     carries a companion, else None -- every file of record, so far; a
-    synthetic case has none (its ambient generator *is* a time pool;
+    synthetic case has none (its time-weighted generator *is* a time pool;
     `time_stream` turns one into the triple a consumer takes).
     """
 
@@ -186,12 +187,12 @@ class Case:
 
 
 def time_stream(v_amb, dt_us=DT_US, t0_us=0.0):
-    """A synthetic time stream from an ambient pool. -> (v, tof, ticks).
+    """A synthetic time stream from a time-weighted pool. -> (v, tof, ticks).
 
     Rows equally spaced by `dt_us` from `t0_us`, one tick each: what a
     flight's companion file would hold for an ion whose velocity at the
     sample times is `v_amb`. The matching recorded pool is `record(v_amb,
-    rng)`, so the two streams of one synthetic flight come from one ambient
+    rng)`, so the two streams of one synthetic flight come from one time-weighted
     draw and a consumer's two paths can be checked against each other with
     no data (`tools/check_public.py`).
     """
@@ -244,11 +245,11 @@ def _synth(kind, m_da, n, T_target, rng_label, **kw):
         rng = stream("benchmark:" + rng_label)
         mi = m_da * DA
         if kind == "thermal":
-            v = thermal_ambient(n, mi, T_target, rng)
+            v = thermal_time_weighted(n, mi, T_target, rng)
         elif kind == "coherent":
-            v = coherent_ambient(n, mi, T_target, kw["fc"], rng)
+            v = coherent_time_weighted(n, mi, T_target, kw["fc"], rng)
         elif kind == "mixture":
-            v = mixture_ambient(n, mi, T_target, kw["cv"], rng,
+            v = mixture_time_weighted(n, mi, T_target, kw["cv"], rng,
                                 kw.get("n_episodes", 200))
         else:
             raise ValueError(kind)
@@ -310,7 +311,7 @@ _SWEEP_ZK = {5: -4.7, 10: -12.9, 15: -13.7, 20: -17.8, 25: -29.9, 30: -35.2,
 #     Vy is 0.97-0.98 up to 20 V guard and only reaches 3.35 at 70 V, where UBQ
 #     is already 2.93 at 5 V. That is task 15 finding 4's omega/nu_drag
 #     mechanism (nu_drag ~ m_g/m_i, so BK's is ~8x UBQ's) seen as a threshold.
-#   * **It reaches much further in Kelvin.** T_lsq 388 -> 1421 K and dT_coll
+#   * **It reaches much further in Kelvin.** T_rs 388 -> 1421 K and dT_coll
 #     +0.19 -> -25.0 K, against UBQ's 370 -> 613 K and -0.46 -> -5.13 K.
 #
 # Its segment structure is NOT ubq's: the nonzero TW bias makes the bias ramps
@@ -350,20 +351,20 @@ def _bk_sweep_cases():
             _real("BK-sweep {}Vgact".format(g), _data.T_CLOCK_BK)))
     # The two holds, both at guard 5 V, differing only in TW bias -- a
     # controlled pair that isolates what the bias offset does: it cools by
-    # ~85 K (T_lsq 475 -> 392) *and* changes the mechanism class from coherent
+    # ~85 K (T_rs 475 -> 392) *and* changes the mechanism class from coherent
     # to Boltzmann. Taken from the 70 V file so they are independent pools from
     # BK-sweep-05V.
     out.append(Case(
         "BK-sweep-hold0", "real", M_BK, "mild",
         "Bradykinin 2+, guard 5 V, **TW bias 0 V**: the pre-CLOCK hold "
         "(0-3200 us) of the 70 V file. Reads coherent (Z_K ~ -4.5 to -7.5 over "
-        "the 28 such windows in the sweep) at T_lsq ~ 475 K.",
+        "the 28 such windows in the sweep) at T_rs ~ 475 K.",
         _real("BK-sweep 70Vgact", _data.T_PRE_BK)))
     out.append(Case(
         "BK-sweep-hold10", "real", M_BK, "control",
         "Bradykinin 2+, guard 5 V, **TW bias 10 V**: the biased hold "
         "(5200-6200 us) of the 70 V file. Same guard as BK-sweep-hold0 and "
-        "~85 K colder (T_lsq 392.1 +/- 4.2 over 28 windows), and Boltzmann "
+        "~85 K colder (T_rs 392.1 +/- 4.2 over 28 windows), and Boltzmann "
         "rather than coherent (Z_K -0.08 +/- 0.73) -- the pair isolates what "
         "the TW-bias offset does.",
         _real("BK-sweep 70Vgact", _data.T_BIAS_BK)))
@@ -445,7 +446,7 @@ def _bk1_sweep_cases():
 # weaker than bk-2plus at matched guard (e.g. 35 V: -12.1 here vs bk-2plus's
 # -31.6, a factor of 2.6; 40 V: -10.7 vs -50.4, 4.7x -- Z_K's own 11-19%
 # reproducibility means these ratios are order-of-magnitude, not precise) and
-# T_lsq/T_amb_E run cooler than bk-2plus at every matched guard (40 V: 565.4
+# T_rs/T_cm run cooler than bk-2plus at every matched guard (40 V: 565.4
 # here vs bk-2plus's 862.3; 50 V: 631.4 vs 1027.3).
 _BK1TW10_SWEEP_ROLE = {5: "control", 10: "mild", 15: "mild", 20: "moderate",
                        25: "moderate", 30: "moderate", 35: "extreme",
@@ -501,8 +502,8 @@ def _bk1tw10_sweep_cases():
 # Why they are physical mixtures rather than the task 08 pooling artefact, and
 # why `_real(..., T_CLOCK_BK)` is the right constructor here: the window trims
 # the pre/post holds, which genuinely are separate conditions and separately
-# resolvable. What it does *not* do -- deliberately -- is sub-segment the hold
-# by gate phase. Dissociation integrates over hundreds of cycles, so no
+# resolvable. What it does *not* do -- deliberately -- is sub-segment the CLOCK
+# window by gate phase. Dissociation integrates over hundreds of cycles, so no
 # experiment can decompose the levels, and the duty-weighted mixture P(u) is
 # the only correct description of what governs the kinetics. Task 27's
 # operational test: artefact-mixture = segmentable faster than the observable,
@@ -511,18 +512,18 @@ def _bk1tw10_sweep_cases():
 # Two things they contribute that nothing else in CASES can:
 #
 #   * **positive `excess_K` on real data** (+0.017 to +0.087), mirroring the
-#     stationary axis's -0.005 to -0.082 at the same `T_amb_E`. Before these,
+#     stationary axis's -0.005 to -0.082 at the same `T_cm`. Before these,
 #     `mixture-0.30` was the only tail-heavy case in the set at all, and it is
 #     synthetic.
 #   * **a real case where the exogenous pipeline is wrong by a factor of
-#     several.** `sigma_u/sigma_B` reads 1.013-1.105 from the i.i.d. ambient MC
+#     several.** `sigma_u/sigma_B` reads 1.013-1.105 from the i.i.d. time-weighted MC
 #     while the true internal width, measured by carrying one ensemble through
 #     the real chronological sequence and phase-folding it, is 2.52-7.13.
 #     Every prior real case had those two agreeing at ~1.
 #
-# Values are the files of record (the set re-flown with pre-collision rows and
-# a time stream; lab record, task 151): the ambient values and the replay's
-# drive on the time stream (`physics.AMBIENT_PATH_TIME`), the shape statistics
+# Values are the files of record (the set re-flown with pre-collision records and
+# a time stream; lab record, task 151): the time-weighted values and the replay's
+# drive on the time stream (`physics.TIME_WEIGHTED_PATH_TIME`), the shape statistics
 # on the recorded pool. Driven once per recorded collision instead, the fold
 # reads 0.2-0.4 off on these conditions.
 #
@@ -561,7 +562,7 @@ def _bk_gate_cases():
             "200 us period (16 whole cycles in the {}-{} us hold, 10 us linear "
             "edges). Task 35. The mixture branch on real data: measured Z_K "
             "{:+.1f}, excess_K {:+.4f}, sigma_u/sigma_B {:.3f} exogenous "
-            "against {:.2f} true. Do not sub-segment the hold -- the mixture "
+            "against {:.2f} true. Do not sub-segment the CLOCK window -- the mixture "
             "is the object.".format(
                 g, int(_data.T_CLOCK_BK[0]), int(_data.T_CLOCK_BK[1]),
                 _BK_GATE_ZK[g], _BK_GATE_EXCESS[g], _BK_GATE_SIG_EXO[g],
@@ -591,7 +592,7 @@ def _sweep_cases():
         "Ubiquitin 6+, 15 Vpp / 3.0 Torr N2, guard 5 V: the pre-CLOCK hold "
         "(0-6200 us) of the 40 V file. Every file's hold is this same "
         "condition, and the 16 of them measure the metric's own "
-        "reproducibility on real data (Z_K sd/mean 16.6 %, T_lsq 0.1 %).",
+        "reproducibility on real data (Z_K sd/mean 16.6 %, T_rs 0.1 %).",
         _real("UBQ-sweep 40Vgact", _data.T_PRE_SWEEP)))
     return out
 
@@ -714,7 +715,7 @@ CASES = {c.key: c for c in [
 # one reads Z_K = +0.0 / dT_coll = +0.19 K on 569 k events.
 #
 # BK-sweep-70V is **not** in CORE_SET, but not for the reason first suspected.
-# The worry was model validity: its T_amb_E = 1113 K looked close to the N2
+# The worry was model validity: its T_cm = 1113 K looked close to the N2
 # pseudo-atom fit's 1463 K safety cap (physics._N2_PA_TCAP_2025, the April 2025
 # fit this was measured on; the published fit's cap never binds), the corner task 17
 # finding 3 had to guard. **Measured, that worry is unfounded**: the highest
@@ -761,3 +762,8 @@ def keys(kind=None, role=None):
     return [k for k, c in CASES.items()
             if (kind is None or c.kind == kind)
             and (role is None or c.role == role)]
+
+
+def __getattr__(name):
+    """The renamed names' deprecated aliases (`pyrometer.deprecated`)."""
+    return deprecated.module_attribute(__name__, name)

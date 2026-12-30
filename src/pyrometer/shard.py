@@ -1,10 +1,10 @@
 """Ensemble sharding: one Monte Carlo ensemble split across processes.
 
-The three ensemble kernels -- `mc.simulate`, `sc.run` and the ordered replay
-behind `timeseries.ordered_width_report` / `ordered_trace` -- evolve members
+The three ensemble kernels -- `mc.simulate`, `sc.run` and the chronological replay
+behind `timeseries.chronological_width_report` / `chronological_trace` -- evolve members
 that never interact: in `mc.simulate` every member resamples the pool i.i.d.
 at every step, in `sc.run` every ion carries its own drive phase and its own
-collisions, and in the ordered replay members share only the recorded
+collisions, and in the chronological replay members share only the recorded
 velocity sequence. So an ensemble of `n` members is exactly the union of
 `n_shards` smaller ensembles run independently, and everything downstream
 consumes sums over members, which merge exactly (lab record, task 108).
