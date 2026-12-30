@@ -9,7 +9,7 @@ says how to run the queue, and the [reporting guide](reporting-guide.md#what-to-
 says what to quote from a row.
 
 Read `status`, `T_u_K`, `T_u_ci95_K`, `dT_sys_lo_K`, `dT_sys_hi_K`, and `diagnostics_warning`
-first. The numbers given as examples are those of the shipped 2+ bradykinin flight,
+first. The numbers given as examples are those of one worked example, the shipped 2+ bradykinin flight,
 `examples/data/bradykinin-2plus-35Vguard.txt.gz`, over its whole 436 µs.
 
 ## The file
@@ -28,7 +28,7 @@ first. The numbers given as examples are those of the shipped 2+ bradykinin flig
 | --- | --- |
 | `T_u_K` | The [steady-state internal temperature, `T_u`](reported-quantities.md#steady-state-internal-temperature-t_u), in K. This is the number to report. Example: 717.3. |
 | `T_u_sd_K` | Its [statistical standard deviation](reported-quantities.md#error-bar-of-t_u-t_u_sd), in K, from the finite length of the recording and from the Monte Carlo. It is the error within this one recording, and it understates the scatter between independent recordings of the same condition. Example: 6.7. |
-| `T_u_ci95_K` | The half-width of the 95 % interval, in K, from the same two terms. It does not cover the systematic below, nor a CLOCK window that was set wrongly. Example: 14.3. |
+| `T_u_ci95_K` | The half-width of the 95 % interval, in K, from the same two terms. It does not cover the systematic below, nor a time window that was set wrongly. Example: 14.3. |
 | `T_u_sd_rec_K` | The part of `T_u_sd_K` that is from the recording. Example: 6.5. |
 | `T_u_sd_mc_K` | The part of `T_u_sd_K` that is from the Monte Carlo. Example: 0.4. |
 
@@ -71,9 +71,9 @@ temperature, and they withhold none.
 | Column | What it holds |
 | --- | --- |
 | `shape_class` | The shape of the relative-speed distribution: `boltzmann`, `coherent`, or `mixture`. |
-| `Q_het_longest_window` | [`Q_het` at the longest dwell window](reported-quantities.md#dwell-window-heterogeneity-q_het_longest_window), 50 µs. It is `nan` on a CLOCK window shorter than about 150 µs. |
+| `Q_het_longest_window` | [`Q_het` at the longest dwell window](reported-quantities.md#dwell-window-heterogeneity-q_het_longest_window), the last of `pyrometer.sc.DWELL_TAUS_US`. It is `nan` on a time window too short to hold three of them. |
 | `bimodality_time_weighted` | The [drive-axis bimodality](reported-quantities.md#drive-axis-bimodality-bimodality_time_weighted) of the time-weighted pool. |
-| `bimodality_undetermined` | `yes` on a CLOCK window shorter than 3200 µs (`pyrometer.sc.BIMODALITY_MIN_SPAN_US`), where the bimodality cannot be determined, and `no` otherwise. |
+| `bimodality_undetermined` | `yes` on a time window shorter than 3200 µs (`pyrometer.sc.BIMODALITY_MIN_SPAN_US`), and `no` otherwise. That length was calibrated on the device of the examples, and another device may need a longer window. |
 | `diagnostics_warning` | The [diagnostics warning](reported-quantities.md#diagnostics-warning-diagnostics_warning), if the shape class is `mixture` or `Q_het_longest_window` is above 0.00225 (`pyrometer.sc.Q_HET_WARN_MAX`). Empty otherwise. |
 
 The warning says that the window may pool several conditions or be gated. Quote it with the
@@ -83,7 +83,7 @@ temperature. An empty cell is not proof that the window holds one condition.
 
 | Column | What it holds |
 | --- | --- |
-| `n_events` | Collision records inside the CLOCK window. |
+| `n_events` | Collision records inside the time window. |
 | `time_weighted_path` | How the [time-weighted pool](glossary.md#time-weighted-pool) was obtained: `time stream`, from velocities that were recorded at equal intervals of flight time, or `de-weighted collision stream`, from the collision records with each weighted by its mean time between collisions. See [time-weighted path](reported-quantities.md#time-weighted-path-time_weighted_path). |
 | `n_time_rows` | Rows of the time stream inside the window, or 0 for a flight without one. |
 
@@ -96,10 +96,10 @@ share one CSV.
 | --- | --- | --- |
 | `m_da` | `--m-da` | Mass of the ion, in Da. |
 | `natoms` | `--natoms` | Number of atoms of the ion, for the heat capacity. |
-| `clock_lo_us` | `--clock-us` | Start of the CLOCK window, in µs of flight. The window includes it. |
-| `clock_hi_us` | `--clock-us` | End of the CLOCK window, in µs of flight. The window excludes it. |
+| `clock_lo_us` | `--clock-us` | Start of the time window, in µs of flight. The window includes it. |
+| `clock_hi_us` | `--clock-us` | End of the time window, in µs of flight. The window excludes it. |
 | `n_ions` | `--n-ions` | Ions flown per file. |
-| `drive_axis` | `--drive-axis` | Velocity component along which the confinement drive acts: 0, 1, or 2 for `vx`, `vy`, or `vz`. Only the bimodality uses it. |
+| `drive_axis` | `--drive-axis` | Velocity component along which the confining field oscillates: 0, 1, or 2 for `vx`, `vy`, or `vz`. Only the bimodality uses it. |
 | `gas` | `--gas` | The gas. Only `n2` is accepted, because the diagnostics have no other branch. |
 | `hc_profile` | none | The heat-capacity profile, always `peptide`. |
 | `n_ens` | `--n-ens` | Ions in the Monte Carlo ensemble. |

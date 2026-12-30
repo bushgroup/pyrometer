@@ -3,7 +3,9 @@
 pyrometer estimates the internal temperature of an ion that is activated by collisions with a gas,
 from a trajectory of that ion simulated in SIMION. This file tells a coding agent how to help a
 person get that number and report it correctly. The person is usually a mass spectrometrist who
-knows SIMION and has not seen this code. The last section is for contributors to the code.
+knows SIMION, has a device and an ion of their own, and has not seen this code. The shipped flights
+are worked examples from one device, so do not carry their settings or values over. The last section
+is for contributors to the code.
 
 The [quick start](README.md#quick-start) goes from a clone to a temperature for a shipped example
 in four commands. Run it first in a new clone: if it prints `T_u 717.3 +/- 14.3 K`, the
@@ -72,14 +74,16 @@ For one file or a folder of files, use the queue:
 uv run tools/flight_queue.py examples/data/bradykinin-2plus-35Vguard.txt.gz --out examples/out/quickstart.csv --m-da 1060 --natoms 150 --clock-us 0 436
 ```
 
-- It takes about one minute per file and runs one file per core. The same command again skips the
+- It runs one file per core. The example takes about one minute. The same command again skips the
   finished files and retries those that failed.
 - It exits with 0 when every row is `ok`, with 1 when a file failed or none matched, and with 2 when
   the parameters or paths were refused.
 - Read the CSV and not only the printed line.
   [docs/batch-columns.md](docs/batch-columns.md) describes every column.
-- `--drive-axis` is the velocity component along which the confinement drive acts. It changes only
-  the drive-axis bimodality.
+- `--clock-us` is the time window that holds the condition, for any experiment.
+- `--drive-axis` is the velocity component along which the confining field oscillates. Its default is
+  that of the example, so ask the user for the axis of their device. It changes only the drive-axis
+  bimodality.
 
 From Python, the same estimate of one flight is:
 
@@ -126,14 +130,15 @@ see [the README](README.md#what-to-cite).
   `T_u_f` exists only where the residual `f` was measured for exactly that ion and condition, in the
   store of the package (`pyrometer.sc.CORRECTIONS`) or in a `.correction.json` file. Never carry an
   `f` to another ion or condition: `pyrometer.mc.apply_tier` does not check for this. To measure
-  one, follow [docs/tier3-guide.md](docs/tier3-guide.md). It takes about 40 min of one core for a
-  small peptide.
+  one, follow [docs/tier3-guide.md](docs/tier3-guide.md). It is a long calculation, and
+  its dry run prints the cost first.
 - **One tier per table or fit.** One row without a measured `f` puts the whole table at tier 2.
-- **Where it was validated.** Every stored `f` was measured in nitrogen at 298 K, on 2+ bradykinin
-  and 6+ ubiquitin under a coherent radiofrequency drive. Outside that bath a tier-3 record carries a
-  `domain_warning`, which is quoted with the number. Nothing checks the drive: under a DC drift the
-  bias of tier 2 rises to 10 or 11 % of the excess temperature `T_u − T_gas`, several times the
-  stated band.
+- **Where it was validated.** Every stored `f` was measured in nitrogen at 298 K, for two test ions
+  in one device with a coherent radiofrequency drive. None of them applies to another ion, device,
+  or condition. Outside that bath a tier-3 record carries a `domain_warning`, which is quoted with
+  the number. Nothing checks the drive: under a DC drift the bias of tier 2 rises to several times
+  the stated band (`pyrometer.sc.BAND_NOTE`), so ask whether the device moves the ion by a drift
+  field.
 - **The rotation of nitrogen is not modelled.** If it takes up energy from the ion, `T_u` in nitrogen
   reads high by an amount that was not measured. No tier and no band contains it. State it beside a
   temperature in nitrogen.

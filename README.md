@@ -15,8 +15,8 @@ i.e., inferring the temperature of something you cannot put a thermometer into.
 
 ## Quick start
 
-To go from a clone to a temperature, use the example flight in this repository: one 2+ bradykinin
-ion in a trap filled with nitrogen, recorded in SIMION for 436 µs. SIMION is not needed. Install
+To go from a clone to a temperature, use the worked example in this repository: the flight of one 2+
+bradykinin ion in a trap filled with nitrogen, recorded in SIMION for 436 µs. SIMION is not needed. Install
 [git](https://git-scm.com/) and [uv](https://docs.astral.sh/uv/getting-started/installation/), and
 then run these commands one at a time.
 
@@ -38,7 +38,8 @@ command takes about one minute and prints:
 1 ok, 0 error, 0 skipped of 1; commit e7bd025
 ```
 
-Your time and commit will differ. The internal temperature of this ion is **`T_u` = 717 ± 14 K**. The parts of that line are:
+Your time and commit will differ. The internal temperature of this ion is **`T_u` = 717 ± 14 K**.
+The parts of that line are:
 
 - **`T_u 717.3 +/- 14.3 K (95 %)`** is the steady-state internal temperature and the half-width of
   its 95 % interval. The interval is from the length of this one recording and from the Monte Carlo,
@@ -66,12 +67,14 @@ T_u_f = 703.7 K, f = 0.0335
 `T_u_f` is the residual-corrected temperature, tier 3. The 13.6 K that it removes is slightly more
 than the band of tier 2. A flight of your own has no measured `f`, so report its `T_u` at tier 2.
 
-**For a flight of your own**, record it as the
+**For a flight of your own**, the device can be any in which SIMION simulates single collisions of the
+ion with a gas, because pyrometer reads the velocities of the ion and not the fields. Record it as the
 [SIMION recording guide](docs/simion-recording-guide.md) says, because an ordinary SIMION recording
 holds the velocity after each collision and reads too cold. Then change four things in the last
 command of the first block: the file, `--m-da` (the mass of the ion, in Da), `--natoms` (its number
 of atoms), and `--clock-us` (the start and end, in µs of flight, of a window that holds one
-condition). The gas must be nitrogen at 298 K.
+condition). The name of the flag is from CLOCK, the experiment of the examples, and it
+takes the time window of any experiment. The gas must be nitrogen at 298 K.
 
 To check an installation, run `uv run tools/check_public.py`. It takes several minutes and ends
 with `all checks passed`.
@@ -84,7 +87,7 @@ The reported set is declared in code as `pyrometer.physics.REPORTED`. Each quant
 - **`T_u`**, the steady-state internal temperature, is the primary quantity. The internal-energy
   model is driven with velocities from the time-weighted pool, i.e., the collision records with each
   weighted by the mean time between collisions at its speed. An ion collides often while it is fast,
-  so the recorded pool without this weight reads too hot, by hundreds of kelvin at strong driving.
+  so the recorded pool without this weight reads too hot, and by more the more strongly it is driven.
   `pyrometer.physics.time_weights` removes this bias exactly.
 - **`T_u_f`**, the residual-corrected temperature, is
   `T_gas + (T_u − T_gas)/(1 + f)`. It is reported beside `T_u` where the residual `f` of the
@@ -100,8 +103,8 @@ The reported set is declared in code as `pyrometer.physics.REPORTED`. Each quant
   `pyrometer.timeseries.window_report`, which stops at tier 2.
 - **`sig_ratio_folded`** is the width of the internal-energy distribution that is locked to a
   programmed modulation of the drive, from `pyrometer.timeseries.chronological_width_report`, which
-  replays the collision records in chronological order. It is the width to report for a gated guard
-  and a lower bound for any other condition.
+  replays the collision records in chronological order. It is the width to report for a drive
+  that is switched periodically and a lower bound for any other condition.
 
 Every temperature also states its **correction tier**, i.e., which known biases were removed from
 it (`pyrometer.physics.CORRECTION_TIERS`).
@@ -145,10 +148,13 @@ uv run tools/flight_queue.py path/to/exports --glob "*.txt.gz" --out series.csv 
 Inputs are SIMION recording exports (`.txt` or `.txt.gz`) or converted `.parquet` files, and
 nothing is written beside them.
 
-- **One set of flags covers every file of a command.** A series in which the mass, the number of
+- **One set of flags covers every file of a command.** Replace the numbers above by those of your ion and
+  flight. A series in which the mass, the number of
   atoms, or the window varies is run as separate commands, which may write to the same CSV. The
-  window has no default because it is set by the time program of the flight. `--n-ions` (default 1)
-  and `--drive-axis` (default 1, i.e., `vy`) complete the description of a flight.
+  window has no default because it is set by the time program of the flight. `--n-ions` is the
+  number of ions per file (default 1). `--drive-axis` is the velocity component along which the confining
+  field of your device oscillates: 0, 1, or 2 for `vx`, `vy`, or `vz`. Its default, 1, is that of the
+  examples.
 - **The queue runs in parallel and resumes.** Files run one per worker process (`--workers`,
   default one fewer than the number of cores), and each row is written as its file finishes. The same
   command again skips every finished file and retries every file that failed, so an interrupted queue
@@ -177,11 +183,12 @@ uv run --with jupyterlab jupyter lab examples/trajectory-walkthrough.ipynb
 - `examples/tier3-correction.ipynb` follows the [tier-3 guide](docs/tier3-guide.md), i.e., how `f` is
   measured.
 
-On the 2+ flight the walkthrough reads `T_cm` of about 722 K, `T_u` of about 720 K, and `T_u_f` of
-about 706 K, whereas `T_rs` is about 844 K. The same fit to the time-weighted pool reads about
-744 K, so **100 K of that 844 K is from the recording alone**. These values differ from those of
-the quick start by 2 to 3 K, because each is a separate Monte Carlo run.
-[`examples/README.md`](examples/README.md) says what the flights are and what they are not.
+As a worked example of how far the temperatures differ, on the 2+ flight the walkthrough reads
+`T_cm` of about 722 K, `T_u` of about 720 K, and `T_u_f` of about 706 K, whereas `T_rs` is about 844
+K. The same fit to the time-weighted pool reads about 744 K, so **100 K of that 844 K is from the
+recording alone**. These values differ from those of the quick start by 2 to 3 K, because each is a
+separate Monte Carlo run. [`examples/README.md`](examples/README.md) says what the flights are and
+what they are not.
 
 ## Documentation
 
