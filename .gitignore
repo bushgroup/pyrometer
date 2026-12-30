@@ -6,11 +6,13 @@ __pycache__/
 # The project's own public docs are re-included by name, one line each, so a
 # paper's text dropped here as .md cannot be tracked by accident.
 docs/*
+!docs/batch-columns.md
 !docs/glossary.md
 !docs/reported-quantities.md
 !docs/reporting-guide.md
 !docs/simion-recording-guide.md
 !docs/tier3-guide.md
+!docs/trajectory-format.md
 !docs/README.md
 !docs/pyrometer-banner.png
 .claude/
