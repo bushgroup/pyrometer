@@ -34,9 +34,11 @@ e.g. 3200 µs (`pyrometer.sc.BIMODALITY_MIN_SPAN_US`). A range written as "A to 
 a pair, or with the smallest and largest members of a sequence. A single whole number beside a
 collection is compared with its length, and a number beside text or an object is looked for in that
 text. `tools/check_public.py` reads each such marker and checks that the prose value still equals
-the constant at the precision printed, so a changed constant cannot leave a stale number behind. A
-value that the manuscript or its Supporting Information carries cites it. Any other value was
-measured during the development of the package and is stated without a citation.
+the constant at the precision printed, so a changed constant cannot leave a stale number behind.
+Any other measured value cites the manuscript or its Supporting Information. A definition here
+holds for any instrument. A value measured on one ion and one device is an example, labelled as
+such, and "the device of the manuscript" is the one simulated there, a traveling-wave structure
+whose ions are driven by a raised guard potential.
 
 ## The primary quantity and its width
 
@@ -59,9 +61,8 @@ what shape does to the internal energy shows up in its width, `σ_u/σ_B`, below
 temperature](#residual-corrected-temperature-t_u_f) `T_u_f`, which is `T_u` with the measured
 residual `f` divided out; with the internal temperature of the self-consistent model, which
 `pyrometer.timeseries.model_series` names `T_int`; or with `T_cm`, its mean-field limit. `T_u`
-reads below `T_cm` by a small fraction of the excess temperature, about 1 % (the manuscript), which
-grows slowly with the driving, from 0.3 % on average at an excess temperature of 60 to 150 K to
-0.9 % above 450 K.
+reads below `T_cm` by a small fraction of the excess temperature, about 1 % for the ions of the
+manuscript, which grows slowly with the driving.
 
 **Where it enters:** `pyrometer.mc.steady_state_report` for the value itself,
 `pyrometer.mc.tiered_report` for the record stamped with its tier,
@@ -79,12 +80,12 @@ on one of the two paths the record states (`time_weighted_path`, [time-weighted
 path](#time-weighted-path-time_weighted_path) below): the time stream of the flight, or collision
 records that each carry the pre-collision velocity (`recording_side` `pre`), since the time weights
 invert exactly that recording rule. On a post-collision file the reweighted `T_u` reads low by the
-recording term, 5 to 6 % of the excess temperature at 1060 Da (Supporting Information). The mean
-makes no claim about the width, and no diagnostic moves it. The systematic band that qualifies it
-was measured on coherent and Boltzmann-type driving and does not transfer unchanged to temperature
-mixtures or to DC drift (see the [systematic band](#systematic-band)). In nitrogen, no tier and no
-band covers the [rotation of the gas](glossary.md#rotation-of-nitrogen), which is neither modelled
-nor measured.
+recording term, about `2m_g/m_i` of the excess temperature, e.g. 5.1 to 6.5 % at 1060 Da
+(Supporting Information). The mean makes no claim about the width, and no diagnostic moves it. The
+systematic band that qualifies it was measured on coherent and Boltzmann-type driving and does not
+transfer unchanged to temperature mixtures or to DC drift (see the [systematic
+band](#systematic-band)). In nitrogen, no tier and no band covers the [rotation of the
+gas](glossary.md#rotation-of-nitrogen), which is neither modelled nor measured.
 
 ### Error bar of `T_u`, `T_u_sd`
 *Also:* `T_u_ci95`, `T_u_sd_within`, `T_u_ci95_within`, `T_u_sd_K`, `T_u_ci95_K`, block-bootstrap interval, between-recording error, within-recording error, combined error, shard error
@@ -94,26 +95,23 @@ same length, would scatter, plus the Monte Carlo. The ensemble is run as indepen
 (`pyrometer.shard.N_SHARDS`), each driven from its own contiguous-block bootstrap resample of the
 recording, and the spread between shards is split into a recording term and a Monte Carlo term
 (`pyrometer.mc.combined_error`). The bootstrap only sees variance inside the recording's own
-blocks. A single trapped ion's energy moves back and forth between its lateral and its board-normal
-motion in episodes of tens to hundreds of microseconds, and so the time average `⟨v²⟩` stays weakly
-correlated over those times. The recording term is therefore scaled by
-`pyrometer.mc.between_factor(span_us, n_blocks)`, which is read off a measured curve of variance
-against averaging time (`pyrometer.mc.BETWEEN_CURVE`). In variance the factor is 1.65 for a 436 µs
-recording in 50 blocks and 1.53 for a 100 µs window in 10. `T_u` itself is the pooled estimate over
-all shards. `T_u_ci95` is its 95 % half-width, from a Student t with the degrees of freedom the two
-terms carry.
+blocks. The energy of a trapped ion can move back and forth between its directions of motion in
+episodes longer than a block, and the time average `⟨v²⟩` then stays weakly correlated over those
+times. The recording term is therefore scaled by `pyrometer.mc.between_factor(span_us, n_blocks)`,
+which is read off a measured curve of variance against averaging time
+(`pyrometer.mc.BETWEEN_CURVE`). In variance, `between_factor(436, 50)` returns 1.65 and
+`between_factor(100, 10)` returns 1.53. `T_u` itself is the pooled estimate over all shards.
+`T_u_ci95` is its 95 % half-width, from a Student t with the degrees of freedom the two terms
+carry.
 
-The curve was measured on 34 stationary conditions of the 2+ bradykinin test ion and then tested on
-independent recordings of 6+ ubiquitin, which played no part in setting it. On 8 × 7 recordings of
-436 µs the observed scatter of `T_u` was 0.81 of the calibrated variance (the uncalibrated
-bootstrap read 1.34), and 95 % intervals covered 0.95 of recordings. On 8 × 32 windows of 100 µs
-the ratio was 1.15 (uncalibrated, 1.76). Past 640 µs (`pyrometer.mc.BETWEEN_L_MAX_US`) the curve is
-held at its last value. That is an assumption, not a measurement, and `between_extrapolated` flags
-every result that rests on it.
+The curve was measured on stationary conditions of 2+ bradykinin on the device of the manuscript
+and then tested on independent recordings of 6+ ubiquitin there, which played no part in setting
+it. Past 640 µs (`pyrometer.mc.BETWEEN_L_MAX_US`) the curve is held at its last value. That is an
+assumption, not a measurement, and `between_extrapolated` flags every result that rests on it.
 
 **Not to be confused with** the within-recording error `T_u_sd_within`: the same calculation
-without the factor. It understates the scatter between independent recordings, by a factor of about
-1.3 in standard deviation at 436 µs and 50 blocks (Supporting Information). It is what
+without the factor. It understates the scatter between independent recordings, by a factor of 1.31
+in standard deviation where it was measured (Supporting Information). It is what
 `recorded_pool_report` returns when it is not told the duration of the recording, and `error_kind`
 says which of the two a result carries. Also not to be confused with `T_u_f_sd`, the error bar of
 `T_u_f`, with `σ_T`, a spread across ions, or with the systematic band, which it does not include.
@@ -128,13 +126,13 @@ quoted.
 when `between_extrapolated` is set. It belongs to `T_u` alone and is never scaled. Where a residual
 was measured, `T_u_f` carries its own pair, `T_u_f_sd` and `T_u_f_ci95`.
 
-**Valid when:** the recording is one segmented condition, with the same conditions as `T_u`, on
-the device the curve was measured on. The curve covers two ions and one travelling-wave device
-with guard electrodes, in 3 Torr N₂; another device or pressure needs its own. The factor is
-taken as known and uniform across conditions. On 2+ bradykinin the slowest exchanges, and the
-largest factors, were at the weakest guard voltages, a trend the uniform curve does not follow.
-The error reads high where the recording's own noise is below one shard's Monte Carlo noise, which
-happens on long recordings of weakly driven ions, and it is then conservative.
+**Valid when:** the recording is one segmented condition, with the same conditions as `T_u`, on the
+device the curve was measured on. The curve covers two ions on the device of the manuscript, in 3
+Torr N₂; another device or pressure needs its own. The factor is taken as known and uniform across
+conditions. On 2+ bradykinin the slowest exchanges, and the largest factors, were at the weakest
+guard voltages, a trend the uniform curve does not follow. The error reads high where the
+recording's own noise is below one shard's Monte Carlo noise, which happens on long recordings of
+weakly driven ions, and it is then conservative.
 
 ### Residual-corrected temperature, `T_u_f`
 *Also:* tier-3 temperature, corrected `T_u`, `T_u_corrected`, `T_u_f_sd`, `T_u_f_ci95`, `f`
@@ -176,8 +174,8 @@ How far the internal temperature differs from one ion to the next in the steady-
 `σ_T = σ_u / C(T)`, the standard deviation of the steady-state internal energy over the simulated
 ensemble divided by the [heat capacity](glossary.md#heat-capacity-ct) of the ion at the
 steady-state temperature. It is a physical spread with no counterpart in the relative-speed method.
-Unlike `T_u`, it inherits the uncertainty of the heat capacity directly: the within-class spread of
-the peptide profile is 13 % at 500 K.
+Unlike `T_u`, it inherits the uncertainty of the heat capacity directly: any spread among the ions
+that share a class-averaged profile carries straight into it.
 
 **Not to be confused with** a standard error of `T_u`. It describes the ensemble, not how well its
 mean is known.
@@ -204,28 +202,26 @@ the [canonical width](glossary.md#canonical-width-σ_b), i.e., that of a [canoni
 distribution](glossary.md#canonical-distribution) at the same temperature. The ratio depends on how
 the internal-energy model is supplied with velocities. `sig_ratio` is the **resampled width**: the
 recorded velocities are resampled independently, as they are for `T_u`, so the input has the
-recorded distribution and no time structure. It is a control, and it reads near 1 on every real
-condition measured, 0.971 to 1.015 with a mean of 0.992 on the flights of the manuscript. The width
-under the time-ordered drive of the ion itself is the [chronological width](#chronological-width)
-below. Read the canonical band as ±0.015, which is how far repeat runs at different ensemble sizes
-and random streams scatter. The single-run [noise floor](glossary.md#noise-floor) of the ratio is
-1.4 % (Supporting Information).
+recorded distribution and no time structure. It is a control, and it reads near 1 whatever the
+width of the ion: on the flights of the manuscript, for example, 0.971 to 1.015 with a mean of
+0.992. The width under the time-ordered drive of the ion itself is the [chronological
+width](#chronological-width) below. The single-run [noise floor](glossary.md#noise-floor) of the
+ratio is 1.4 % (Supporting Information).
 
 **Not to be confused with** a measured true width. The exogenous estimator that produces it reads
-0.985 to 1.008 on model pools whose true width is 1.23 to 1.96 (true widths in the Supporting
-Information), and 0.98 to 1.00 on the very pools whose chronological width is 1.3 to 2.2, so a
-resampled width near 1 says that the shape of the recorded pool does not reach the internal energy
-and is not evidence of a canonical width. Also distinct from `σ_B` itself, which is the canonical
-width, and from `sig_ratio_folded`, the phase-locked width that
+0.975 to 1.011 on 23 conditions, 20 of which have measured widths of 1.23 to 1.96 (Supporting
+Information), so a resampled width near 1 says that the shape of the recorded pool does not reach
+the internal energy and is not evidence of a canonical width. Also distinct from `σ_B` itself,
+which is the canonical width, and from `sig_ratio_folded`, the phase-locked width that
 `pyrometer.timeseries.chronological_width_report` gives on a programmed periodic drive.
 
 **Where it enters:** `pyrometer.mc.steady_state_report` and `pyrometer.mc.tiered_report` (as
 `sig_ratio`), from `pyrometer.data.HeatCapacity.sigma_canonical`. The batch queue does not report
 it.
 
-**Report as:** dimensionless, labelled as the resampled width, with the canonical band stated and
-the drive-axis bimodality of the condition beside it as a diagnostic. It is a control on the
-estimator, and the width of the ion is the chronological width below; quote that where the
+**Report as:** dimensionless, labelled as the resampled width, with the single-run noise floor
+stated and the drive-axis bimodality of the condition beside it as a diagnostic. It is a control on
+the estimator, and the width of the ion is the chronological width below; quote that where the
 condition has an entry.
 
 **Valid when:** read as a statement about the exogenous estimator on this pool. No reading of it,
@@ -241,15 +237,15 @@ occurred, which independent resampling erases, and the width that is reported fo
 recoil correction: an ensemble of independent ions is moved in the potential arrays of the
 workbench by the hard-sphere dynamics of SIMION, and the internal energy of each ion is updated at
 the collision rate of the condition on its current velocity with a plain Maxwell–Boltzmann partner,
-i.e., the exogenous update carried in time. The replay has nothing to tune. Its recorded-rule pool
-lands within 5.6 K of the `T_cm` of every benchmark condition, on 27 conditions, it reproduces the
-pooled bimodality, positional spreads, and envelope statistics of the eight-fold replicated
-conditions, and at zero field it reads the gas temperature within 1.1 K at a width of 1.00. For 2+
-bradykinin in the hold region it reads 1.44 ± 0.06 at 5 V and rises to 2.01 ± 0.22 at 35 V, whereas
-the shuffled control on the same conditions reads 0.991 to 1.000 (the manuscript). In the stock
-potential arrays it reads 1.453 ± 0.065 at 5 V, 2.064 ± 0.229 at 43 V, 2.1 to 2.2 through the onset
-zone, and 1.629 ± 0.111 at the resting condition (Supporting Information). The additional width is
-due to the time ordering alone, and it shows no step on entering the onset zone.
+i.e., the exogenous update carried in time. The replay has nothing to tune. Controls whose width is
+known, such as an ensemble without a field, return the temperature of the gas and a width ratio of
+0.999 to 1.007 (Supporting Information).
+
+For example, for 2+ bradykinin on the device of the manuscript it is 1.44 ± 0.06 at a guard
+potential of 5 V and rises to 2.01 ± 0.22 at 35 V, whereas the shuffled control on the same
+conditions returns 0.991 to 1.000 (the manuscript). The additional width there is due to the time
+ordering alone. The entries of `pyrometer.sc.CHRONOLOGICAL_WIDTHS` are all of bradykinin and
+ubiquitin on that device, and they say nothing about another ion or instrument.
 
 The same quantity can be read off the [time stream](glossary.md#time-stream-row_is) of a flight
 without simulating anything again, by the [chronological replay of one
@@ -257,38 +253,30 @@ flight](glossary.md#chronological-replay-of-one-flight): the update is fired at 
 of the file on the time-sampled velocity, the members of the ensemble share the drive of the one
 ion, and the result is pooled uniformly in time over the plateau
 (`pyrometer.timeseries.chronological_width_report` with the time stream, its `sig_ratio_pooled`).
-On the five conditions that were recorded both ways that reading reproduces the chronological
-replay inside its uncertainty, 1.752 against 1.731 ± 0.129 at 15 V, 2.002 against 1.997 ± 0.207 at
-35 V, 2.168 against 2.133 ± 0.254 at 50 V, and 1.579 against 1.576 ± 0.214 for ubiquitin at 25 V,
-and the entry carries it as `time_stream` with its across-flight standard error. The collision
-records driven one update per record read 0.01 to 0.12 wider, because that drive is rate-weighted;
-that reading is not the chronological width.
+That reading agrees with the chronological replay within the uncertainty of the latter at every
+condition at which both were run (Supporting Information), and a stored entry that has one carries
+it as `time_stream` with its across-flight standard error. The collision records driven one update
+per record read wider, because that drive is rate-weighted; that reading is not the chronological
+width.
 
-The uncertainty quoted with a width is its move when the hard-sphere translation and the internal
-coupling are scaled together by 0.7. In the hold region the two were scaled separately, on the same
-flights with common random numbers, and each hold entry carries both parts as `split`. For 2+
-bradykinin at 25 V in the hold region the width, 1.897 ± 0.186, moves by −0.137 and +0.044 with the
-internal coupling at 0.7 and 1.1 times its value and by −0.026 and +0.010 with translation at 0.7
-and 1.15 times; the lower move of the coupling is 73 to 83 % of the quoted uncertainty along the
-guard axis. For 6+ ubiquitin translation moves the width as much as the coupling does. The two
-parts do not add exactly: their sum falls 8 to 15 % short of the combined move, so the quoted
-uncertainty stays the measured combination.
+The uncertainty quoted with a stored width is dominated by its move when the hard-sphere
+translation and the internal coupling, i.e., the energy that one collision exchanges with the
+internal energy per unit difference of temperature, are scaled together by 0.7. Entries whose case
+names begin `hold-` also carry the two parts scaled separately, as `split`. The two parts do not
+add exactly, so the quoted uncertainty stays the measured combination.
 
-Each hold entry also carries the range over which the internal coupling may differ from the value
-of the model, as `bracket` (Supporting Information). Its lower edge is 0.7 times the value of the
-model. Its upper edge is full translational accommodation, 2`k` per collision against the (3/2)`χk`
-of the model, which is 1.35 to 1.37 times the value of the model by case. The 2`k` does not depend
-on which pseudo-atom fit is used; the multiple does, through the `χ` it is divided by. The move of
-the width at the upper edge was simulated on the same flights, not extrapolated: +0.157 at 25 V
-beside the −0.137 of the lower edge, and +0.050 at 5 V rising to +0.237 at 46 V. For 2+ bradykinin
-that upper move is 0.81 to 0.97 of the quoted uncertainty, and for 6+ ubiquitin 0.46 to 0.67 of it.
-The bracket changes neither the quoted uncertainty nor the split.
+The same entries carry the range over which the internal coupling may differ from the value of the
+model, as `bracket`. Its lower edge is 0.7 times the value of the model. Its upper edge is full
+translational accommodation, 2`k` per collision against the (3/2)`χk` of the model, which is 1.35
+to 1.37 times the value of the model for the test ions of the manuscript. For example, the width of
+2+ bradykinin at 25 V moves by −0.137 at the lower edge and by +0.157 at the upper edge (Supporting
+Information). The bracket changes neither the quoted uncertainty nor the split.
 
 **Not to be confused with** the resampled width above, a control on the estimator, with
 `sig_ratio_folded`, which is phase-locked at a programmed period, or with `sig_ratio_pooled_naive`,
-the pooled reading of a replay of collision records. On the 2+ bradykinin guard axis in the stock
-potential arrays the mean of the replay sits 1 to 4 K above `T_u` (0.3 to 0.6 % of the excess
-temperature from 25 V up, 1.6 % at 5 V), so no reported temperature moves with it.
+the pooled reading of a replay of collision records. The mean of a chronological replay stays close
+to `T_u`, within 3 K for 2+ bradykinin on the device of the manuscript, so no reported temperature
+moves with it.
 
 **Where it enters:** `pyrometer.sc.CHRONOLOGICAL_WIDTHS`, `pyrometer.sc.chronological_width`,
 `pyrometer.sc.CHRONOLOGICAL_WIDTH_SPLIT`, `pyrometer.sc.CHRONOLOGICAL_WIDTH_BRACKET`,
@@ -296,16 +284,15 @@ temperature from 25 V up, 1.6 % at 5 V), so no reported temperature moves with i
 `pyrometer.timeseries.chronological_width_report`.
 
 **Report as:** `width ± unc` beside the resampled width (`resampled`) wherever the condition has an
-accepted entry (20 of 27 in the stock potential arrays and 31 of 31 in the hold region); where it
-has none, the `floor` of the entry with its verdict. The uncertainty is the three-seed scatter in
-quadrature with the collision-rate, span, and integrator rungs. A time-stream reading is quoted as
-such, with its path stated.
+accepted entry; where the entry is not accepted, the `floor` of the entry with its verdict. The
+uncertainty is the three-seed scatter in quadrature with the collision-rate, span, and integrator
+rungs. A time-stream reading is quoted as such, with its path stated.
 
-**Valid when:** the entry is `accepted`: at most 0.5 % of the model's ions reached an electrode in
-2 ms, the shuffled control is inside 1 ± 0.03, and the pooled-reference gates on shape and position
-pass. The replay carries no recoil feedback from the internal state to the velocity (its pure-tone
-width agrees with that of the self-consistent model to 5 %), and in the stock potential arrays its
-spread normal to the boards is 7 to 10 % wider than that of the flights, 20 % at 70 V.
+**Valid when:** the entry is `accepted`, i.e., almost no ion of the model reached an electrode, the
+shuffled control is near 1, and the pool of the replay matches the flights of the condition in its
+bimodality, its shape, and the amplitude and position of the ion. The criteria are described in the
+Supporting Information. The replay carries no recoil feedback from the internal state to the
+velocity.
 
 ## Comparison columns
 
@@ -350,10 +337,10 @@ averages by reweighting the recorded pool", with the corresponding sentence of
 with the path of each row stated.
 
 **Valid when:** on the time stream, the companion is that of the same flight (`pyrometer.traj.pair`
-checks the tie before anything is read) and its `dt` is small against the motion of the ion,
-0.05 µs in the data sets of this project; on the de-weighting path, as for `T_cm`. The shape
-diagnostics, the collision leg of `dT_coll`, the event rate, and `T_rs` are not time averages and
-stay on the collision stream on both paths.
+checks the tie before anything is read) and its `dt` is small against the motion of the ion, for
+example 0.05 µs in the data sets of the manuscript; on the de-weighting path, as for `T_cm`. The
+shape diagnostics, the collision leg of `dT_coll`, the event rate, and `T_rs` are not time averages
+and stay on the collision stream on both paths.
 
 ### Center-of-mass temperature, `T_cm`
 *Also:* ambient mean-energy temperature, `T_amb_E`, `T_cm_K`, `T_cm_sd_K`, comparability column
@@ -379,10 +366,9 @@ deviation and the path it was read on; the `T_cm_K`, `T_cm_sd_K`, and `time_weig
 columns of `pyrometer.batch`.
 
 **Report as:** kelvin, tier 1, always beside `T_u`, with its block-bootstrap standard deviation,
-which is a within-recording error and understates the scatter between independent recordings by
-about 1.3 times at 436 µs and 50 blocks (see the [error bar of `T_u`](#error-bar-of-t_u-t_u_sd),
-whose calibration it does not carry), and with its [time-weighted
-path](#time-weighted-path-time_weighted_path) stated once per table.
+which is a within-recording error and understates the scatter between independent recordings (see
+the [error bar of `T_u`](#error-bar-of-t_u-t_u_sd), whose calibration it does not carry), and with
+its [time-weighted path](#time-weighted-path-time_weighted_path) stated once per table.
 
 **Valid when:** the pool is one segmented condition and the time average was reached on a stated
 path: a plain `ticks`-weighted mean over the time stream of the flight, or the time-weighted pool,
@@ -390,11 +376,10 @@ its collision records carrying the pre-collision velocity (`recording_side` `pre
 give the same number to 0.03 % of `T_cm` ([time-weighted
 path](#time-weighted-path-time_weighted_path)). On a post-collision recording, which is what the
 marker recording of SIMION with the stock hard-sphere program writes, the reweighting returns a
-value low by the energy the ion has on average just lost to the gas: 5 to 6 % of the excess
-temperature at 1060 Da (Supporting Information) and 0.7 % at 8600 Da, a closed-form property of the
-collision kernel and the masses, the same on coherent and Boltzmann-type driving. Such a value is
-not `T_cm`; it is quoted with that term stated. `T_cm` is blind to distribution shape by
-construction, which is what makes it the right comparison column and the wrong primary.
+value low by the energy the ion has on average just lost to the gas, about `2m_g/m_i` of the excess
+temperature, e.g. 5.1 to 6.5 % at 1060 Da (Supporting Information). Such a value is not `T_cm`; it
+is quoted with that term stated. `T_cm` is blind to distribution shape by construction, which is
+what makes it the right comparison column and the wrong primary.
 
 ### Relative-speed temperature, `T_rs`
 *Also:* `T_lsq`, least-squares temperature, relative-speed method, least-squares Boltzmann fit, published fit, continuity column
@@ -405,16 +390,14 @@ the relative-speed distribution, kept so a number can be set beside prior work.
 `pyrometer.physics.relative_speed_fit` fits a [Maxwell–Boltzmann speed
 distribution](glossary.md#maxwellboltzmann-speed-distribution) by least squares to the histogram of
 relative speeds on a fixed grid, transcribed from the published pipeline. It models no internal
-energy. On the recorded pool it carries the one-sided recording bias: on pre-collision files and
-the 4000 m s⁻¹ grid, `T_rs − T_cm` is +4.6 K for 6+ ubiquitin at 5 V guard and +24 K at 25 V guard,
-both in the hold region (Supporting Information), +31 K for 1+ bradykinin at 25 V guard in the
-stock potential arrays, and +337 K (`pyrometer.physics.CORRECTION_TIERS[0].leaves`) at the hardest
-real condition measured, in the hold region, against +319 K in the stock potential arrays. Two
-properties of the fit matter at the kelvin level. Its default grid stops at 2000 m s⁻¹, which drops
-the tail of a hot condition and reads `T_rs` 11.5 K high at 1422 K; `pyrometer.metric.assess`
-always fits on that grid. Its thermal gas partners are a random draw, which in the unseeded
-published code gives a run-to-run standard deviation of 0.35 to 0.53 K; `relative_speed_fit` seeds
-it.
+energy. On the recorded pool it carries the one-sided recording bias, `T_rs − T_cm`, which grows
+with the driving. On the device of the manuscript, for example, it is +4.6 K for 6+ ubiquitin at
+the weakest activation and +337 K (`pyrometer.physics.CORRECTION_TIERS[0].leaves`) for 2+
+bradykinin at the strongest. Two properties of the fit matter at the kelvin level. Its default grid
+stops at 2000 m s⁻¹, which drops the tail of a hot condition and reads `T_rs` high, by 11.4 K for
+2+ bradykinin at a guard potential of 70 V (Supporting Information); `pyrometer.metric.assess`
+always fits on that grid. Its thermal gas partners are a random draw, so the unseeded published
+code returns a slightly different value from run to run; `relative_speed_fit` seeds it.
 
 **Not to be confused with** a temperature of the internal energy of the ion.
 
@@ -424,15 +407,15 @@ it.
 **Report as:** a column for continuity with published values, fitted on the recorded pool as they
 are, with its recording bias `T_rs − T_cm` stated beside it and the fit grid named. Published
 values are fits on post-collision records, the marker recording of the stock program; on a
-pre-collision file the same fit reads higher by 1.3 to 1.4 times the recording term at 1060 Da, so
-the column is the fit on the collision records of the file itself, and a comparison with a
-published number names the recording side of each. It is never the answer and never goes beside a
-shape claim. It is the only reported temperature taken from the recorded pool, i.e., at tier 0:
-published values are recorded-pool fits, and the column exists to be set beside them. The same fit
-on the time-weighted pool matches no published number and adds little to `T_cm`; where one is
-shown, label it as a comparison.
+pre-collision file the same fit reads higher by 1.15 to 1.36 times the recording term (Supporting
+Information), so the column is the fit on the collision records of the file itself, and a
+comparison with a published number names the recording side of each. It is never the answer and
+never goes beside a shape claim. It is the only reported temperature taken from the recorded pool,
+i.e., at tier 0: published values are recorded-pool fits, and the column exists to be set beside
+them. The same fit on the time-weighted pool matches no published number and adds little to `T_cm`;
+where one is shown, label it as a comparison.
 
-**Valid when:** the grid covers the tail, i.e., a fit extended to 4000 m s⁻¹ above about 1000 K,
+**Valid when:** the grid covers the tail, i.e., for a hot condition a fit extended to 4000 m s⁻¹,
 and the value is compared only with values fitted on the same pool.
 
 ## Shape diagnostics
@@ -458,9 +441,9 @@ kelvin as `dT_K` and carried as `excess_K` before the package took the terms of 
 **Where it enters:** `pyrometer.metric.assess`.
 
 **Report as:** dimensionless and signed, with the metric settings it was computed at. It carries no
-measured quantity in its denominator, which is why it is the comparison statistic: along a
-physically smooth voltage axis it scatters by 1.6 %, against 5.5 % for `dT_coll` and 11.4 % for
-`Z_K` (Supporting Information).
+measured quantity in its denominator, which is why it is the comparison statistic: along the guard
+potential, for 2+ bradykinin on the device of the manuscript, it scatters about a smooth trend by
+1.6 %, against 5.5 % for `dT_coll` and 11.4 % for `Z_K` (Supporting Information).
 
 **Valid when:** computed on the recorded pool of one segmented condition, not on a pool that has
 already been reweighted.
@@ -473,15 +456,15 @@ Boltzmann stands above its noise and which way it points.
 
 `Z_K` is the fourth-moment difference `K − K_null` divided by its noise floor, measured on the same
 pool by resampling contiguous blocks of events together with the gas draw. A correctly calibrated
-`Z_K` on a true null reads 0 ± 1; on real near-thermal windows it read −0.08 ± 0.73.
-`pyrometer.metric.classify` turns it into a shape class: `boltzmann` inside ±3, otherwise
-`coherent` if negative and `mixture` if positive. The shape class is one of the
-[diagnostics](#diagnostics), and `mixture` fires the diagnostics warning.
+`Z_K` on a true null reads 0 ± 1; on 68 near-thermal windows of 2+ bradykinin, for example, it
+reads −0.01 ± 0.69 (Supporting Information). `pyrometer.metric.classify` turns it into a shape
+class: `boltzmann` inside ±3, otherwise `coherent` if negative and `mixture` if positive. The shape
+class is one of the [diagnostics](#diagnostics), and `mixture` fires the diagnostics warning.
 
 **Not to be confused with** a precise number. Its denominator is itself measured, so it reproduces
-to 11 to 15 % run to run on one pool (Supporting Information), and to 16.6 and 18.5 % across
-independent pools on two ions, and the noise floor shrinks as the pool grows, so pools of different
-size are not comparable.
+only to 11 to 15 % run to run on one pool, and to 17 to 19 % across independent pools of the two
+test ions of the manuscript (Supporting Information), and the noise floor shrinks as the pool
+grows, so pools of different size are not comparable.
 
 **Where it enters:** `pyrometer.metric.assess`, `pyrometer.metric.classify`.
 
@@ -489,9 +472,9 @@ size are not comparable.
 conditions on `excess_K`.
 
 **Valid when:** off the tail-heavy branch. On a gated temperature mixture `Z_K` falls as the
-mixture deepens, and `classify` has returned `boltzmann` on the deepest gate in both recordings
-of the gated set, at an `excess_K` of +0.086 and +0.087, so there
-not even its sign is safe.
+mixture deepens: for 2+ bradykinin on a gated guard it falls from +4.4 to +3.0, the edge of the
+`boltzmann` class, while `excess_K` rises from +0.017 to +0.087 (Supporting Information), so there
+not even its class is safe.
 
 ### Collision-ensemble difference, `dT_coll`
 *Also:* `T_coll_E`
@@ -502,8 +485,8 @@ the time average.
 `dT_coll = T_coll_E − T_cm`, where `T_coll_E = μ⟨s²⟩_coll / ((3 + x)k_B)` is the mean relative
 energy of the correctly collision-weighted ensemble and `x` the hard-sphere fraction of the
 collision rate. It is exactly zero on any Maxwellian velocity distribution, at any temperature and
-ion mass, and its null is flat to ±0.1 K. Its sign follows the mechanism, as `excess_K`'s does, and
-does not depend on the cross-section model, whereas its magnitude does.
+ion mass. Its sign follows the mechanism, as `excess_K`'s does, and does not depend on the
+cross-section model, whereas its magnitude does.
 
 **Where it enters:** `pyrometer.metric.assess`, and
 `pyrometer.physics.REPORTED["shape_diagnostic"]`.
@@ -523,10 +506,10 @@ noise is removed.
 `Q_het(τ)` is the squared coefficient of variation of the local temperature over tumbling
 [windows](glossary.md#window) of length `τ`, with the sampling part of the between-window variance
 estimated from each window's half-difference. That estimator books every fluctuation faster than
-about half a window as noise, so it is blind to variation inside a window and errs toward
-reporting too little heterogeneity. Read across a ladder of window lengths it separates a slow
-wander (decaying over tens to hundreds of µs) from a condition change inside the file (flat) and
-from no wander at all (zero).
+about half a window as noise, so it is blind to variation inside a window and errs toward reporting
+too little heterogeneity. Read across a ladder of window lengths it separates a slow wander
+(decaying with window length) from a condition change inside the file (flat) and from no wander at
+all (zero).
 
 **Not to be confused with** evidence that the drive is deterministic: a white-noise drive wanders
 on a timescale far below the dwell windows and reads a low `Q_het` there.
@@ -607,18 +590,16 @@ against the self-consistent model at exactly that condition. The stamp on a reco
 highest tier the record reaches: at 3 it carries `T_u_f` and `f` beside a `T_u` that is still the
 tier-2 temperature, and at 2 it carries `T_u` and the band.
 
-The store holds 78 measured conditions (`pyrometer.sc.CORRECTIONS`), 70 on one 2+ bradykinin trap
-guard axis simulated in two geometries and 8 of the 6+ ubiquitin test ion, every one on
-pre-collision recordings, and every one reaches tier 3. In the hold region, the geometry of record,
-whose case names begin `hold-`, 42 cover every volt from 5 to 46 V; `f` runs from +2.13 to +3.72 %
-of the excess temperature, and `T_u_f` is 2.4 to 19.7 K below `T_u` (Supporting Information). Those
-from 43 to 46 V lie in the onset zone of the drive-axis bimodality, and each stores the mean `f` of
-two realizations. In the stock potential arrays, 28 from 5 to 65 V run from +2.31 to +3.95 % and
-are worth −2.1 to −29.4 K. The eight of the 6+ ubiquitin test ion, 5 to 40 V in 5 V steps in the
-hold region, run from +1.66 to +2.99 % and are worth −1.1 to −7.7 K. Every one was measured on the
-published pseudo-atom mass fit (Green and Prell, 2026), which `pyrometer.sc.CORRECTIONS_FIT` names;
-the ubiquitin names carry the ion (`hold-UBQ-sweep-25V`, read by `pyrometer.sc.ion_of`), and
-`pyrometer.sc.measured_cases` returns the 2+ bradykinin axis unless another ion is asked for.
+The store holds 78 measured conditions (`pyrometer.sc.CORRECTIONS`), and every one reaches tier 3.
+All are of the two test ions of the manuscript, 2+ bradykinin and 6+ ubiquitin, on its device, so
+they are worked examples for any other ion or instrument, which needs its own measurement. For
+example, over the 42 conditions of 2+ bradykinin on the geometry of record, `f` runs from +2.13 to
++3.72 % of the excess temperature, and `T_u_f` is 2.4 to 19.7 K below `T_u` (Supporting
+Information). Every one was measured on pre-collision recordings and on the published pseudo-atom
+mass fit (Green and Prell, 2026), which `pyrometer.sc.CORRECTIONS_FIT` names. A case name carries
+the geometry (`hold-` for the geometry of record) and, for ubiquitin, the ion
+(`hold-UBQ-sweep-25V`, read by `pyrometer.sc.ion_of`), and `pyrometer.sc.measured_cases` returns
+the 2+ bradykinin conditions unless another ion is asked for.
 
 `pyrometer.mc.resolve_tier` gives tier 3 to any case with a measured `f`, with the reason
 "measured", and tier 2 only where none exists, with the reason "no measured correction". A
@@ -645,18 +626,18 @@ is tier 2 at least, by construction.
 **Valid when:** tier 3 needs a measurement for exactly this condition, in the store or in the
 sidecar of the condition, and an explicit request for a tier a member of a set cannot reach is
 refused rather than quietly downgraded. What tier 3 leaves includes the model-class term of `f`,
-how far `f` moves between the drive classes of the model (`|tone − ou|`): at most 0.003 on the 6+
-ubiquitin test ion in the hold region, the tone high by 0.005 to 0.017 on the 1+ arm class, and not
-measured on the 2+ bradykinin axis, where no surrogate is accepted, so the size for the nearest
-class, 0.005 to 0.017, stands for it there (`pyrometer.physics.CORRECTION_TIERS[3].leaves`).
+i.e., how far `f` moves between the drive classes of the model (`|tone − ou|`).
+`pyrometer.physics.CORRECTION_TIERS[3].leaves` states its size for the test ions of the manuscript,
+and another ion or drive needs its own.
 
 Tiers 2 and 3 both leave a term that no tier removes: the speed at which the fit of the pseudo-atom
 mass is read (Supporting Information). The fit is the published one (Green and Prell, 2026), read
-as the code of its authors reads it, at the speed of the ion in the frame of the gas. There `T_u`
-sits 0.8 to 1.0 % (`pyrometer.physics.CORRECTION_TIERS[2].leaves`) of the excess temperature below
-its value at a constant mass. The self-consistent model reads the same fit at the same argument and
-is lowered more, by 2.2 to 3.1 % (`pyrometer.physics.CORRECTION_TIERS[2].leaves`) of the excess
-temperature where the estimator, on the pools of the model itself, is lowered by 0.4 to 1.1 %
+as the code of its authors reads it, at the speed of the ion in the frame of the gas. For the test
+ions of the manuscript `T_u` then sits 0.8 to 1.0 %
+(`pyrometer.physics.CORRECTION_TIERS[2].leaves`) of the excess temperature below its value at a
+constant mass. The self-consistent model reads the same fit at the same argument and is lowered
+more, by 2.2 to 3.1 % (`pyrometer.physics.CORRECTION_TIERS[2].leaves`) of the excess temperature
+where the estimator, on the pools of the model itself, is lowered by 0.4 to 1.1 %
 (`pyrometer.physics.CORRECTION_TIERS[2].leaves`), so `f` contains the term: with the mass held
 constant in both models `f` falls from 0.026–0.036 to 0.008–0.017, and `T_u_f` would be 2.2 to
 3.1 % (`pyrometer.physics.CORRECTION_TIERS[3].leaves`) of the excess temperature higher. The reason
@@ -699,13 +680,11 @@ is not universal: it reads −3.0 % (`pyrometer.sc.BAND_NOTE`) on a temperature 
 the published pseudo-atom mass fit; numbers reported before that fit was adopted used the fit of
 April 2025, on which the band read +2.3 to +4.7 % (`pyrometer.sc.BAND_NOTE`).
 
-Measured per condition on 2+ bradykinin, `f` lies above the ceiling of the band at every stored
-guard voltage from 25 V up in the stock potential arrays, and at 22, 23, and every volt from 27 V
-up in the hold region, i.e., from a `T_u` of about 580 to 610 K. That is 46 of the 78 stored
-conditions, 36 of them by more than the uncertainty of the correction itself and none by more than
-3.1 times it; the eight 6+ ubiquitin conditions all lie below the ceiling
-(`pyrometer.sc.CORRECTIONS`). Above that `T_u`, tier 3 stops being a refinement and `T_u_f` is the
-number to use.
+A measured `f` can lie above the ceiling of the band. For 2+ bradykinin on the device of the
+manuscript it does from a `T_u` of about 580 to 610 K
+(`pyrometer.physics.CORRECTION_TIERS[3].note`), whereas for 6+ ubiquitin it stays below the ceiling
+at every stored condition. Where it does, tier 3 stops being a refinement and `T_u_f` is the number
+to use.
 
 **Not to be confused with** an error bar or a confidence interval, or with the uncertainty of a
 measured `f`.
@@ -717,8 +696,9 @@ measured `f`.
 systematic, never applied to it. A tier-3 record carries none (`systematic_K` is `None`): the
 measured `f` says how high `T_u` reads there, and `T_u_f` has it divided out.
 
-**Valid when:** the drive is coherent or near Boltzmann and `T_u` is below about 580 K. It does
-not hold for temperature mixtures or DC drift.
+**Valid when:** the drive is coherent or near Boltzmann, and the condition is not so strongly
+driven that `f` passes the ceiling, which only a measured `f` can show; the example above gives the
+temperature at which it happens for one ion. It does not hold for temperature mixtures or DC drift.
 
 ### Diagnostics
 *Also:* condition diagnostics, `diagnostics`, `correction_diagnostics`, condition record, `legacy_licensed`
@@ -739,13 +719,12 @@ tier, a width, or a spread. A stored or sidecar correction carries the block it 
 `correction_diagnostics`. In earlier versions these readings were the legs of a pass/fail width
 licence that decided whether a condition could carry tier 3 and whether its width could be quoted;
 a file written then still loads, its verdict kept as `legacy_licensed` and read by nothing. Across
-the 78 stored conditions no entry fires the warning: every shape class is `boltzmann` or
-`coherent`, and the largest `Q_het` at the longest dwell window is 0.57 of the threshold of the
-warning.
+the 78 stored conditions no entry fires the warning.
 
 **Not to be confused with** a test that the drive is deterministic. None of the readings is one: a
-white-noise drive reads unremarkably on `Q_het` and on the bimodality at a true width ratio of 1.60
-to 1.66 in nitrogen. None of them touches the mean-valued temperatures either.
+white-noise drive reads unremarkably on `Q_het` and on the bimodality at a true width ratio of
+about 1.6 in nitrogen (Supporting Information). None of them touches the mean-valued temperatures
+either.
 
 **Where it enters:** `pyrometer.sc.diagnose_condition`, `pyrometer.sc.Correction` (its
 `diagnostics`), `pyrometer.mc.tiered_report` (as `correction_diagnostics`),
@@ -758,7 +737,7 @@ with its pool span and path, beside any width or spread and beside any tier-3 te
 warning quoted if one fired.
 
 **Valid when:** read once per segmented condition, on one ion's trajectory. A segment too short for
-three of the longest dwell windows, about 150 µs, leaves `Q_het` unread
+three of the longest dwell windows leaves `Q_het` unread
 there, and a segment shorter than 3200 µs (`pyrometer.sc.BIMODALITY_MIN_SPAN_US`) leaves the
 bimodality undetermined; neither stops a measurement.
 
@@ -795,29 +774,27 @@ peaks, the sign of an ion held near a fixed speed by its drive.
 
 The side-to-centre density ratio of the [driven component](glossary.md#drive) on the time-weighted
 pool (`pyrometer.sc.bimodality`), `B` in the Supporting Information. A thermal component reads 1,
-and the 70 stored 2+ bradykinin conditions read 1.00 to 1.48, whereas a deterministic oscillation
-that holds the ion near a fixed speed piles density at the turning points and reads well above 1,
-as the eight stored 6+ ubiquitin conditions do, at 2.49 to 3.03. It sees the channel `Q_het`
-cannot: internal energy following the drive period itself. It is a diagnostic and fires nothing,
-and no threshold is printed beside it.
+whereas a deterministic oscillation that holds the ion near a fixed speed piles density at the
+turning points and reads well above 1. On the device of the manuscript, for example, 2+ bradykinin
+reads 1.00 to 1.58 and 6+ ubiquitin reads above that range at every condition (Supporting
+Information). It sees the channel `Q_het` cannot: internal energy following the drive period
+itself. It is a diagnostic and fires nothing, and no threshold is printed beside it.
 
-The statistic is the maximum of a 61-bin histogram over its centre, and that maximum is biased
-upward by bin noise, which depends on how many rows the histogram was built from, so the reading
-depends on the [time-weighted path](#time-weighted-path-time_weighted_path). On the de-weighting
-path it is read off a weighted resample of the recorded pool, and repeat evaluations on one pool
-agree to 0.02. On the time stream, which at its 0.05 µs interval holds a tenth as many rows as a
-3200 µs plateau has collision records, the same statistic reads higher: on 54 paired flights of the
-two test ions, by 0.005 where the resample reads exactly 1 and by about 0.03 near 1.2.
+The statistic is the maximum of a histogram over its centre, and that maximum is biased upward by
+bin noise, which depends on how many rows the histogram was built from, so the reading depends on
+the [time-weighted path](#time-weighted-path-time_weighted_path). On the de-weighting path it is
+read off a weighted resample of the recorded pool. A time stream usually holds far fewer rows than
+the plateau has collision records, and the same statistic then reads slightly higher on it.
 
-The ratio is a property of the duration of the pool, not of its event count. The micromotion
-amplitude follows where the ion sits, and the position of the ion along the drive axis decorrelates
-over 45 to 500 µs, so a short pool sees a near-fixed amplitude and reads bimodal however many
-events it holds, while a whole plateau thinned to a tenth of its events keeps its value. A pool
-shorter than 3200 µs (`pyrometer.sc.BIMODALITY_MIN_SPAN_US`), the plateau length the reading was
-calibrated on, is marked undetermined. Near the onset of the bimodal regime a single realization is
-a single draw: on the 2+ bradykinin guard axis, replicated with 30 ms flights from 43 to 55 V and
-at 65 V, the median reading rises from 1.00 to 1.15 with no step, and realizations at one condition
-differ only by the scatter of their own windows (Supporting Information); the replicated readings
+The ratio is a property of the duration of the pool, not of its event count. The amplitude of the
+driven motion follows where the ion sits, and the position of the ion along the drive axis
+decorrelates over a time that is a property of the device and the ion. A pool shorter than that
+time sees a near-fixed amplitude and reads bimodal however many events it holds. For 2+ bradykinin
+on the device of the manuscript, for example, the position decorrelates over 45 to 285 µs
+(Supporting Information). A pool shorter than 3200 µs (`pyrometer.sc.BIMODALITY_MIN_SPAN_US`) is
+marked undetermined, a floor that was calibrated on that ion and device. Near the onset of the
+bimodal regime a single realization is a single draw: replicate flights of one condition of 2+
+bradykinin differ by the scatter of their own windows (Supporting Information), and those readings
 are kept as data (`pyrometer.sc.BIMODALITY_REPLICATIONS`).
 
 **Where it enters:** `pyrometer.sc.bimodality`, `pyrometer.sc.diagnose_condition` (its
@@ -828,7 +805,8 @@ diagnostics' `bimodality_time_weighted`, `bimodality_recorded`, and `bimodality_
 read on, and "undetermined" on a pool shorter than 3200 µs.
 
 **Valid when:** the drive axis is known from the geometry, which a trajectory file does not record,
-and the pool spans 3200 µs. Readings are comparable only on the same stream at the same interval.
+and the pool spans 3200 µs and is long against the decorrelation time of the position of the ion on
+your own device. Readings are comparable only on the same stream at the same interval.
 
 ### Diagnostics warning, `diagnostics_warning`
 *Also:* the warning
@@ -841,10 +819,10 @@ conditions or be gated, where the residual of `T_u` can change sign and a per-co
 defined. It is a warning, never a refusal: tier 3 is kept, in the same way as for the domain
 warning. A stored or sidecar correction judges it on load
 (`pyrometer.sc.Correction.diagnostics_warning`), `pyrometer.mc.resolve_tier` carries it per case,
-and `pyrometer.mc.apply_tier` stamps it on its record as `diagnostics_warning`. On the gated set of
-record both triggers fire on all three files, with `Q_het` at 50 µs 7 to 61 times the threshold,
-and no store entry fires. A `Q_het` that could not be read does not fire, and the bimodality, the
-decay of `Q_het` and the pool's span trigger nothing.
+and `pyrometer.mc.apply_tier` stamps it on its record as `diagnostics_warning`. For example, it
+fires on the three gated conditions of 2+ bradykinin in the Supporting Information and on no store
+entry. A `Q_het` that could not be read does not fire, and the bimodality, the decay of `Q_het` and
+the pool's span trigger nothing.
 
 **Not to be confused with** the domain warning, which says that a correction was measured or
 applied outside the validated domain (`pyrometer.sc.TIER3_DOMAIN`), N2 at 298 K.

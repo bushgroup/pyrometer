@@ -38,8 +38,10 @@ added to `docs/` that defines terms uses the same form, so a tool can read what 
 define from their headings alone. `tools/check_public.py` resolves every `pyrometer.*` name these
 documents cite, so a renamed function cannot orphan an entry.
 
-An entry that quotes a measured number cites the manuscript or its Supporting Information where one
-of them carries it.
+A definition here holds for any instrument. A value measured on one ion and one device is given
+only as an example, labelled as such, and cites the manuscript or its Supporting Information. "The
+device of the manuscript" is the one simulated there, a traveling-wave structure whose ions are
+driven by a raised guard potential.
 
 ## Physics background
 
@@ -89,10 +91,10 @@ energy steady state, which is what an activation or dissociation experiment resp
 translational estimates as comparison columns.
 
 **Not to be confused with** three distinct quantities that all carry the name of Wannier and can
-differ by more than 75 K on the same trajectory: the drift-velocity form above, which reads close
-to the gas temperature for a trapped ion with no net drift; the same expression evaluated with the
-full mean-square velocity of the ion on the recorded pool, which still carries the recording bias;
-and that expression on the time-weighted pool, which is the center-of-mass temperature
+differ widely on the same trajectory: the drift-velocity form above, which reads close to the gas
+temperature for a trapped ion with no net drift; the same expression evaluated with the full
+mean-square velocity of the ion on the recorded pool, which still carries the recording bias; and
+that expression on the time-weighted pool, which is the center-of-mass temperature
 [`T_cm`](reported-quantities.md#center-of-mass-temperature-t_cm), the translational comparison
 column reported here. In IM-MS usage "effective temperature" usually means the drift form alone,
 or, in rf traps and guides, the treatment of Tolmachev et al. (2004),
@@ -260,9 +262,10 @@ How quickly collisions bring the ion's internal energy to its steady state after
 changes.
 
 `τ_int` is the time constant of an exponential fit to the collision model's own relaxation trace,
-and it is microseconds at the pressures simulated here, far shorter than the CLOCK durations of an
-experiment. `Z_rot`, the number of collisions per e-folding of rotational energy, is smaller still,
-so treating rotation as following vibration costs nothing measurable.
+and it falls as the pressure rises. For example, the internal temperature of 2+ bradykinin on the
+device of the manuscript, at 3 Torr, follows its translational temperature within 2.2 µs (the
+manuscript). `Z_rot`, the number of collisions per e-folding of rotational energy, is smaller
+still, so treating rotation as following vibration costs nothing measurable.
 
 **Not to be confused with** the lag between a translational and an internal transition read off a
 recorded trajectory, a separate measurement that is consistent with zero here, and with the
@@ -332,12 +335,11 @@ nearby collisions survive the resampling.
 
 The collision records of a trajectory are not independent: consecutive collisions of one ion share
 its velocity history. Resampling contiguous time blocks keeps that structure, whereas resampling
-individual records treats them as independent and understates the uncertainty, by more than an
-order of magnitude on single-ion files. Blocks keep only correlations shorter than a block, though.
-The time average `⟨v²⟩` of a single ion stays weakly correlated over hundreds of microseconds, so a
-block bootstrap of one recording still understates how much independent recordings scatter.
-`pyrometer.mc.between_factor` scales it to that scatter (see the [error bar of
-`T_u`](reported-quantities.md#error-bar-of-t_u-t_u_sd)).
+individual records treats them as independent and understates the uncertainty. Blocks keep only
+correlations shorter than a block, though. The time average `⟨v²⟩` of a single trapped ion can stay
+weakly correlated over times longer than a block, so a block bootstrap of one recording still
+understates how much independent recordings scatter. `pyrometer.mc.between_factor` scales it to
+that scatter (see the [error bar of `T_u`](reported-quantities.md#error-bar-of-t_u-t_u_sd)).
 
 **Not to be confused with** the bootstrap of the published relative-speed fit, which resamples
 individual records.
@@ -380,10 +382,10 @@ the recorded velocity is on is a property of the recording program, stated in th
 of the file as `recording_side`. `pre`, the velocity the collision rate was evaluated on, is the
 pool every reported number is defined on. A record written by the marker recording of SIMION with
 the stock hard-sphere program is `post`, the velocity after the collision, and a temperature taken
-on such records reads low by the energy the ion has on average just lost to the gas: 5 to 6 % of
-its excess temperature at 1060 Da (Supporting Information) and 0.7 % at 8600 Da. A file whose
-condition block has no `recording_side` is `post`. The [recording guide](simion-recording-guide.md)
-says how a `pre` file is written.
+on such records reads low by the energy the ion has on average just lost to the gas, about
+`2m_g/m_i` of its excess temperature (Supporting Information). A file whose condition block has no
+`recording_side` is `post`. The [recording guide](simion-recording-guide.md) says how a `pre` file
+is written.
 
 **Not to be confused with** the true collision ensemble of transport theory, in which the gas
 partner is flux-weighted as well.
@@ -399,7 +401,7 @@ thermal gas velocities and so biases every temperature fitted from it upward.
 The resulting distribution is a hybrid that describes no physical ensemble: the ion side carries
 the recording weighting and the gas side does not. The bias is one-sided, grows with driving, and
 depends on the shape of the velocity distribution of the ion, so it cannot be treated as a fixed
-offset. It reaches hundreds of kelvin at the hardest conditions simulated here (Supporting
+offset. It reaches hundreds of kelvin at the hardest conditions of the manuscript (Supporting
 Information), and it is removed before anything but the comparison column
 [`T_rs`](reported-quantities.md#relative-speed-temperature-t_rs) is computed.
 
@@ -435,11 +437,11 @@ Every trajectory file states what one of its rows is in the `row_is` of its cond
 `collision`, the recorded pool, or `timestep`, one row per fixed interval `dt` of flight time. A
 time stream is already a time average, its plain mean being the one that the weights of the
 [time-weighted pool](#time-weighted-pool) reconstruct from the recorded pool, so it must never be
-reweighted. Treated as collisions, it reads `T_cm` and `T_u` low by tens of kelvin or more, with
-nothing to show it. A time stream is written as a companion file beside the collision file of the
-same flight, never in place of it. The recording program `examples/simion/pyrometer_hs1.lua` writes
-its text at the end of the first time step that ends at or past each interval, with the velocity
-that step flew with, and the converter pairs it with its recording ([recording
+reweighted. Treated as collisions, it reads `T_cm` and `T_u` low, with nothing to show it. A time
+stream is written as a companion file beside the collision file of the same flight, never in place
+of it. The recording program `examples/simion/pyrometer_hs1.lua` writes its text at the end of the
+first time step that ends at or past each interval, with the velocity that step flew with, and the
+converter pairs it with its recording ([recording
 guide](simion-recording-guide.md#the-time-stream)). The two files carry one `flight_id` and each
 names the other as its `companion`, and a timestep file also states its interval `dt_us` and
 carries the weight of each row, `ticks`, the number of intervals the row stands for. The time
@@ -514,8 +516,7 @@ enough.
 The stationary ensemble of the collision-by-collision update, where the mean energy change per
 collision is zero. It describes one steady condition, not a transient, and it is reached within a
 few internal relaxation times. Because the steady state is pinned where the mean change vanishes,
-the mapping between internal energy and temperature cancels out of it to within a hundredth of a
-Kelvin.
+the mapping between internal energy and temperature cancels out of it.
 
 **Not to be confused with** the steady drift velocity of two-temperature theory, which is a
 translational steady state; the two agree in their means, and only the internal one has a width.
@@ -552,8 +553,8 @@ momentum relaxation rate.
 Far above 1 the ion cannot relax within a drive period and follows a deterministic cycle; at or
 below 1 it relaxes within a period and the heating is stochastic. The transition collapses onto
 this group across ion masses, and not onto `ω/ν_coll`, which differs from it by the mass factor.
-Real trap conditions sit near the crossover rather than far above it, so which branch a real
-condition is on is established by measurement, not read off its placement.
+The trap conditions of the manuscript sit near the crossover rather than far above it, so which
+branch a real condition is on is established by measurement, not read off its placement.
 
 **Where it enters:** `pyrometer.sc.model_rates`, `pyrometer.sc.Correction`, which records each
 measured condition's placement.
@@ -566,9 +567,10 @@ near a fixed speed along one axis.
 
 Every trap condition simulated for the manuscript sits on it. That alone does not make the internal
 energy canonical: under its own time-ordered drive the [chronological
-width](reported-quantities.md#chronological-width) of 2+ bradykinin is 1.4 to 2.1 (the manuscript).
-The condition [diagnostics](reported-quantities.md#diagnostics) report the drive-axis bimodality,
-`Q_het`, and the shape class of each condition rather than placing it by its drive frequency.
+width](reported-quantities.md#chronological-width) of 2+ bradykinin, for example, is 1.44 to 2.10
+on the device of the manuscript. The condition [diagnostics](reported-quantities.md#diagnostics)
+report the drive-axis bimodality, `Q_het`, and the shape class of each condition rather than
+placing it by its drive frequency.
 
 **Where it enters:** `pyrometer.benchmark.coherent_time_weighted`,
 `pyrometer.sc.diagnose_condition`.
@@ -817,7 +819,7 @@ how close to 1 a width ratio has to be to count as canonical.
 **Not to be confused with** `pyrometer.metric.noise_floor`, the measured denominator of a shape
 statistic, or with the detection floor of a detector.
 
-**Where it enters:** no code constant; the band is quoted with the [width
+**Where it enters:** no code constant; the single-run value is quoted with the [width
 ratio](reported-quantities.md#width-ratio-σ_uσ_b).
 
 ## Conventions: simulated conditions and time
