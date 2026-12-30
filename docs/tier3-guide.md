@@ -132,6 +132,49 @@ reads. The reporting functions do not read the stamp: a toy-size sidecar reaches
 `pyrometer.mc.resolve_tier` like any other, so a script that reports sidecars checks `toy_size`
 first.
 
+## A worked measurement
+
+As a worked example, the residual of the flight of the [quick start](../README.md#quick-start) can
+be measured on that flight itself, in two commands. The first converts the shipped export to a
+trajectory file, and the second measures `f` on its whole length. The drive of that device is its
+radiofrequency field, at 943 kHz along `vy` ([`examples/README.md`](../examples/README.md)).
+
+```
+uv run tools/simion_to_parquet.py examples/data/bradykinin-2plus-35Vguard.txt.gz --out-dir examples/out --condition "@examples/data/bradykinin-2plus-35Vguard.condition.json" --workbench "@examples/data/bradykinin-2plus-35Vguard.workbench.json"
+uv run tools/tier3_correction.py examples/out/bradykinin-2plus-35Vguard.parquet --plateau 0,436 --drive-axis vy --drive-hz 9.43e5 --n-shards 8 --workers 8
+```
+
+The second command took 14 min with eight workers on one workstation, and takes about 40 min
+without the last two flags. It prints the tune, one line for each of the eight runs, and then:
+
+```
+bradykinin-2plus-35Vguard: f = +0.0326 (stat 0.0008, match 0.0024)  OUTSIDE band
+wrote ...\examples\out\bradykinin-2plus-35Vguard.correction.json
+```
+
+`OUTSIDE band` means that this `f`, 3.26 % of the excess temperature, lies above the systematic
+band of tier 2, +1.5 to +3.1 % (`pyrometer.sc.BAND`), i.e., that the band would understate the bias
+of this condition. The number
+holds for eight shards: another number of shards draws other random numbers, and its `f` differs
+within `stat`. The sidecar of this run ships as
+`examples/data/bradykinin-2plus-35Vguard.this-flight.correction.json`.
+
+The `f` that the quick start applies, in `examples/data/bradykinin-2plus-35Vguard.correction.json`,
+was measured in the same way on a flight ten times as long at the same condition, which is too large
+to ship. The two measurements agree within their uncertainties.
+
+| Measured on | `f` | `stat` | `match` | `T_u_f` for the `T_u` of the quick start, 717.3 K |
+| --- | --- | --- | --- | --- |
+| The flight of 4360 µs (the shipped correction) | 0.0335 | 0.0005 | 0.0020 | 703.7 K |
+| The shipped flight of 436 µs (this section) | 0.0326 | 0.0008 | 0.0024 | 704.1 K |
+
+The short flight is the weaker measurement for two reasons. Its `T_u`, to which the drive of the
+model is tuned, is known to ± 15 K between independent recordings, and it reads 11 K above that of the long
+flight. Its drive-axis bimodality is also undetermined, as [Before you
+start](#before-you-start) says. The residual is a ratio and changes slowly with the temperature, so
+it survives both here. Do not assume that it does for a short flight of your own, and make the
+plateau as long as you can afford.
+
 ## Reporting at tier 3
 
 The sidecar is the record of the correction, and it is never overwritten: a second measurement

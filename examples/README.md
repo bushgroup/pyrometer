@@ -32,6 +32,7 @@ when it is absent.
 | `data/bradykinin-2plus-35Vguard.condition.json` | what the ion and the instrument were |
 | `data/bradykinin-2plus-35Vguard.workbench.json` | what the columns and rows mean |
 | `data/bradykinin-2plus-35Vguard.correction.json` | its tier-3 correction, i.e., the measured residual `f`, and the diagnostics of the flight it was measured on |
+| `data/bradykinin-2plus-35Vguard.this-flight.correction.json` | `f` measured again on the shipped 436 µs flight itself, as written by `tools/tier3_correction.py` with 8 shards. It is the record of the [worked measurement](../docs/tier3-guide.md#a-worked-measurement) of the tier-3 guide and agrees with the file above. Nothing reads it by default |
 | `data/bradykinin-1plus-35Vguard.txt.gz` | the 1+ SIMION recording export, 3.2 MiB |
 | `data/bradykinin-1plus-35Vguard.condition.json` | as above, for the 1+ file |
 | `data/bradykinin-1plus-35Vguard.workbench.json` | as above, for the 1+ file |

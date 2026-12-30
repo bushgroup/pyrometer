@@ -2244,6 +2244,42 @@ check_true("the 2+ sidecar agrees with the store's BK-sweep-35V within both "
 check_true("the sidecar is not a store entry: the store is unchanged by it",
            sc.correction(_side.case) is None)
 
+# The worked measurement of the tier-3 guide: f measured again on the shipped
+# 436 us flight itself. Its sidecar is the record of the numbers the guide and
+# the README quote, and it agrees with the shipped correction.
+_side_here = sc.load_correction(os.path.join(
+    _EX, _STEM + ".this-flight.correction.json"))
+_here_in = _side_here.extra["trajectory"]["inputs"]
+check_true("the worked measurement's sidecar is a full-size measurement on the "
+           "shipped flight's whole length, on this release's fit",
+           not _side_here.toy_size and sc.fit_warning(_side_here) is None
+           and _side_here.pseudo_atom_fit == sc.CORRECTIONS_FIT
+           and _here_in["plateau_us"]["value"]
+           == [0.0, float(_side.extra["shipped_file"]["flight_us"])]
+           and _here_in["m_da"]["value"] == 1060.0
+           and _here_in["drive_axis"]["value"] == 1)
+check_true("it agrees with the shipped correction within both total "
+           "uncertainties (z = {:+.2f})".format(
+               (_side_here.f - _side.f) / np.hypot(_side_here.sig_total,
+                                                   _side.sig_total)),
+           abs(_side_here.f - _side.f) <= 2.0 * np.hypot(_side_here.sig_total,
+                                                         _side.sig_total))
+with open(os.path.join(pyrometer.ROOT, "docs", "tier3-guide.md"),
+          encoding="utf-8") as _fh:
+    _guide_txt = _fh.read()
+with open(os.path.join(pyrometer.ROOT, "README.md"), encoding="utf-8") as _fh:
+    _readme_txt = _fh.read()
+_row = lambda c: "| {:.4f} | {:.4f} | {:.4f} | {:.1f} K |".format(  # noqa: E731
+    c.f, c.sig_stat, c.sig_match, c.apply(717.3))
+check_true("the guide's table and printed line, and the README's sentence, "
+           "quote the two sidecars",
+           _row(_side) in _guide_txt and _row(_side_here) in _guide_txt
+           and "f = {:+.4f} (stat {:.4f}, match {:.4f})".format(
+               _side_here.f, _side_here.sig_stat, _side_here.sig_match)
+           in _guide_txt
+           and "it gives {:.4f}, against the shipped {:.4f}".format(
+               _side_here.f, _side.f) in _readme_txt)
+
 # The anti-rot guard. The notebooks ship with outputs stripped, and this is a
 # pure JSON check -- no nbformat, no git filter, no nbstripout. A notebook
 # committed with execution artefacts in it fails here.
@@ -2788,6 +2824,32 @@ else:
                    "condition, and touches nothing",
                    _rc_dry == 0 and _res_dry["correction"] is None
                    and _res_dry["condition"]["warning"] is None)
+
+        # Shards in worker processes: every job must survive pickling. This
+        # script cannot spawn a pool (no __main__ guard), so a stand-in pool
+        # sends each job through pickle and runs it here.
+        import pickle as _pickle
+
+        class _PicklingPool:
+            n_jobs = 0
+            _processes = 2
+
+            def map(self, fn, jobs):
+                jobs = list(jobs)
+                self.n_jobs += len(jobs)
+                return [_pickle.loads(_pickle.dumps(fn))(
+                    _pickle.loads(_pickle.dumps(j))) for j in jobs]
+
+        _fc = os.path.join(_drv_tmp, "toy-c.parquet")
+        shutil.copyfile(_fb, _fc)
+        _pp = _PicklingPool()
+        _res_c = tier3.measure_trajectory(
+            _fc, "steady", label="toy", n_shards=2, workers=_pp,
+            verbose=False, **_kw_b)
+        check_true("a sharded measurement hands its workers only what pickles "
+                   "({} jobs), and writes its sidecar".format(_pp.n_jobs),
+                   _pp.n_jobs >= 16 and os.path.isfile(_res_c["sidecar"])
+                   and np.isfinite(_res_c["correction"].f))
     finally:
         shutil.rmtree(_drv_tmp, ignore_errors=True)
     print("     (tier-3 driver: {:.1f} s)".format(_time.time() - _t0_drv))

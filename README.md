@@ -53,8 +53,13 @@ The parts of that line are:
 The CSV holds the same numbers and more, e.g., `T_cm_K`, the temperature of two-temperature theory,
 721.7 K here. [`docs/batch-columns.md`](docs/batch-columns.md) describes every column.
 
-**The bias of tier 2 can be removed where it was measured.** The measured residual of this
-condition, `f`, ships beside the flight. This command divides it out of the `T_u` above:
+**The bias of tier 2 can be removed where it was measured.** The residual `f` of a condition is the
+fraction of `T_u − T_gas` by which `T_u` reads high against a self-consistent model, i.e., a
+simulation in which each collision also changes the velocity of the ion. For this condition it was
+measured on a flight ten times as long, and it ships beside the flight. To measure it yourself on
+the flight above, which takes two commands and about a quarter of an hour, see the [worked
+measurement](docs/tier3-guide.md#a-worked-measurement): it gives 0.0326, against the shipped 0.0335.
+This command divides the shipped `f` out of the `T_u` above:
 
 ```
 uv run python -c "from pyrometer import mc, sc; f = sc.load_correction('examples/data/bradykinin-2plus-35Vguard.correction.json'); r = mc.apply_tier(717.3, case=f, tier=3, T_u_ci95=14.3); print('T_u_f = {:.1f} +/- {:.1f} K (95 %), f = {:.4f}'.format(r['T_u_f'], r['T_u_f_ci95'], r['f']))"

@@ -216,6 +216,18 @@ def _axis(value):
                      "{!r}".format(value))
 
 
+class _PrefixedStream:
+    """`rng.stream` under a prefix, as a picklable callable: the shards of a
+    measurement run in worker processes, which a local lambda cannot reach."""
+
+    def __init__(self, prefix):
+        self.prefix = prefix
+
+    def __call__(self, label):
+        from . import rng
+        return rng.stream("{}:{}".format(self.prefix, label))
+
+
 def _pick(name, arg, meta, meta_key, parse=lambda x: x, default=None,
           default_note=None, refusal=None, same=lambda a, b: a == b):
     """(value, source) from an argument and the file's own field."""
@@ -514,7 +526,7 @@ def measure_trajectory(path, plateau, *, omega_rad_s=None, drive_axis=None,
     t0 = time.time()
     corr, detail = sc.measure_correction(
         case, lic, hc, m_da, T_u,
-        lambda lab: rng.stream("{}:{}".format(stream_prefix, lab)),
+        _PrefixedStream(stream_prefix),
         T_u_ci95_real=T_u_ci95, n_shards=n_shards, workers=workers,
         run_sizes=run_sizes, gas=g, T_gas=Tg, verbose=verbose,
         source=source or "pyrometer.tier3.measure_trajectory on {}, plateau "

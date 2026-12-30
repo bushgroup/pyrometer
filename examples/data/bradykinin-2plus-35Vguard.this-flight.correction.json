@@ -1,0 +1,108 @@
+{
+  "T_u_ci95_measured": 15.315865828742764,
+  "T_u_measured": 717.1162310610964,
+  "case": "bradykinin-2plus-35Vguard",
+  "dataset": null,
+  "diagnostics": {
+    "Q_het_dwell_max": 0.0029297449316981407,
+    "Q_het_longest_window": 0.00045169722244691005,
+    "bimodality_time_weighted": 1.0116194625998483,
+    "bimodality_undetermined": true,
+    "shape_class": "coherent",
+    "time_weighted_path": "de-weighted collision stream",
+    "warning_when_measured": null
+  },
+  "domain": {
+    "T_gas": 298.0,
+    "gas": "n2",
+    "in_domain": true,
+    "warning": null
+  },
+  "f": 0.03255726447143858,
+  "note": "",
+  "omega_over_nu_drag": 0.7942610593536008,
+  "pseudo_atom_fit": "n2-published",
+  "sig_match": 0.0024345926014810227,
+  "sig_stat": 0.0008186850854621162,
+  "source": "pyrometer.tier3.measure_trajectory on bradykinin-2plus-35Vguard.parquet, plateau [0, 436] us",
+  "trajectory": {
+    "file": "bradykinin-2plus-35Vguard.parquet",
+    "inputs": {
+      "T_gas": {
+        "from": "default (pyrometer.T_GAS; the format carries no bath temperature)",
+        "value": 298.0
+      },
+      "T_u": {
+        "ci95": 15.315865828742764,
+        "from": "mc.recorded_pool_report on the plateau (between-recording)",
+        "sizes": {
+          "n_ens": 10000,
+          "n_shards": null,
+          "n_steps": 16000
+        },
+        "value": 717.1162310610964
+      },
+      "drive_axis": {
+        "from": "argument",
+        "value": 1
+      },
+      "flight_id": {
+        "from": "file metadata: condition.flight_id",
+        "value": null
+      },
+      "gas": {
+        "from": "file metadata: condition.gas",
+        "value": "n2"
+      },
+      "heat_capacity": {
+        "from": "file metadata: condition.natoms; profile default (peptide)",
+        "value": {
+          "natoms": 150,
+          "profile": "peptide"
+        }
+      },
+      "m_da": {
+        "from": "file metadata: condition.m_da",
+        "value": 1060.0
+      },
+      "n_ions": {
+        "file_says": 1,
+        "from": "data: distinct ion_n in the plateau",
+        "value": 1
+      },
+      "omega_rad_s": {
+        "from": "argument",
+        "value": 5925043.74467035
+      },
+      "plateau_us": {
+        "from": "argument",
+        "name": null,
+        "value": [
+          0.0,
+          436.0
+        ]
+      },
+      "recording_side": {
+        "from": "file metadata: condition.recording_side",
+        "value": "pre"
+      },
+      "span_us": {
+        "from": "the plateau's length",
+        "value": 436.0
+      },
+      "time_weighted_path": {
+        "from": "collision records only; the file names no companion",
+        "value": "de-weighted collision stream"
+      }
+    },
+    "label": "bradykinin-2plus-35Vguard",
+    "source_sha256": "16885528dc184ee82ae615818bf8403cfc3dad0d84d737ba5c0770faef7dafc9",
+    "stream_prefix": "tier3",
+    "wall_s": {
+      "T_u": 10.888599872589111,
+      "diagnostics": 1.3472299575805664,
+      "measure": 838.85711145401,
+      "total": 851.1424715518951
+    }
+  }
+}
