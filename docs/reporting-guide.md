@@ -72,10 +72,13 @@ For one segmented condition, quote these, in this order.
    `pyrometer.sc.CHRONOLOGICAL_WIDTHS` holds an entry for the condition. Every width is stated as
    the [width ratio](reported-quantities.md#width-ratio-σ_uσ_b) `σ_u/σ_B`, i.e., in units of the
    [canonical width `σ_B`](glossary.md#canonical-width-σ_b). Quote the resampled width, the
-   `sig_ratio` of every report, only as a control on the estimator, and quote `σ_T` labelled as a
-   spread. Beside them put the condition's [diagnostics](reported-quantities.md#diagnostics): its
-   shape class, `Q_het` at the longest dwell window, and the drive-axis bimodality with its pool
-   span and path, and the diagnostics warning if one fired.
+   `sig_ratio` of every report, only as a control on the estimator, with its single-run [noise
+   floor](glossary.md#noise-floor), 1.4 % (Supporting Information), as the scale: a ratio within a
+   few noise floors of 1 is read as canonical, which is a statement about the estimator and not
+   about the ion. Quote `σ_T` labelled as a spread. Beside them put the condition's
+   [diagnostics](reported-quantities.md#diagnostics): its shape class, `Q_het` at the longest dwell
+   window, and the drive-axis bimodality with its pool span and path, and the diagnostics warning
+   if one fired.
 4. **`T_rs`**, the temperature of the relative-speed method, only where a comparison with
    published values of that method is wanted: fitted on the recorded pool, as published values
    are, with its recording bias `T_rs − T_cm` beside it and the fit grid stated. It is the one
@@ -134,10 +137,12 @@ it: the window may pool conditions or be gated, where the residual can change si
 per-condition `f` is not defined (Supporting Information). `T_u_f` also leaves the model-class term
 of `f`, which was not measured on every condition and is taken elsewhere at the nearest model
 class's size, 0.005 to 0.017 (`pyrometer.physics.CORRECTION_TIERS[3].leaves`). A measured residual
-can exceed the band's ceiling, as it does under strong driving on 2+ bradykinin (Supporting
-Information). There `T_u_f` is the number to compare with an internal temperature, and the band
-beside `T_u` understates its systematic. The band does not hold on DC drift, where the residual
-rises to +10 to +11 % (`pyrometer.sc.BAND_NOTE`) near the arm's ceiling.
+can exceed the band's ceiling. For 2+ bradykinin on the device of the manuscript, for example, it
+does from a `T_u` of about 580 to 610 K (`pyrometer.physics.CORRECTION_TIERS[3].note`) up, which is
+not a limit for another ion or device. Where it does, `T_u_f` is the number to compare with an
+internal temperature, and the band beside `T_u` understates its systematic. The band does not hold
+on DC drift, where the residual rises to +10 to +11 % (`pyrometer.sc.BAND_NOTE`) near the arm's
+ceiling.
 
 **A resampled width near 1 is not evidence of a canonical width.** The [exogenous
 estimator](glossary.md#exogenous-driving) resamples the recorded velocities independently, which
@@ -246,8 +251,8 @@ Read the lines against the order above.
    ways, including the three quantities that are all called "the Wannier temperature".
 3. **The width of the ion is the chronological width, 2.00 ± 0.21** at this condition
    (`pyrometer.sc.CHRONOLOGICAL_WIDTHS`). The resampled width, 0.978, is quoted beside it only as a
-   control. It lies 0.022 below 1, about 1.6 times the standard deviation of a single run
-   (Supporting Information). The resampled width is 1 by construction, and another random stream on
+   control. It lies 0.022 below 1, about 1.6 times the single-run noise floor, so it is read as
+   canonical. The resampled width is 1 by construction, and another random stream on
    this file reads 0.981 (the companion), so most of the distance is the Monte Carlo's noise and
    none of it is a property of the ion. `σ_T` = 42.9 K is quoted as a spread of the exogenous
    ensemble. The diagnostics beside them are the ones recorded in the sidecar, taken on the 4 360

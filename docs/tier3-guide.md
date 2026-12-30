@@ -243,12 +243,13 @@ For a new ion this means four things.
 Tier 2 is the default for `T_u` and a complete report, not a failure. A condition stops there only
 when it has no measured `f`: because a named refusal cannot be cleared, or because you choose not
 to measure, as when the drive is not a programmed coherent waveform or the cost is not worth
-paying. Report
-`T_u` with the [systematic band](reported-quantities.md#systematic-band) beside
-it, +1.5 to +3.1 % (`pyrometer.sc.BAND`) of the excess temperature turned into kelvin by
-`pyrometer.mc.apply_tier` as `systematic_K`, labelled as a systematic and never subtracted.
-A measured residual can lie above the ceiling of the band, as it does under strong driving on
-2+ bradykinin (Supporting Information). Where it does, `T_u_f` is the number worth paying for.
+paying. Report `T_u` with the [systematic band](reported-quantities.md#systematic-band) beside it,
++1.5 to +3.1 % (`pyrometer.sc.BAND`) of the excess temperature turned into kelvin by
+`pyrometer.mc.apply_tier` as `systematic_K`, labelled as a systematic and never subtracted. A
+measured residual can lie above the ceiling of the band. For 2+ bradykinin on the device of the
+manuscript, for example, it does from a `T_u` of about 580 to 610 K
+(`pyrometer.physics.CORRECTION_TIERS[3].note`) up, which is not a limit for another ion or device.
+Where it does, `T_u_f` is the number worth paying for.
 
 ## Terms of use
 
