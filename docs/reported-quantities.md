@@ -219,8 +219,9 @@ which is the canonical width, and from `sig_ratio_folded`, the phase-locked widt
 `sig_ratio`), from `pyrometer.data.HeatCapacity.sigma_canonical`. The batch queue does not report
 it.
 
-**Report as:** dimensionless, labelled as the resampled width, with the single-run noise floor
-stated and the drive-axis bimodality of the condition beside it as a diagnostic. It is a control on
+**Report as:** dimensionless, labelled as the resampled width, with the single-run noise floor,
+1.4 % (Supporting Information), stated and the drive-axis bimodality of the condition beside it as
+a diagnostic. A width ratio within a few noise floors of 1 is read as canonical. It is a control on
 the estimator, and the width of the ion is the chronological width below; quote that where the
 condition has an entry.
 
@@ -288,11 +289,11 @@ accepted entry; where the entry is not accepted, the `floor` of the entry with i
 uncertainty is the three-seed scatter in quadrature with the collision-rate, span, and integrator
 rungs. A time-stream reading is quoted as such, with its path stated.
 
-**Valid when:** the entry is `accepted`, i.e., almost no ion of the model reached an electrode, the
-shuffled control is near 1, and the pool of the replay matches the flights of the condition in its
-bimodality, its shape, and the amplitude and position of the ion. The criteria are described in the
-Supporting Information. The replay carries no recoil feedback from the internal state to the
-velocity.
+**Valid when:** the entry is `accepted`. The criteria an accepted entry met are that at most 0.5 %
+of the ions of the model reached an electrode in 2 ms, that the shuffled control is within 1 ±
+0.03, and that the pool of the replay matches the flights of the condition in its bimodality, its
+shape, and the amplitude and position of the ion. The Supporting Information describes the tests.
+The replay carries no recoil feedback from the internal state to the velocity.
 
 ## Comparison columns
 
@@ -394,10 +395,10 @@ energy. On the recorded pool it carries the one-sided recording bias, `T_rs − 
 with the driving. On the device of the manuscript, for example, it is +4.6 K for 6+ ubiquitin at
 the weakest activation and +337 K (`pyrometer.physics.CORRECTION_TIERS[0].leaves`) for 2+
 bradykinin at the strongest. Two properties of the fit matter at the kelvin level. Its default grid
-stops at 2000 m s⁻¹, which drops the tail of a hot condition and reads `T_rs` high, by 11.4 K for
-2+ bradykinin at a guard potential of 70 V (Supporting Information); `pyrometer.metric.assess`
-always fits on that grid. Its thermal gas partners are a random draw, so the unseeded published
-code returns a slightly different value from run to run; `relative_speed_fit` seeds it.
+stops at 2000 m s⁻¹, which drops the tail of a hot condition and reads `T_rs` high (see "Valid
+when"); `pyrometer.metric.assess` always fits on that grid. Its thermal gas partners are a random
+draw, so the unseeded published code returns a slightly different value from run to run;
+`relative_speed_fit` seeds it.
 
 **Not to be confused with** a temperature of the internal energy of the ion.
 
@@ -415,8 +416,11 @@ i.e., at tier 0: published values are recorded-pool fits, and the column exists 
 them. The same fit on the time-weighted pool matches no published number and adds little to `T_cm`;
 where one is shown, label it as a comparison.
 
-**Valid when:** the grid covers the tail, i.e., for a hot condition a fit extended to 4000 m s⁻¹,
-and the value is compared only with values fitted on the same pool.
+**Valid when:** the speed grid reaches well past the tail of the relative-speed distribution, for
+any ion; otherwise the fit reads high. Where the default grid does not, pass `high=4000` or more to
+`relative_speed_fit`. For example, the grid to 2000 m s⁻¹ reads 11.4 K high for 2+ bradykinin at a
+guard potential of 70 V on the device of the manuscript (Supporting Information). The value is
+compared only with values fitted on the same pool.
 
 ## Shape diagnostics
 
@@ -696,9 +700,10 @@ measured `f`.
 systematic, never applied to it. A tier-3 record carries none (`systematic_K` is `None`): the
 measured `f` says how high `T_u` reads there, and `T_u_f` has it divided out.
 
-**Valid when:** the drive is coherent or near Boltzmann, and the condition is not so strongly
-driven that `f` passes the ceiling, which only a measured `f` can show; the example above gives the
-temperature at which it happens for one ion. It does not hold for temperature mixtures or DC drift.
+**Valid when:** the drive is coherent or near Boltzmann. For any ion the band holds until a
+measured `f` passes its ceiling, and no temperature stands in for that measurement: the 580 to
+610 K above is the example of 2+ bradykinin on the device of the manuscript and not a limit for
+another ion. It does not hold for temperature mixtures or DC drift.
 
 ### Diagnostics
 *Also:* condition diagnostics, `diagnostics`, `correction_diagnostics`, condition record, `legacy_licensed`
