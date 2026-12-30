@@ -98,8 +98,8 @@ looks just as canonical, whereas its drive-axis bimodality reads high. Both
 ratios are the resampled width, a control. The width reported for an ion is the
 [chronological width](../docs/reported-quantities.md#chronological-width), for
 which the ion is supplied with its own velocities in the order in which they
-occurred. No residual was measured for the 1+ file, so the companion shows the two side by side, and shows that a table holding both is
-a tier-2 table.
+occurred. No residual was measured for the 1+ file, so the companion shows the
+two side by side, and shows that a table holding both is a tier-2 table.
 
 ## What it is not
 
@@ -113,10 +113,12 @@ one realization of a stochastic collision simulation. Specifically:
   condition of this file and to nothing else.
 - **Not a measurement of bradykinin.** Each is a simulation of one, under one
   collision model, at one set of voltages.
-- **Not reproducible to the digit.** Windows of the 2+ condition as long as
-  this file scatter by about 10 K in `T_cm` and `T_u`, and the
-  relative-speed fit draws its gas partners fresh on every call. Re-running moves the numbers above by a kelvin or two; the
-  *differences* between them on one pool are much steadier.
+- **Not reproducible to the digit.** Another flight of this length would
+  return different temperatures, and the walkthrough prints a block-bootstrap
+  sd of 6.6 K for `T_cm`. The Monte Carlo and the gas partners of the
+  relative-speed fit are random too, so the two notebooks differ by up to about
+  2 K on the same file. The *differences* between the temperatures on one pool
+  are much steadier.
 - **Not a place to read the drive-axis bimodality off a short pool.** On the
   436 µs pool of the 2+ file that reading is undetermined, the pool being
   shorter than the 3200 µs it was calibrated on: the statistic follows where
@@ -125,9 +127,9 @@ one realization of a stochastic collision simulation. Specifically:
   happened to sit, whatever its event count. The diagnostics in its sidecar
   were taken on ten times the length. The walkthrough shows both.
 - **Not safe to extend without re-checking.** The 2+ ion was flown at this
-  condition for ten times the length of the file without reaching the board. Held
-  continuously at its own condition, the 1+ ion reaches the board at around
-  4.3 ms, against its 501 µs flight. A longer flight is a new measurement.
+  condition for ten times the length of the file without reaching the board, whereas
+  the 1+ ion, held continuously at its own condition, reaches it in a flight
+  longer than its 501 µs file. A longer flight is a new measurement.
 
 ## Adapting it
 
