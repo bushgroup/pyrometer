@@ -6,7 +6,7 @@ repo (pyrometer-lab) or on a trajectory file. Checks that need the read-only
 reference checkout under external/ (the heat capacity and the internal-energy
 MC, both of which read GetIonSPA's heat-capacity profiles) run only if
 external/ is present and are reported as skipped otherwise;
-`uv run tools/bootstrap.py` fetches it. The least-squares baseline control is
+`uv run tools/bootstrap.py` fetches it. The relative-speed fit's control is
 *not* among them: task 61 transcribed that baseline into the package, so it
 runs in a bare public clone.
 
@@ -25,11 +25,18 @@ import shutil
 import sqlite3
 import sys
 import tempfile
+import warnings
 
 import numpy as np
 
 import pyrometer
 from pyrometer import KB, DA, MG, MG_DA, T_GAS, metric, physics, rng, traj, uimf
+
+
+# The package and this file use the current names only: an alias reached
+# anywhere but in the alias check below is an error, not a warning.
+warnings.filterwarnings("error", message=r".* is deprecated: use '",
+                        category=DeprecationWarning)
 
 
 def _plain_parquet(tmp):
@@ -78,21 +85,21 @@ v_g = rng.gas_draw((n, 3), rng=g)
 s = np.linalg.norm(v_i - v_g, axis=1)
 check("<s^4>/<s^2>^2 (K_MB = 5/3)", physics.shape_K(s), physics.K_MB, 0.01)
 check("R (R_MB = 1)", physics.shape_R(s), physics.R_MB, 0.003)
-check("T_amb_E at equilibrium", physics.T_mean_energy(s, mu=MU), T_GAS, 1.0, "K")
+check("T_cm at equilibrium", physics.T_mean_energy(s, mu=MU), T_GAS, 1.0, "K")
 
 print()
 print("--- recording-rule inversion (the pipe-weighting bias) " + "-" * 18)
-# A *recorded* (rate-sampled) pool from a hot Maxwellian ion: ambient_T_ion
+# A *recorded* (rate-sampled) pool from a hot Maxwellian ion: time_weighted_T_ion
 # must undo the recording rule and recover the true translational temperature.
 T_TR = 2000.0
 g = rng.stream("check-public-pipe")
 v_rec = metric.maxwellian_pool(120_000, T_TR, MI, g)
-check("ambient_T_ion undoes rate sampling", metric.ambient_T_ion(v_rec, MI),
+check("time_weighted_T_ion undoes rate sampling", metric.time_weighted_T_ion(v_rec, MI),
       T_TR, 12.0, "K")
-check_true("ambient_weights ESS > 0.9 on the recorded pool",
-           physics.effective_sample_size(physics.ambient_weights(v_rec))
+check_true("time_weights ESS > 0.9 on the recorded pool",
+           physics.effective_sample_size(physics.time_weights(v_rec))
            / v_rec.shape[0] > 0.9)
-# Pipe-vs-ambient mean-energy split on an *ambient* hot pool must match the
+# Pipe-vs-time-average mean-energy split on a *time-weighted* hot pool must match the
 # exact closed form pipe_bias_dT (lab record, task 13).
 v_i = rng.thermal_v(n, T_TR, MI, rng=g)
 v_g = rng.gas_draw((n, 3), rng=g)
@@ -102,10 +109,10 @@ dT_meas = (physics.T_mean_energy(s, w=w_pipe, mu=MU)
            - physics.T_mean_energy(s, mu=MU))
 check("pipe bias == closed form", dT_meas, physics.pipe_bias_dT(T_TR, M_DA),
       0.8, "K")
-# T_amb <-> T_tr inversion is exact.
-T_amb = (MG_DA * T_TR + M_DA * T_GAS) / (M_DA + MG_DA)
-check("T_translational_from_amb inverts T_amb(T_tr)",
-      physics.T_translational_from_amb(T_amb, M_DA), T_TR, 1e-9, "K")
+# T_cm <-> T_tr inversion is exact.
+T_cm = (MG_DA * T_TR + M_DA * T_GAS) / (M_DA + MG_DA)
+check("T_translational_from_cm inverts T_cm(T_tr)",
+      physics.T_translational_from_cm(T_cm, M_DA), T_TR, 1e-9, "K")
 
 print()
 print("--- convention guard and recoil fixed point " + "-" * 30)
@@ -117,8 +124,9 @@ try:
     check_true("FLUX_PAIRED.correct refuses to drive internal energy", False)
 except ValueError:
     check_true("FLUX_PAIRED.correct refuses to drive internal energy", True)
-check_true("REPORTED primary is the ambient-driven T_u",
-           physics.REPORTED["primary"] == "T_u_amb")
+check_true("REPORTED names T_u, T_cm and T_rs",
+           (physics.REPORTED["primary"], physics.REPORTED["comparability"],
+            physics.REPORTED["continuity"]) == ("T_u", "T_cm", "T_rs"))
 
 print()
 print("--- the correction-tier ladder " + "-" * 43)
@@ -227,34 +235,34 @@ check_true("every stored correction reduces the excess",
            all(T_GAS < c.apply(600.0) < 600.0 for c in sc.CORRECTIONS.values()))
 check_true("stored uncertainties are smaller than the corrections",
            all(0.0 < c.sig_total < c.f for c in sc.CORRECTIONS.values()))
-# The ordered-width store (lab record, task 125): every accepted entry sits
-# above the canonical band by two uncertainties while the i.i.d. width and
+# The chronological-width store (lab record, task 125): every accepted entry sits
+# above the canonical band by two uncertainties while the resampled width and
 # the shuffled control on the same pools sit inside 1 +/- 0.03; every entry
 # that is not accepted carries a floor above the band; the arm the retired
 # licence passed ("licensed arm", the stored role) is among the accepted.
-_ow = {k: e for k, e in sc.ORDERED_WIDTHS.items() if sc.geometry_of(k) == "stock"}
-check_true("ordered widths: 27 stock entries, 20 accepted, the licensed arm among them",
+_ow = {k: e for k, e in sc.CHRONOLOGICAL_WIDTHS.items() if sc.geometry_of(k) == "stock"}
+check_true("chronological widths: 27 stock entries, 20 accepted, the licensed arm among them",
            len(_ow) == 27 and sum(e["accepted"] for e in _ow.values()) == 20
            and all(_ow[k]["accepted"] and _ow[k]["role"] == "licensed arm"
                    for k in ("BK-sweep-05V", "BK-sweep-15V", "BK-sweep-25V",
                              "BK-sweep-35V"))
            and all(k in sc.measured_cases() for k, e in _ow.items()
                    if e["role"] == "licensed arm"))
-check_true("every accepted ordered width exceeds the band by 2 sigma; i.i.d. "
+check_true("every accepted chronological width exceeds the band by 2 sigma; resampled "
            "and shuffled inside 1 +/- 0.03",
            all(e["width"] - 2.0 * e["unc"] > 1.015
-               and abs(e["iid"] - 1.0) <= 0.03 and abs(e["shuffled"] - 1.0) <= 0.03
+               and abs(e["resampled"] - 1.0) <= 0.03 and abs(e["shuffled"] - 1.0) <= 0.03
                for e in _ow.values() if e["accepted"]))
-check_true("every unaccepted ordered width carries a floor above the band or "
+check_true("every unaccepted chronological width carries a floor above the band or "
            "a verdict saying why",
            all(("floor" in e and e["floor"] > 1.015) or "indeterminate" in e["verdict"]
                for e in _ow.values() if not e["accepted"]))
-check_true("ordered_width resolves a case and defaults for an unmeasured one",
-           sc.ordered_width("BK-sweep-15V")["width"] == _ow["BK-sweep-15V"]["width"]
-           and sc.ordered_width("not-a-case") is None)
+check_true("chronological_width resolves a case and defaults for an unmeasured one",
+           sc.chronological_width("BK-sweep-15V")["width"] == _ow["BK-sweep-15V"]["width"]
+           and sc.chronological_width("not-a-case") is None)
 # Geometry (lab record, task 171): the store's hold-region entries carry the
 # geometry in the case name, a bare name keeps meaning the stock entry, a set
-# never spans two geometries, and the hold region's ordered widths are its own.
+# never spans two geometries, and the hold region's chronological widths are its own.
 from pyrometer import data as _data_g   # noqa: E402
 _hold = sorted(k for k in sc.CORRECTIONS if sc.geometry_of(k) == "hold")
 # measured_cases: 18 and 38 until task 231, the licensed subset; every
@@ -320,7 +328,7 @@ check_true("6+ ubiquitin hold entries: eight, tier 3, floored sig_stat, "
            and all(-0.0014 < c.diagnostics["tone_minus_ou"] < 0.0024 for c in _u)
            and all(c.diagnostics["legacy_licensed"] is False
                    and c.diagnostics["shape_class"] == "coherent"
-                   and 2.4 < c.diagnostics["bimodality_ambient"] < 3.1
+                   and 2.4 < c.diagnostics["bimodality_time_weighted"] < 3.1
                    and c.diagnostics_warning is None for c in _u)
            and 0.0165 < min(c.f for c in _u) and max(c.f for c in _u) < 0.0300
            and abs(sc.CORRECTIONS["hold-UBQ-sweep-25V"].f - 0.025401393824559512) < 1e-15
@@ -352,7 +360,7 @@ check_true("hold 39 V: stored with its replication and its plateau's 1.23, "
            == sc.BIMODALITY_REPLICATIONS["hold-BK-sweep-39V"]
            and _e39.diagnostics["replication"]["legacy_verdict"] == "licensed"
            and _e39.diagnostics["replication"]["f_w_3200us"] <= 1 / 9
-           and abs(_e39.diagnostics["bimodality_ambient"] - 1.2325) < 1e-4
+           and abs(_e39.diagnostics["bimodality_time_weighted"] - 1.2325) < 1e-4
            and _r39["level"] == 3)
 # The onset zone's f at 43-46 V (lab record, task 190): stored, the mean of
 # two realizations, flagged unlicensed by the retired verdict; since task 230
@@ -366,17 +374,17 @@ check_true("hold zone 43-46 V: f stored with both realizations; the set at tier 
                for k in _zone)
            and sc.correction("BK-hold 44Vgact r1") is sc.CORRECTIONS["hold-BK-sweep-44V"]
            and _rz["level"] == 3)
-# Ordered widths on the hold region (lab record, tasks 176 and 190): 31 cases,
+# Chronological widths on the hold region (lab record, tasks 176 and 190): 31 cases,
 # all accepted, with the same band and control bounds as the stock entries;
 # each one with a stock counterpart agrees with it (|z| < 2.6), and the 2+
 # bradykinin kinetics ladder (20-46 V) rises monotonically.
-_owh = {k: e for k, e in sc.ORDERED_WIDTHS.items() if sc.geometry_of(k) == "hold"}
+_owh = {k: e for k, e in sc.CHRONOLOGICAL_WIDTHS.items() if sc.geometry_of(k) == "hold"}
 _ladder = [_owh["hold-BK-sweep-{:02d}V".format(v)]["width"] for v in [20] + list(range(23, 47))]
-check_true("hold ordered widths: 31 accepted, each agreeing with any stock entry; the ladder rises",
+check_true("hold chronological widths: 31 accepted, each agreeing with any stock entry; the ladder rises",
            len(_owh) == 31
            and all(e["accepted"]
                    and e["width"] - 2.0 * e["unc"] > 1.015
-                   and abs(e["iid"] - 1.0) <= 0.03 and abs(e["shuffled"] - 1.0) <= 0.03
+                   and abs(e["resampled"] - 1.0) <= 0.03 and abs(e["shuffled"] - 1.0) <= 0.03
                    and (k[len("hold-"):] not in _ow
                         or abs(e["width"] - _ow[k[len("hold-"):]]["width"])
                         < 2.6 * np.hypot(e["unc"], _ow[k[len("hold-"):]]["unc"]))
@@ -384,20 +392,20 @@ check_true("hold ordered widths: 31 accepted, each agreeing with any stock entry
            and sum(k[len("hold-"):] in _ow for k in _owh) == 12
            and all(b > a for a, b in zip(_ladder, _ladder[1:])))
 check_true("a hold name reads the hold width; one outside those has none, and says why",
-           sc.ordered_width("hold-BK-sweep-35V") is sc.ORDERED_WIDTHS["hold-BK-sweep-35V"]
-           and sc.ordered_width("hold-BK-sweep-35V")["width"]
-           != sc.ordered_width("BK-sweep-35V")["width"]
-           and set(sc.ordered_width("hold-BK-sweep-45V")["realizations"]) == {"r0", "r1"}
-           and sc.ordered_width("hold-BK-sweep-50V") is None
-           and "hold" in sc.ORDERED_WIDTH_NOT_MEASURED)
+           sc.chronological_width("hold-BK-sweep-35V") is sc.CHRONOLOGICAL_WIDTHS["hold-BK-sweep-35V"]
+           and sc.chronological_width("hold-BK-sweep-35V")["width"]
+           != sc.chronological_width("BK-sweep-35V")["width"]
+           and set(sc.chronological_width("hold-BK-sweep-45V")["realizations"]) == {"r0", "r1"}
+           and sc.chronological_width("hold-BK-sweep-50V") is None
+           and "hold" in sc.CHRONOLOGICAL_WIDTH_NOT_MEASURED)
 # The bar's two parts (lab record, task 196): every hold entry carries the width's move under
 # the internal coupling alone and under translation alone; neither exceeds the combined bar by
 # more than rounding, the coupling's low edge is the larger for 2+ bradykinin, and no stock
 # entry carries a split.
 _sp = {k: e.get("split") for k, e in _owh.items()}
-check_true("hold ordered widths: the bar split into a coupling part and a translation part",
-           set(sc.ORDERED_WIDTH_SPLIT) == set(_owh) and all(_sp.values())
-           and sc.ORDERED_WIDTH_SPLIT_SCALES == {"coupling": (0.7, 1.1), "translation": (0.7, 1.15)}
+check_true("hold chronological widths: the bar split into a coupling part and a translation part",
+           set(sc.CHRONOLOGICAL_WIDTH_SPLIT) == set(_owh) and all(_sp.values())
+           and sc.CHRONOLOGICAL_WIDTH_SPLIT_SCALES == {"coupling": (0.7, 1.1), "translation": (0.7, 1.15)}
            and all(s["coupling"][0] < 0.0 < s["coupling"][1]
                    and -s["coupling"][0] < _owh[k]["unc"] + 5e-4
                    and (s["translation"][0] is None or -_owh[k]["unc"] - 5e-4 < s["translation"][0] < 0.0)
@@ -415,8 +423,8 @@ check_true("hold ordered widths: the bar split into a coupling part and a transl
 # fit the scale was x1.40 to x1.53; lab record, task 241.)
 _br = {k: e.get("bracket") for k, e in _owh.items()}
 _brl = [_br["hold-BK-sweep-{:02d}V".format(v)]["coupling"][1] for v in [20] + list(range(23, 47))]
-check_true("hold ordered widths: the coupling's bracket, x0.7 to full translational accommodation",
-           set(sc.ORDERED_WIDTH_BRACKET) == set(_owh) and all(_br.values())
+check_true("hold chronological widths: the coupling's bracket, x0.7 to full translational accommodation",
+           set(sc.CHRONOLOGICAL_WIDTH_BRACKET) == set(_owh) and all(_br.values())
            and all(b["scales"][0] == 0.7 and 1.345 < b["scales"][1] < 1.375
                    and b["coupling"][0] == _sp[k]["coupling"][0]
                    and b["coupling"][1] > _sp[k]["coupling"][1] * np.log(b["scales"][1]) / np.log(1.1)
@@ -460,11 +468,25 @@ except ValueError:
     check_true("tier 0 cannot be requested", True)
 _t3 = mc.apply_tier(600.0, case=_measured)
 check_true("a tier-3 report stamps its tier, correction and provenance",
-           _t3["tier"] == 3 and _t3["T_u"] < _t3["T_u_tier2"]
+           _t3["tier"] == 3 and _t3["T_u"] == 600.0
+           and _t3["f"] == sc.CORRECTIONS[_measured].f
+           and _t3["T_u_f"] == sc.CORRECTIONS[_measured].apply(600.0)
+           and _t3["T_u_f"] < _t3["T_u"]
+           and _t3["dT_correction_K"] == _t3["T_u_f"] - _t3["T_u"]
+           and _t3["dT_K"] == 600.0 - T_GAS
            and _t3["correction_source"] and _t3["leaves"])
+_t3e = mc.tiered_report_set([{"case": _measured, "T_u": 600.0, "T_u_sd": 2.0,
+                              "T_u_ci95": 4.0}])[0][0]
+check_true("T_u's error bar is T_u's; T_u_f's is the same over 1 + f",
+           (_t3e["T_u_sd"], _t3e["T_u_ci95"]) == (2.0, 4.0)
+           and _t3e["T_u_f_sd"] == 2.0 / (1.0 + _t3e["f"])
+           and _t3e["T_u_f_ci95"] == 4.0 / (1.0 + _t3e["f"])
+           and _t3["T_u_f_ci95"] is None)
 _t2 = mc.apply_tier(600.0, case=None)
 check_true("a tier-2 report states the systematic it leaves standing",
-           _t2["tier"] == 2 and _t2["systematic_frac_excess"] == sc.BAND
+           _t2["tier"] == 2 and _t2["T_u"] == 600.0
+           and not {"f", "T_u_f", "T_u_f_sd", "T_u_f_ci95"} & set(_t2.keys())
+           and _t2["systematic_frac_excess"] == sc.BAND
            and _t2["systematic_K"][0] < 0.0)
 
 # A sidecar Correction (sc.load_correction) goes wherever a store key does,
@@ -473,7 +495,7 @@ check_true("a tier-2 report states the systematic it leaves standing",
 _obj = sc.CORRECTIONS[_measured]
 _tk, _to = mc.apply_tier(600.0, case=_measured), mc.apply_tier(600.0, case=_obj)
 check_true("a Correction object reports exactly what its store key reports",
-           _tk["T_u"] == _to["T_u"] and _tk["tier"] == _to["tier"] == 3
+           _tk["T_u_f"] == _to["T_u_f"] and _tk["tier"] == _to["tier"] == 3
            and _to["case"] == _measured
            and _tk["correction_sd_K"] == _to["correction_sd_K"])
 _rt_tmp = tempfile.mkdtemp(prefix="pyrometer-sidecar-")
@@ -519,6 +541,203 @@ check_true("a pre-change sidecar loads: its licence block reads as diagnostics, 
            and mc.resolve_tier([_unl])["level"] == 3)
 
 print()
+print("--- the renamed names: every deprecated alias resolves and warns " + "-" * 9)
+# Driven from the one table of aliases, pyrometer.deprecated (lab record, task
+# 255), so a line added there is checked here without an edit.
+import importlib as _il                                          # noqa: E402
+import inspect as _inspect                                       # noqa: E402
+import subprocess as _sp                                         # noqa: E402
+
+from pyrometer import batch as _batch_d, deprecated              # noqa: E402
+
+
+def _warned(fn, old, new):
+    """fn()'s value, if it raised exactly one DeprecationWarning that names
+    both `old` and `new` and points at this file, else an AssertionError."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        value = fn()
+    if not (len(caught) == 1
+            and caught[0].category is DeprecationWarning
+            and repr(old) in str(caught[0].message)
+            and "use {!r}".format(new) in str(caught[0].message)
+            and os.path.basename(caught[0].filename)
+            == os.path.basename(__file__)):
+        raise AssertionError("{} -> {}: {}".format(
+            old, new, [str(c.message) for c in caught]))
+    return value
+
+
+def _alias_ok(fn):
+    try:
+        return bool(fn())
+    except (AssertionError, AttributeError, KeyError, TypeError) as exc:
+        print("     {}: {}".format(type(exc).__name__, exc))
+        return False
+
+
+def _module_alias(short, old, new):
+    m = _il.import_module("pyrometer." + short)
+    return (old not in vars(m) and new in vars(m)
+            and _warned(lambda: getattr(m, old), old, new) is vars(m)[new])
+
+
+def _key_alias(cls, old, new):
+    full, empty = cls({new: 1.5}), cls()
+    return (_warned(lambda: full[old], old, new) == 1.5
+            and _warned(lambda: full.get(old), old, new) == 1.5
+            and _warned(lambda: old in full, old, new) is True
+            and _warned(lambda: full.copy()[old], old, new) == 1.5
+            and _warned(lambda: full.setdefault(old, 2.0), old, new) == 1.5
+            and list(full) == [new]
+            and _warned(lambda: full.pop(old), old, new) == 1.5 and not full
+            and cls({old: 3.0})[old] == 3.0          # a stored key wins
+            and list(deprecated.renamed({old: 4.0}, cls).items()) == [(new, 4.0)]
+            and (old == "correction_f" or old not in empty))
+
+
+def _keyword_alias(qualified, old, new):
+    short, name = qualified.split(".")
+    fn = getattr(_il.import_module("pyrometer." + short), name)
+    if new not in _inspect.signature(fn).parameters:
+        return False
+
+    def call():
+        try:                       # the keyword is accepted; the rest of the
+            fn(**{old: 400.0})     # call is missing, which is the TypeError
+        except TypeError as exc:
+            return "unexpected keyword" not in str(exc)
+    return _warned(call, old, new)
+
+
+_RENAMED_KEYS = {n for t in ("Record", "BatchRow", "MeasurementDetail")
+                 for n in deprecated.RECORD_KEYS[t].values()} | {"dT_K"}
+
+
+def _plain_renamed(obj, where):
+    """Paths of the plain dicts inside `obj` that hold a renamed key, i.e.
+    the blocks where the old key would not answer."""
+    if isinstance(obj, dict):
+        bad = [where] if (_RENAMED_KEYS & set(obj) and not isinstance(
+            obj, (deprecated.Record, timeseries.ChronologicalRecord))) else []
+        return bad + [p for k, v in obj.items()
+                      for p in _plain_renamed(v, "{}[{!r}]".format(where, k))]
+    if isinstance(obj, (list, tuple)):
+        return [p for i, v in enumerate(obj)
+                for p in _plain_renamed(v, "{}[{}]".format(where, i))]
+    return []
+
+
+def check_aliased(name, obj):
+    bad = _plain_renamed(obj, "record")
+    check_true("{}: every block with a renamed key answers for the old "
+               "one".format(name), not bad)
+    for p in bad[:5]:
+        print("     plain dict at " + p)
+
+
+from pyrometer import timeseries                                 # noqa: E402
+
+check_aliased("the correction store",
+              {k: c.diagnostics for k, c in sc.CORRECTIONS.items()})
+for _short, _names in deprecated.MODULE_NAMES.items():
+    _good = [_alias_ok(lambda: _module_alias(_short, o, n))
+             for o, n in _names.items()]
+    check_true("pyrometer.{}: {} old names resolve to the new ones, each "
+               "with a warning".format(_short, len(_good)), all(_good))
+for _cls_name, _names in deprecated.RECORD_KEYS.items():
+    _cls = getattr(deprecated, _cls_name)
+    _good = [_alias_ok(lambda: _key_alias(_cls, o, n))
+             for o, n in _names.items()]
+    check_true("{}: {} old keys answer for the new ones, each with a "
+               "warning".format(_cls_name, len(_good)),
+               _cls.ALIASES is _names and all(_good))
+_good = [_alias_ok(lambda: _keyword_alias(q, o, n))
+         for q, names in deprecated.KEYWORDS.items() for o, n in names.items()]
+check_true("{} old keywords are accepted, each with a warning".format(
+    len(_good)), all(_good))
+
+
+def _classes(cls):
+    return {cls}.union(*[_classes(c) for c in cls.__subclasses__()])
+
+
+check_true("every record class draws its aliases from the table",
+           all(any(c.ALIASES is t for t in deprecated.RECORD_KEYS.values())
+               for c in _classes(deprecated.Record)))
+check_true("an unknown name is still an AttributeError, an unknown key a "
+           "KeyError, a retired one its own error",
+           not hasattr(physics, "no_such_name") and not hasattr(metric, "x")
+           and _t3.get("no_such_key") is None and "no_such_key" not in _t3)
+check_true("a tier-2 report's correction_f still reads None",
+           _alias_ok(lambda: _warned(lambda: _t2["correction_f"],
+                                     "correction_f", "f") is None
+                     and _warned(lambda: _t2.get("correction_f", 1.0),
+                                 "correction_f", "f") is None))
+check_true("a tier-3 report under its old keys: f, and eq 9 as the tier-2 value",
+           _alias_ok(lambda: _warned(lambda: _t3["correction_f"],
+                                     "correction_f", "f") == _t3["f"]
+                     and _warned(lambda: _t3["T_u_tier2"],
+                                 "T_u_tier2", "T_u") == 600.0))
+_wd = sc.CHRONOLOGICAL_WIDTHS["hold-BK-sweep-45V"]
+check_true("the stored blocks carry the aliases too, realizations included",
+           _alias_ok(lambda: _warned(
+               lambda: _wd["realizations"]["r0"]["iid"], "iid", "resampled")
+               == _wd["realizations"]["r0"]["resampled"]
+               and _warned(lambda: sc.CORRECTIONS["hold-BK-sweep-20V"]
+                           .diagnostics["realizations"]["r1"]["bimodality_ambient"],
+                           "bimodality_ambient", "bimodality_time_weighted") > 0))
+# Files written before the change: a sidecar's diagnostics and a queue's CSV.
+_old_side = json.loads(json.dumps(sc.CORRECTIONS["hold-BK-sweep-20V"].to_dict()))
+_old_dg = _old_side["diagnostics"]
+_old_dg["bimodality_ambient"] = _old_dg.pop("bimodality_time_weighted")
+_old_dg["ambient_path"] = _old_dg.pop("time_weighted_path")
+check_true("a sidecar written under the old keys loads under the new ones",
+           sc.Correction.from_dict(_old_side).diagnostics
+           == sc.CORRECTIONS["hold-BK-sweep-20V"].diagnostics)
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore", UserWarning)
+    _fx_side = sc.load_correction(os.path.join(
+        pyrometer.ROOT, "tools", "fixtures",
+        "bradykinin-2plus-35Vguard.correction-v1.json"))
+check_true("the version-1 sidecar fixture loads under the new keys",
+           _fx_side.diagnostics["bimodality_time_weighted"] == 1.0
+           and "bimodality_ambient" not in list(_fx_side.diagnostics))
+_csv_tmp = tempfile.mkdtemp(prefix="pyrometer-csv-")
+try:
+    _csv_ok = []
+    for _cols, _gone in ((_batch_d.COLUMNS_V2, ()),
+                         (_batch_d.COLUMNS_V1, ("licensed",))):
+        _csv_p = os.path.join(_csv_tmp, "old.csv")
+        with open(_csv_p, "w", encoding="utf-8", newline="") as _fh:
+            _fh.write(",".join(_cols) + "\n")
+            _fh.write(",".join("ok" if c == "status" else "v:" + c
+                               for c in _cols) + "\n")
+        _r0, = _batch_d.read_csv(_csv_p)
+        try:
+            _batch_d.read_csv(_csv_p, current_only=True)
+            _csv_ok.append(False)
+        except ValueError:
+            pass
+        _csv_ok += [_r0["T_cm_K"] == "v:T_amb_E_K"
+                    and _r0["T_cm_sd_K"] == "v:T_amb_E_sd_K"
+                    and _r0["time_weighted_path"] == "v:ambient_path"
+                    and not set(_gone) & set(_r0)]
+finally:
+    shutil.rmtree(_csv_tmp, ignore_errors=True)
+check_true("a CSV written under the old columns reads under the new ones, "
+           "and no queue appends to it", all(_csv_ok)
+           and "bimodality_ambient" in _batch_d.COLUMNS_V2
+           and "T_amb_E_K" in _batch_d.COLUMNS_V1
+           and "bimodality_ambient" not in _batch_d.COLUMNS_V1)
+_shim = _sp.run([sys.executable, os.path.join(
+    pyrometer.ROOT, "tools", "tint_queue.py"), "--help"],
+    capture_output=True, text=True, encoding="utf-8")
+check_true("tools/tint_queue.py warns and runs tools/flight_queue.py",
+           _shim.returncode == 0 and "--clock-us" in _shim.stdout
+           and "use tools/flight_queue.py" in _shim.stderr)
+
+print()
 print("--- time-resolved reporting: tier cap, gates, clock " + "-" * 22)
 # Structural rules of the windowed pathway (pyrometer.timeseries), data-free.
 from pyrometer import benchmark, timeseries   # noqa: E402
@@ -545,16 +764,16 @@ except ValueError:
     check_true("tier 0 stays prohibited time-resolved", True)
 
 # The segment's drive-axis bimodality, on pools with known character. The
-# synthetic generators drive axis 0 (benchmark.coherent_ambient), hence
+# synthetic generators drive axis 0 (benchmark.coherent_time_weighted), hence
 # drive_axis=0. Until task 231 a ceiling (1.2) passed the thermal segment
 # and failed the coherent one; since task 230 the reading is a diagnostic
 # (timeseries.segment_diagnostics), and the two still read apart.
 g = rng.stream("check-public-ts-gates")
-v_th, _ = benchmark.record(benchmark.thermal_ambient(90_000, MI, 485.0, g), g)
+v_th, _ = benchmark.record(benchmark.thermal_time_weighted(90_000, MI, 485.0, g), g)
 check_true("diagnostics-check pool is plateau-scale", v_th.shape[0] >= 35_000)
 _seg_th = timeseries.segment_diagnostics(v_th, g, drive_axis=0)
 check_true("a thermal segment reads near 1 (1.10 here), no verdict attached",
-           _seg_th["bimodality_ambient"] < 1.15
+           _seg_th["bimodality_time_weighted"] < 1.15
            and not _seg_th["undetermined"]
            and "passed" not in _seg_th and "bimodality_max" not in _seg_th)
 _gates, _v_amb, _diag = timeseries.window_gates(v_th[:35_000], g, _seg_th,
@@ -563,7 +782,7 @@ check_true("a window of a thermal segment passes its one gate",
            _gates["passed"] and _v_amb is not None)
 check_true("the window carries the segment's reading, and no ceiling",
            _gates["thresholds"]["segment_bimodality"]
-           == _seg_th["bimodality_ambient"]
+           == _seg_th["bimodality_time_weighted"]
            and "bimodality_max" not in _gates["thresholds"])
 # The reading is the segment's at every window size; the window's own
 # statistic is duration-driven at window scale, which is why a per-window
@@ -572,10 +791,10 @@ _g5, _, _ = timeseries.window_gates(v_th[:5000], g, _seg_th, drive_axis=0)
 check_true("a small window of a thermal segment still passes",
            _g5["passed"] and not _g5["failed"])
 v_co, _ = benchmark.record(
-    benchmark.coherent_ambient(40_000, MI, 900.0, 1.0, g), g)
+    benchmark.coherent_time_weighted(40_000, MI, 900.0, 1.0, g), g)
 _seg_co = timeseries.segment_diagnostics(v_co, g, drive_axis=0)
 check_true("a fully coherent segment reads bimodal (3.27 here)",
-           _seg_co["bimodality_ambient"] > 2.0)
+           _seg_co["bimodality_time_weighted"] > 2.0)
 _retired_ts = False
 try:
     timeseries.segment_gate
@@ -589,7 +808,7 @@ _gates_co, _, _ = timeseries.window_gates(v_co[:5000], g, _seg_co,
 check_true("a window of a bimodal segment passes, carrying the segment's reading",
            _gates_co["passed"] and not _gates_co["failed"]
            and _gates_co["thresholds"]["segment_bimodality"]
-           == _seg_co["bimodality_ambient"])
+           == _seg_co["bimodality_time_weighted"])
 _gates_thin, _v_thin, _ = timeseries.window_gates(v_th[:100], g, _seg_th,
                                                   drive_axis=0)
 check_true("a thin window fails min_events and skips the resample",
@@ -610,6 +829,7 @@ check_true("matched nu_ref < recorded rate on a hot pool", 0.0 < _nr < 1.4e8)
 check_true("matched nu_ref is ~1e3 above NU_REF_DEFAULT at the real rate",
            _nr / sc.NU_REF_DEFAULT > 100.0)
 _ck = sc.condition_clock("MB-485")
+check_aliased("condition_clock", _ck)
 check("condition_clock reads the synthetic event rate (1/DT_US)",
       _ck["nu_coll_s"] / 1.4e8, 1.0, 0.02)
 check_true("condition_clock's nu_ref is far above NU_REF_DEFAULT",
@@ -617,9 +837,9 @@ check_true("condition_clock's nu_ref is far above NU_REF_DEFAULT",
            and _ck["omega_over_nu_drag"] is None)
 
 print()
-print("--- ordered-replay channel: fold identities, refusal, lag "
+print("--- chronological-replay channel: fold identities, refusal, lag "
       + "-" * 15)
-# The pre-registered public structural block for the ordered channel (lab
+# The pre-registered public structural block for the chronological channel (lab
 # record, tasks 58, 59). Data-free half: the fold-accumulator identities on
 # programmed input, the temperature-refusal semantics of the record class,
 # and transition_lag recovering injected lags on synthetic logistic traces.
@@ -659,21 +879,21 @@ check_true("the accumulator pools only inside the whole-cycle window",
 
 # The record class: reading or writing any temperature-vocabulary key is an
 # explained refusal, not a bare KeyError; ordinary keys behave as dict.
-_rec = timeseries.OrderedRecord({"u_mean_replay": 1.0})
-for _k in ("T_u", "T_int", "T_amb_E", "phase_T_raw", "sigma_T"):
+_rec = timeseries.ChronologicalRecord({"u_mean_replay": 1.0})
+for _k in ("T_u", "T_int", "T_cm", "phase_T_raw", "sigma_T"):
     try:
         _rec[_k]
         _ok = False
     except KeyError as e:
         _ok = "re-weighting" in str(e) and "u_mean_replay" in str(e)
-    check_true("OrderedRecord refuses {} with the explanation".format(_k),
+    check_true("ChronologicalRecord refuses {} with the explanation".format(_k),
                _ok)
 try:
     _rec["T_u"] = 5.0
-    check_true("OrderedRecord refuses to store a temperature key", False)
+    check_true("ChronologicalRecord refuses to store a temperature key", False)
 except KeyError:
-    check_true("OrderedRecord refuses to store a temperature key", True)
-check_true("OrderedRecord passes ordinary keys through",
+    check_true("ChronologicalRecord refuses to store a temperature key", True)
+check_true("ChronologicalRecord passes ordinary keys through",
            _rec["u_mean_replay"] == 1.0)
 
 # transition_lag on synthetic logistic traces: injected lags of -20/0/+20 us
@@ -707,34 +927,35 @@ print("--- metric null on a synthetic Boltzmann pool " + "-" * 28)
 g = rng.stream("check-public-null")
 v_null = metric.maxwellian_pool(100_000, 500.0, MI, g)
 rec = metric.assess(v_null, M_DA, g)
+check_aliased("metric.assess", rec)
 check_true("classify(Boltzmann null) == 'boltzmann' (|Z_K| = {:.2f})".format(
     rec["Z_K"]), metric.classify(rec) == "boltzmann")
 
 print()
-print("--- zero-field control: the least-squares baseline " + "-" * 22)
-# The least-squares baseline on a synthetic thermal ion at T_GAS must read
+print("--- zero-field control: the relative-speed fit " + "-" * 22)
+# The relative-speed fit on a synthetic thermal ion at T_GAS must read
 # T_GAS: the one condition where the current method is exactly right. This
 # check is data-free and, since task 61 transcribed the baseline out of the
 # retired reference checkout, dependency-free too -- so a public clone with no
 # external/ at all now exercises it.
 g = rng.stream("check-public-lsq")
 v_i = rng.thermal_v(60_000, T_GAS, MI, rng=g)
-T_lsq, _misfit, dist = physics.lsq_baseline(v_i, M_DA,
+T_rs, _misfit, dist = physics.relative_speed_fit(v_i, M_DA,
                                             seed=pyrometer.MASTER_SEED)
-check("T_lsq zero-field control", T_lsq, T_GAS, 2.0, "K")
+check("T_rs zero-field control", T_rs, T_GAS, 2.0, "K")
 # The four members lab code touches on the returned object, and the grid the
 # published method defined: np.arange(0, high, 20) excludes the stop, so
 # high=2000 is 99 bins ending at 1980.
 check_true("lsq dist exposes v_centers / density / residual / boltzmann_speeds",
            dist.v_centers.shape == (99,) and dist.density.shape == (99,)
-           and dist.residual(T_lsq).shape == (99,)
-           and dist.boltzmann_speeds(T_lsq).shape == (99,)
+           and dist.residual(T_rs).shape == (99,)
+           and dist.boltzmann_speeds(T_rs).shape == (99,)
            and float(dist.v_centers[-1]) == 1970.0)
 # Common random numbers: handed the same gas draw, the baseline is exactly
 # reproducible. This is what the published class could not do (task 61).
 v_g = rng.gas_draw(v_i.shape, rng=rng.stream("check-public-lsq-crn"))
-T_a, _, _ = physics.lsq_baseline(v_i, M_DA, v_gas=v_g)
-T_b, _, _ = physics.lsq_baseline(v_i, M_DA, v_gas=v_g)
+T_a, _, _ = physics.relative_speed_fit(v_i, M_DA, v_gas=v_g)
+T_b, _, _ = physics.relative_speed_fit(v_i, M_DA, v_gas=v_g)
 check_true("shared gas draw gives a bit-identical fit", T_a == T_b)
 
 print()
@@ -975,7 +1196,7 @@ print("--- a flight's pair: the collision file and its time stream " + "-" * 12)
 # A timestep file is the companion of the collision file from the same flight:
 # one flight_id on both, each naming the other, every other condition field
 # shared (lab record, tasks 134 and 136). A synthetic flight: `_ref`'s
-# collision rows and a time stream on ticks of dt, some rows covering two.
+# collision records and a time stream on ticks of dt, some rows covering two.
 _pd = os.path.join(_tmp, "pair")
 os.makedirs(_pd)
 _dt = 0.05
@@ -1044,31 +1265,31 @@ check_true("Flight carries the time stream's declared dt",
            _fl.dt_us == _dt and _data.open_flight(_dst).dt_us is None)
 
 print()
-print("--- which stream an ambient quantity reads (data-free part) " + "-" * 12)
-# Every ambient consumer takes the time stream when a flight has one and
-# de-weights the collision rows otherwise, and says which (lab record, task
-# 138). The pair above is the fixture; the collision rows are `_ref`'s.
+print("--- which stream a time-weighted quantity reads (data-free part) " + "-" * 12)
+# Every time-weighted consumer takes the time stream when a flight has one and
+# de-weights the collision records otherwise, and says which (lab record, task
+# 138). The pair above is the fixture; the collision records are `_ref`'s.
 from pyrometer import sc as _sc, timeseries as _tsm
 _vc_fx = _data.open_trajectory(_cp)[0]
-_src_d = physics.ambient_source(_vc_fx, None)
-_src_t = physics.ambient_source(_vc_fx, _fl.timestep)
-check_true("ambient_source: the de-weighted collision rows without a time "
+_src_d = physics.time_weighted_source(_vc_fx, None)
+_src_t = physics.time_weighted_source(_vc_fx, _fl.timestep)
+check_true("time_weighted_source: the de-weighted collision records without a time "
            "stream, the time rows at their ticks with one, each path named",
-           _src_d[2] == physics.AMBIENT_PATH_DEWEIGHTED
-           and np.array_equal(_src_d[1], physics.ambient_weights(_vc_fx))
-           and _src_t[2] == physics.AMBIENT_PATH_TIME
+           _src_d[2] == physics.TIME_WEIGHTED_PATH_DEWEIGHTED
+           and np.array_equal(_src_d[1], physics.time_weights(_vc_fx))
+           and _src_t[2] == physics.TIME_WEIGHTED_PATH_TIME
            and np.array_equal(_src_t[0], _tv)
            and np.array_equal(_src_t[1], _tk.astype(float)))
-check_true("ambient_source refuses a time row of zero ticks",
-           _refuses(lambda: physics.ambient_source(
+check_true("time_weighted_source refuses a time row of zero ticks",
+           _refuses(lambda: physics.time_weighted_source(
                _vc_fx, (_tv, _tt, np.zeros_like(_tk)))))
 # Until task 231 the bimodality ceilings (1.2, 1.23 on the time stream)
 # were keyed by these two paths and checked here; they left the package with
 # the licence (lab record, task 230).
-check_true("AMBIENT_PATHS states a sentence per path",
-           set(physics.AMBIENT_PATHS) == {physics.AMBIENT_PATH_TIME,
-                                          physics.AMBIENT_PATH_DEWEIGHTED}
-           and all(len(s) > 80 for s in physics.AMBIENT_PATHS.values()))
+check_true("TIME_WEIGHTED_PATHS states a sentence per path",
+           set(physics.TIME_WEIGHTED_PATHS) == {physics.TIME_WEIGHTED_PATH_TIME,
+                                          physics.TIME_WEIGHTED_PATH_DEWEIGHTED}
+           and all(len(s) > 80 for s in physics.TIME_WEIGHTED_PATHS.values()))
 _vy_fx = _tv[:, 1]
 check_true("bimodality(ticks=) is the statistic on the rows repeated by "
            "their ticks, and refuses ticks below 1",
@@ -1082,32 +1303,32 @@ _sg_t = _tsm.segment_diagnostics(_tv, rng.stream("check-public-sg-path"),
                                  drive_axis=0, ticks=_tk)
 check_true("segment_diagnostics names its path; the time path reads the "
            "ticks-weighted statistic",
-           _sg_d["ambient_path"] == physics.AMBIENT_PATH_DEWEIGHTED
-           and _sg_t["ambient_path"] == physics.AMBIENT_PATH_TIME
-           and _sg_t["bimodality_ambient"]
+           _sg_d["time_weighted_path"] == physics.TIME_WEIGHTED_PATH_DEWEIGHTED
+           and _sg_t["time_weighted_path"] == physics.TIME_WEIGHTED_PATH_TIME
+           and _sg_t["bimodality_time_weighted"]
            == _sc.bimodality(_tv[:, 0], ticks=_tk))
 _nu_fx = 1.0e8
-check_true("nu_ref_from_rate: explicit ambient weights reproduce the "
+check_true("nu_ref_from_rate: explicit time weights reproduce the "
            "de-weighting path to the bit, ticks give the time path",
            _sc.nu_ref_from_rate(_nu_fx, _vc_fx)
            == _sc.nu_ref_from_rate(_nu_fx, _vc_fx,
-                                   weights=physics.ambient_weights(_vc_fx))
+                                   weights=physics.time_weights(_vc_fx))
            and np.isfinite(_sc.nu_ref_from_rate(_nu_fx, _tv, weights=_tk)))
 _gw_d = _tsm.window_gates(_vc_fx, rng.stream("check-public-wg-path"),
                           _sg_d, min_events=10, drive_axis=0)
 _gw_t = _tsm.window_gates(_vc_fx, rng.stream("check-public-wg-path"),
                           _sg_t, min_events=10, drive_axis=0,
                           timestep_w=(_tv, _tk))
-check_true("window_gates: the event floor on the recorded rows, the pool "
+check_true("window_gates: the event floor on the collision records, the pool "
            "on the path, the time path's diagnostics at ESS of its ticks",
-           _gw_d[2]["ambient_path"] == physics.AMBIENT_PATH_DEWEIGHTED
-           and _gw_t[2]["ambient_path"] == physics.AMBIENT_PATH_TIME
+           _gw_d[2]["time_weighted_path"] == physics.TIME_WEIGHTED_PATH_DEWEIGHTED
+           and _gw_t[2]["time_weighted_path"] == physics.TIME_WEIGHTED_PATH_TIME
            and _gw_t[0]["n_events"] == _gw_d[0]["n_events"] == _vc_fx.shape[0]
            and np.array_equal(_gw_t[1], _tv)
            and abs(_gw_t[2]["ess_frac"]
                    - physics.effective_sample_size(_tk) / _tk.size) < 1e-12)
-check_true("the batch CSV carries ambient_path and n_time_rows",
-           "ambient_path" in _batch.COLUMNS and "n_time_rows" in _batch.COLUMNS)
+check_true("the batch CSV carries time_weighted_path and n_time_rows",
+           "time_weighted_path" in _batch.COLUMNS and "n_time_rows" in _batch.COLUMNS)
 
 # What write refuses: a time stream that does not say what it is.
 _wx = os.path.join(_tmp, "x.parquet")
@@ -2069,7 +2290,7 @@ else:
 
     print()
     print("--- zero-field controls (the estimators, at known truth) " + "-" * 16)
-    # The ambient-driven internal-energy MC at zero field must sit at T_GAS
+    # The time-weighted-driven internal-energy MC at zero field must sit at T_GAS
     # after recoil correction, with canonical width (the task 03 control,
     # synthetic edition).
     g = rng.stream("check-public-mc")
@@ -2114,7 +2335,7 @@ else:
     _t0_toy = _time.time()
     g = rng.stream("check-public-tier3-toy")
     _vt, _tt = benchmark.record(
-        benchmark.coherent_ambient(60_000, MI, 485.0, 0.3, g), g)
+        benchmark.coherent_time_weighted(60_000, MI, 485.0, 0.3, g), g)
     _mk = dict(n_blocks=10, n_boot=30, n_gas=2, n_null=3)
     _lic_np = sc.diagnose_condition(_vt, _tt, M_DA, rng.stream("check-public-tier3-lic"),
                                     drive_axis=0, span_us=sc.BIMODALITY_MIN_SPAN_US,
@@ -2138,6 +2359,7 @@ else:
     _ct, _dt = sc.measure_correction("toy-coherent", _lic_t3, hc, M_DA, 480.0,
                                      _streams, T_u_ci95_real=1.0, run_sizes=_TOY,
                                      verbose=False)
+    check_aliased("measure_correction", [_ct.to_dict(), _dt])
     _roles = [r["role"] for r in _dt["runs"]]
     check_true("protocol: three primary seeds, two target edges, one run per "
                "ladder rung, in that order",
@@ -2316,7 +2538,7 @@ else:
                and _che.domain_warning in _pc_he["reason"]
                and _rhe["domain_warnings"] == {"toy-coherent-he": _che.domain_warning}
                and sum(issubclass(x.category, UserWarning) for x in _w_rt) == 1
-               and _ahe["tier"] == 3 and _ahe["T_u"] != 600.0
+               and _ahe["tier"] == 3 and _ahe["T_u_f"] != 600.0
                and _che.domain_warning in _ahe["domain_warning"])
     with _warnings.catch_warnings(record=True) as _w_ap:
         _warnings.simplefilter("always")
@@ -2474,12 +2696,13 @@ else:
         check_true("the driver's condition record is the hand-chained call's, "
                    "bit for bit",
                    all(_dry["condition"][k] == _lic_hand[k] for k in
-                       ("T_amb_E", "sd_T_amb_E", "omega_over_nu_drag",
+                       ("T_cm", "sd_T_cm", "omega_over_nu_drag",
                         "nu_coll_s", "warning"))
                    and all(_dry["condition"]["diagnostics"][k]
                            == _lic_hand["diagnostics"][k] for k in
-                           ("shape_class", "bimodality_ambient",
+                           ("shape_class", "bimodality_time_weighted",
                             "Q_het_longest_window")))
+        check_aliased("measure_trajectory's dry run", _dry)
         _ck_f = sc.condition_clock(path=_fa, tof_range=(0.0, 3400.0), span_us=3400.0,
                                    T_u_est=_inp["T_u"]["value"], omega_rad_s=1e6)
         check_true("condition_clock takes a file path or a Flight beside the case "
@@ -2579,7 +2802,7 @@ else:
     # the case where the windowed and pooled numbers are the same number.
     g = rng.stream("check-public-ts-window")
     v_rec, tof_rec = benchmark.record(
-        benchmark.thermal_ambient(90_000, MI, 485.0, g), g)
+        benchmark.thermal_time_weighted(90_000, MI, 485.0, g), g)
     _span = float(tof_rec[-1] - tof_rec[0])
     # The synthetic time base (benchmark.DT_US) makes these pools a few
     # hundred us long, below the bimodality reading's duration floor, so the
@@ -2589,19 +2812,20 @@ else:
     rep = timeseries.window_report(v_rec, tof_rec, M_DA, hc,
                                    window_us=_span / 3.0 * (1.0 - 1e-9),
                                    drive_axis=0, segment=_seg_rec)
+    check_aliased("window_report", rep)
     _rows = rep["windows"]
     check_true("3 windows, none masked, one shared tier-2 stamp",
                rep["n_windows"] == 3 and rep["n_masked"] == 0
                and all(r["tier"] == 2 for r in _rows)
                and len({r["fallback_reason"] for r in _rows}) == 1)
     _need = {"t_center_us", "t0_us", "t1_us", "window_us", "n_events",
-             "ambient_ess_frac", "u_mean", "sigma_u", "T_u", "T_u_tier2",
-             "sig_ratio", "sigma_T", "T_amb_E", "bimodality_ambient",
+             "time_weighted_ess_frac", "u_mean", "sigma_u", "T_u",
+             "sig_ratio", "sigma_T", "T_cm", "bimodality_time_weighted",
              "tier", "leaves", "gates"}
     check_true("every record carries both channels and the tier stamp",
                all(_need <= set(r.keys()) for r in _rows))
     g2 = rng.stream("check-public-ts-pooled")
-    v_amb_full, _d = physics.ambient_pool(v_rec, g2)
+    v_amb_full, _d = physics.time_weighted_pool(v_rec, g2)
     u, *_ = mc.simulate(v_amb_full, MI, hc, g2, n_ens=2000, n_steps=4000)
     T_ref, _sr, _st = mc.steady_state_report(u, hc, M_DA)
     for _i, _r in enumerate(_rows):
@@ -2629,13 +2853,13 @@ else:
     # mask on its own.
     g = rng.stream("check-public-ts-gatemode")
     _va, _ta = benchmark.record(
-        benchmark.thermal_ambient(24_000, MI, 485.0, g), g)
+        benchmark.thermal_time_weighted(24_000, MI, 485.0, g), g)
     _va2, _ta2 = benchmark.record(
-        benchmark.thermal_ambient(24_000, MI, 485.0, g), g)
+        benchmark.thermal_time_weighted(24_000, MI, 485.0, g), g)
     _vb, _tb = benchmark.record(
-        benchmark.coherent_ambient(24_000, MI, 900.0, 1.0, g), g)
+        benchmark.coherent_time_weighted(24_000, MI, 900.0, 1.0, g), g)
     _vb2, _tb2 = benchmark.record(
-        benchmark.coherent_ambient(24_000, MI, 900.0, 1.0, g), g)
+        benchmark.coherent_time_weighted(24_000, MI, 900.0, 1.0, g), g)
     _tc = 400.0 + np.linspace(0.0, 199.99, 200)
 
     def _trace(x1, t1, x2, t2, thin):
@@ -2652,7 +2876,7 @@ else:
                                       segment=_seg_ok)
     _ro = rep_ok["windows"]
     check_true("thermal segment: only min_events masks, and only its window",
-               rep_ok["segment"]["bimodality_ambient"] < 1.2
+               rep_ok["segment"]["bimodality_time_weighted"] < 1.2
                and np.isfinite(_ro[0]["sig_ratio"])
                and np.isfinite(_ro[1]["sig_ratio"])
                and _ro[0]["gates"]["passed"] and _ro[1]["gates"]["passed"]
@@ -2670,9 +2894,9 @@ else:
                                      segment=_seg_ex)
     _rm = rep_m["windows"]
     # Since task 230 (lab record) a bimodal segment masks nothing: the
-    # i.i.d. width is reported, the segment's reading travels beside it.
+    # resampled width is reported, the segment's reading travels beside it.
     check_true("bimodal segment: widths reported, the reading a diagnostic",
-               rep_m["segment"]["bimodality_ambient"] > 2.0
+               rep_m["segment"]["bimodality_time_weighted"] > 2.0
                and "passed" not in rep_m["segment"]
                and "bimodality_max" not in rep_m["settings"]
                and np.isfinite(_rm[0]["T_u"])
@@ -2681,7 +2905,7 @@ else:
                and _rm[0]["gates"]["failed"] == []
                and _rm[1]["gates"]["failed"] == []
                and _rm[0]["gates"]["thresholds"]["segment_bimodality"]
-               == rep_m["segment"]["bimodality_ambient"]
+               == rep_m["segment"]["bimodality_time_weighted"]
                and np.isnan(_rm[2]["T_u"])
                and _rm[2]["gates"]["failed"] == ["min_events"]
                and rep_m["n_masked"] == 1)
@@ -2706,7 +2930,7 @@ else:
                     for w in rep_x["windows"][:2]}) == 1
                and rep_x["windows"][0]["gates"]["thresholds"][
                    "segment_bimodality"]
-               == rep_x["segment"]["bimodality_ambient"])
+               == rep_x["segment"]["bimodality_time_weighted"])
 
     # The duration floor (lab record, task 107). The bimodality statistic
     # follows the ion's positional history, so a segment shorter than the
@@ -2736,7 +2960,7 @@ else:
     check_true("segment_diagnostics: at the floor the reading is determined, "
                "one us under it undetermined, the statistic reported either way",
                not _sg_at["undetermined"] and _sg_under["undetermined"]
-               and np.isfinite(_sg_under["bimodality_ambient"]))
+               and np.isfinite(_sg_under["bimodality_time_weighted"]))
     # ...and the condition record: the same short thermal pool marks its
     # bimodality undetermined, and declaring the plateau span clears it.
     # Until task 231 the short pool was refused a licence on that reason
@@ -2750,7 +2974,7 @@ else:
                _lic_short["diagnostics"]["bimodality_undetermined"]
                and _lic_short["span_us"] < sc.BIMODALITY_MIN_SPAN_US
                and _lic_short["diagnostics"]["span_us"] == _lic_short["span_us"]
-               and np.isfinite(_lic_short["diagnostics"]["bimodality_ambient"]))
+               and np.isfinite(_lic_short["diagnostics"]["bimodality_time_weighted"]))
     # the two calls draw the shape statistics from one advancing stream, so
     # the class is compared as the warning reads it (mixture or not), as the
     # retired check compared the non-span reasons
@@ -2765,14 +2989,14 @@ else:
                and (_lic_span["warning"] is None) == (_lic_short["warning"] is None))
     _moved = False
     try:
-        _lic_short["bimodality_ambient"]
+        _lic_short["bimodality_time_weighted"]
     except KeyError as _e_mv:
         _moved = "diagnostics" in str(_e_mv)
     check_true("a key that moved into the diagnostics block says where it went",
                _moved)
 
     print()
-    print("--- ordered-replay channel: the record, on a synthetic replay "
+    print("--- chronological-replay channel: the record, on a synthetic replay "
           + "-" * 11)
     # The external-dependent half of the pre-registered structural block
     # (lab record, tasks 58, 59): a real (reduced) replay on a synthetic
@@ -2780,14 +3004,15 @@ else:
     # null values, which are the lab-side gates' job.
     g = rng.stream("check-public-ordered-replay")
     v_rec, tof_rec = benchmark.record(
-        benchmark.thermal_ambient(20_000, MI, 485.0, g), g)
-    rep = timeseries.ordered_width_report(
+        benchmark.thermal_time_weighted(20_000, MI, 485.0, g), g)
+    rep = timeseries.chronological_width_report(
         v_rec, tof_rec, M_DA, hc, 10.0, label="check-ordered", n_ens=48,
         n_phase_bins=10, burn_cycles=3.0, burn_min_us=30.0,
         record_every_us=0.5, drive_axis=0)
+    check_aliased("chronological_width_report", rep)
     check_true("the record carries no temperature-vocabulary key",
                not any(timeseries._is_temperature_key(k) for k in rep)
-               and "tier" not in rep and rep["channel"] == "ordered")
+               and "tier" not in rep and rep["channel"] == "chronological")
     check_true("settings carries T_gas and the rng labels, nothing hotter",
                rep["settings"]["T_gas"] == T_GAS
                and "ordered" in rep["settings"]["rng_labels"])
@@ -2818,9 +3043,9 @@ else:
     check_true("segment reading attached as context (it decides nothing)",
                rep["segment"]["undetermined"] in (True, False)
                and "passed" not in rep["segment"]
-               and "bimodality_ambient" in rep["segment"])
+               and "bimodality_time_weighted" in rep["segment"])
     try:
-        timeseries.ordered_width_report(
+        timeseries.chronological_width_report(
             v_rec, tof_rec, M_DA, hc, 10.0, label="check-ordered-raise",
             n_ens=8, min_cycles=1000, drive_axis=0)
         check_true("fewer than min_cycles whole cycles raises", False)
@@ -2830,7 +3055,7 @@ else:
     # Phase-origin invariance: the fold may not depend on the absolute clock
     # zero, so a globally shifted copy of the same events (same label, same
     # draws) must decompose identically.
-    rep_sh = timeseries.ordered_width_report(
+    rep_sh = timeseries.chronological_width_report(
         v_rec, tof_rec + 137.03, M_DA, hc, 10.0, label="check-ordered",
         n_ens=48, n_phase_bins=10, burn_cycles=3.0, burn_min_us=30.0,
         record_every_us=0.5, drive_axis=0)
@@ -2841,19 +3066,19 @@ else:
                        - rep["sig_ratio_between"]) < 1e-12
                and abs(rep_sh["u_mean_replay"] - rep["u_mean_replay"]) == 0.0)
 
-    # ordered_trace: same refusal, unfolded trace in J/ion.
-    trc = timeseries.ordered_trace(v_rec[:3000], tof_rec[:3000], M_DA, hc,
+    # chronological_trace: same refusal, unfolded trace in J/ion.
+    trc = timeseries.chronological_trace(v_rec[:3000], tof_rec[:3000], M_DA, hc,
                                    label="check-ordered-trace", n_ens=16,
                                    record_every_us=0.5)
-    check_true("ordered_trace record refuses temperature keys",
-               trc["channel"] == "ordered"
+    check_true("chronological_trace record refuses temperature keys",
+               trc["channel"] == "chronological"
                and not any(timeseries._is_temperature_key(k) for k in trc))
     try:
         trc["T_u"]
         check_true("  ...with the explanation", False)
     except KeyError as e:
         check_true("  ...with the explanation", "re-weighting" in str(e))
-    check_true("ordered_trace arrays are aligned and chronological",
+    check_true("chronological_trace arrays are aligned and chronological",
                len(trc["t_us"]) == len(trc["u_mean"]) == len(trc["u_sd_ens"])
                and bool(np.all(np.diff(trc["t_us"]) > 0))
                and bool(np.all(trc["u_mean"] > 0.0)))
@@ -2861,13 +3086,13 @@ else:
     print()
     print("--- the consumers on a flight's pair: both paths, paired "
           + "-" * 16)
-    # One synthetic flight: an ambient thermal draw is the time stream
+    # One synthetic flight: a time-weighted thermal draw is the time stream
     # (`benchmark.time_stream`), and HS1's recording of the same draw is the
     # collision stream (`benchmark.record`). Each consumer is run both ways
     # and must give the same number to sampling noise, name its path, and
     # keep every collision-stream quantity unmoved (lab record, task 138).
     g = rng.stream("check-public-two-streams")
-    _va2 = benchmark.thermal_ambient(60_000, MI, 485.0, g)
+    _va2 = benchmark.thermal_time_weighted(60_000, MI, 485.0, g)
     _vr2, _tr2 = benchmark.record(_va2, g)
     _span2 = float(_tr2[-1] - _tr2[0])
     _dt2 = _span2 / _va2.shape[0]
@@ -2890,13 +3115,13 @@ else:
     # Until task 231 each record also named the ceiling it was judged
     # against (1.2 / 1.23); the ceilings left the package (task 230).
     check_true("diagnose_condition names its path",
-               _lic_d["diagnostics"]["ambient_path"] == physics.AMBIENT_PATH_DEWEIGHTED
-               and _lic_t["diagnostics"]["ambient_path"] == physics.AMBIENT_PATH_TIME
-               and _lic_t["n_ambient_rows"] == _va2.shape[0]
+               _lic_d["diagnostics"]["time_weighted_path"] == physics.TIME_WEIGHTED_PATH_DEWEIGHTED
+               and _lic_t["diagnostics"]["time_weighted_path"] == physics.TIME_WEIGHTED_PATH_TIME
+               and _lic_t["n_time_weighted_rows"] == _va2.shape[0]
                and abs(_lic_t["ess_frac"] - 1.0) < 1e-12)
-    check("  T_amb_E, time stream vs de-weighted", _lic_t["T_amb_E"],
-          _lic_d["T_amb_E"], 4.0, "K")
-    check("  T_amb_E on the time stream is the draw's own", _lic_t["T_amb_E"],
+    check("  T_cm, time stream vs de-weighted", _lic_t["T_cm"],
+          _lic_d["T_cm"], 4.0, "K")
+    check("  T_cm on the time stream is the draw's own", _lic_t["T_cm"],
           485.0, 4.0, "K")
     check_true("  the rate, placement and shape statistics did not move",
                _lic_t["nu_coll_s"] == _lic_d["nu_coll_s"]
@@ -2907,13 +3132,14 @@ else:
     _rp_d = mc.recorded_pool_report(_vr2, M_DA, hc, "check-public-rp-d",
                                     n_ens=800, n_steps=2500, n_shards=4,
                                     n_blocks=10, span_us=_span2)
+    check_aliased("recorded_pool_report", _rp_d)
     _rp_t = mc.recorded_pool_report(_ts2[0], M_DA, hc, "check-public-rp-t",
                                     n_ens=800, n_steps=2500, n_shards=4,
                                     n_blocks=10, span_us=_span2,
                                     ticks=_ts2[2])
     check_true("recorded_pool_report stamps the path it drove from",
-               _rp_d["ambient_path"] == physics.AMBIENT_PATH_DEWEIGHTED
-               and _rp_t["ambient_path"] == physics.AMBIENT_PATH_TIME)
+               _rp_d["time_weighted_path"] == physics.TIME_WEIGHTED_PATH_DEWEIGHTED
+               and _rp_t["time_weighted_path"] == physics.TIME_WEIGHTED_PATH_TIME)
     check("  T_u, time stream vs de-weighted", _rp_t["T_u"], _rp_d["T_u"],
           8.0, "K")
     _tk2 = np.ones(12, dtype=np.int64)
@@ -2938,35 +3164,35 @@ else:
                                      timestep=_ts2)
     check_true("window_report: every window on the time path says so, the "
                "segment reading is the time stream's",
-               _wr_t["settings"]["ambient_path"] == physics.AMBIENT_PATH_TIME
-               and all(w["ambient_path"] == physics.AMBIENT_PATH_TIME
+               _wr_t["settings"]["time_weighted_path"] == physics.TIME_WEIGHTED_PATH_TIME
+               and all(w["time_weighted_path"] == physics.TIME_WEIGHTED_PATH_TIME
                        for w in _wr_t["windows"])
-               and _wr_t["segment"]["ambient_path"]
-               == physics.AMBIENT_PATH_TIME
-               and all(w["ambient_path"] == physics.AMBIENT_PATH_DEWEIGHTED
+               and _wr_t["segment"]["time_weighted_path"]
+               == physics.TIME_WEIGHTED_PATH_TIME
+               and all(w["time_weighted_path"] == physics.TIME_WEIGHTED_PATH_DEWEIGHTED
                        for w in _wr_d["windows"])
-               and all(w["n_ambient_rows"] > 0 and w["ambient_ess_frac"] == 1.0
+               and all(w["n_time_weighted_rows"] > 0 and w["time_weighted_ess_frac"] == 1.0
                        for w in _wr_t["windows"]))
     for _i, (_a, _b) in enumerate(zip(_wr_d["windows"], _wr_t["windows"])):
         check("  window {} T_u, time stream vs de-weighted".format(_i),
               _b["T_u"], _a["T_u"], 8.0, "K")
-        check("  window {} T_amb_E".format(_i), _b["T_amb_E"], _a["T_amb_E"],
+        check("  window {} T_cm".format(_i), _b["T_cm"], _a["T_cm"],
               5.0, "K")
-    _ow_t = timeseries.ordered_width_report(
+    _ow_t = timeseries.chronological_width_report(
         _vr2[:20_000], _tr2[:20_000], M_DA, hc, 10.0,
         label="check-ordered-time", n_ens=48, n_phase_bins=10,
         burn_cycles=3.0, burn_min_us=30.0, record_every_us=0.5,
         drive_axis=0, timestep=timeseries._slice_timestep(
             _ts2, _tr2[0], _tr2[19_999] + 1e-9), dt_us=_dt2)
-    check_true("ordered_width_report on the time stream: drive_path named, "
+    check_true("chronological_width_report on the time stream: drive_path named, "
                "updates at the file's rate, the pooled width reported",
-               _ow_t["drive_path"] == physics.AMBIENT_PATH_TIME
+               _ow_t["drive_path"] == physics.TIME_WEIGHTED_PATH_TIME
                and abs(_ow_t["n_updates"] / 20_000 - 1.0) < 0.05
                and _ow_t["settings"]["dt_us"] == _dt2
                and _ow_t["settings"]["nu_file_per_us"] > 0.0
                and _ow_t["n_time_rows_pooled"] > 0
                and np.isfinite(_ow_t["sig_ratio_pooled"])
-               and rep["drive_path"] == physics.AMBIENT_PATH_DEWEIGHTED
+               and rep["drive_path"] == physics.TIME_WEIGHTED_PATH_DEWEIGHTED
                and "sig_ratio_pooled" not in rep)
     check("  sig_ratio_pooled is width-shaped on a stationary time stream",
           _ow_t["sig_ratio_pooled"], 1.0, 0.35)
@@ -2978,20 +3204,20 @@ else:
         check_true("  the temperature refusal stands on the time stream, "
                    "saying why", "time stream" in str(e)
                    and "re-weighting" in str(e))
-    _tr_t = timeseries.ordered_trace(
+    _tr_t = timeseries.chronological_trace(
         _vr2[:3000], _tr2[:3000], M_DA, hc, label="check-ordered-trace-t",
         n_ens=16, record_every_us=0.5, dt_us=_dt2,
         timestep=timeseries._slice_timestep(_ts2, _tr2[0],
                                             _tr2[2999] + 1e-9))
-    check_true("ordered_trace on the time stream: named, chronological",
-               _tr_t["drive_path"] == physics.AMBIENT_PATH_TIME
+    check_true("chronological_trace on the time stream: named, chronological",
+               _tr_t["drive_path"] == physics.TIME_WEIGHTED_PATH_TIME
                and bool(np.all(np.diff(_tr_t["t_us"]) > 0))
                and _tr_t["n_updates"] > 0)
     _ck_s = sc.condition_clock("MB-485")
     check_true("condition_clock: a synthetic case has no time stream and "
                "says it de-weighted",
                benchmark.case("MB-485").timestep() is None
-               and _ck_s["ambient_path"] == physics.AMBIENT_PATH_DEWEIGHTED
+               and _ck_s["time_weighted_path"] == physics.TIME_WEIGHTED_PATH_DEWEIGHTED
                and _ck_s["nu_ref"] == _ck["nu_ref"])
     # the batch recipe on a written pair: the row says it read the time
     # stream; the text export earlier in this script says it de-weighted
@@ -3024,7 +3250,7 @@ else:
         check_true("batch on a pair: the row reads the time stream and "
                    "counts its rows; read_window still hands back the "
                    "collision triple",
-                   _row_p["ambient_path"] == physics.AMBIENT_PATH_TIME
+                   _row_p["time_weighted_path"] == physics.TIME_WEIGHTED_PATH_TIME
                    and _row_p["n_time_rows"] == _va2.shape[0]
                    and _rv_p[3] is not None
                    and len(_batch.read_window(os.path.join(_bp, _bc),
@@ -3045,7 +3271,7 @@ else:
     from pyrometer import shard
     g = rng.stream("check-public-shard-pool")
     v_sh, _t_sh = benchmark.record(
-        benchmark.thermal_ambient(6_000, MI, 485.0, g), g)
+        benchmark.thermal_time_weighted(6_000, MI, 485.0, g), g)
     _sizes = shard.sizes(203, 5)
     _labs = [shard.shard_label("check-shard", k) for k in range(5)]
     _solo = [mc.simulate(v_sh, MI, hc, rng.stream(_labs[k]), n_ens=n,
@@ -3074,7 +3300,7 @@ else:
     _b = _grouped([[0, 1], [2], [3, 4]], _spec_b)
     check_true("bootstrap shards: any grouping gives the same bits",
                all(np.array_equal(x, y) for x, y in zip(_a, _b)))
-    _w_sh = physics.ambient_weights(v_sh)
+    _w_sh = physics.time_weights(v_sh)
     _sm = mc._Weighted(_spec_b[1], _spec_b[2], np.bincount(
         np.arange(10) % 7, minlength=10))
     _p_true = _w_sh * np.repeat(np.bincount(np.arange(10) % 7,
@@ -3171,7 +3397,7 @@ else:
                np.isclose(_e4["sd_K"], _e1["sd_K"], rtol=1e-12))
 
 # ---------------------------------------------------------------------------
-# The batch queue (pyrometer.batch, tools/tint_queue.py). The refusals are
+# The batch queue (pyrometer.batch, tools/flight_queue.py). The refusals are
 # data-free; the run needs external/ for the heat capacity and the MC. The
 # queue is driven through its CLI in a subprocess, not in-process: a spawned
 # worker re-imports the main module, and this script has no __main__ guard.
@@ -3211,7 +3437,7 @@ check_true("a pre-change batch CSV reads with its retired columns renamed, "
            and _v1_read[0]["legacy_failing_gates"] == "no_bimodal_driven_component"
            and _v1_read[0]["shape_class"] == "coherent"
            and "licensed" not in _v1_read[0] and _v1_refused
-           and set(batch.COLUMNS_V1) - set(batch.COLUMNS)
+           and set(batch.COLUMNS_V1) - set(batch.COLUMNS_V2)
            == {"licensed", "failing_gates", "shape_verdict"})
 
 if not _HAVE_EXTERNAL:
@@ -3232,7 +3458,7 @@ else:
             fh.write('"Ion N","TOF","X","Y","Z","Vx","Vy","Vz"\n')
         _bq_csv = os.path.join(_bq_tmp, "summary.csv")
         _bq_cmd = [sys.executable,
-                   os.path.join(pyrometer.ROOT, "tools", "tint_queue.py"),
+                   os.path.join(pyrometer.ROOT, "tools", "flight_queue.py"),
                    _bq_good, _bq_bad, "--out", _bq_csv, "--workers", "2",
                    "--m-da", "1060.56", "--natoms", "150",
                    "--clock-us", "0", "501", "--n-ens", "400",
@@ -3259,11 +3485,11 @@ else:
                    < 0.0)
         # Until task 231 the row carried `licensed` and `failing_gates`;
         # since then its diagnostics, which gate nothing.
-        check_true("T_u, T_amb_E and the spread are finite; the row carries "
+        check_true("T_u, T_cm and the spread are finite; the row carries "
                    "its diagnostics",
                    all(np.isfinite(float(_g.get(k, "nan"))) for k in
-                       ("T_u_K", "T_amb_E_K", "sigma_T_spread_K",
-                        "bimodality_ambient"))
+                       ("T_u_K", "T_cm_K", "sigma_T_spread_K",
+                        "bimodality_time_weighted"))
                    and _g.get("shape_class") in ("boltzmann", "coherent", "mixture")
                    and _g.get("bimodality_undetermined") in ("yes", "no")
                    and "diagnostics_warning" in _g and "licensed" not in _g)
@@ -3295,6 +3521,9 @@ import glob as _glob
 import importlib as _importlib
 
 
+_doc_aliases = set()
+
+
 def _resolves(dotted):
     parts = dotted.split(".")
     for cut in range(len(parts), 0, -1):
@@ -3307,6 +3536,8 @@ def _resolves(dotted):
                 obj = getattr(obj, attr)
         except AttributeError:
             return False
+        except DeprecationWarning:      # an alias: it resolves, renamed
+            _doc_aliases.add(dotted)
         return True
     return False
 
@@ -3325,6 +3556,9 @@ check_true("{} distinct pyrometer.* names cited in docs/*.md all "
            bool(_doc_names) and not _unresolved)
 for _name in _unresolved:
     print("     {} ({}) does not resolve".format(_name, _doc_names[_name]))
+for _name in sorted(_doc_aliases):
+    print("     note: {} ({}) is a deprecated alias".format(
+        _name, _doc_names[_name]))
 
 # ---------------------------------------------------------------------------
 # docs/: every value a public doc quotes from a constant still equals it. The
@@ -3410,7 +3644,9 @@ for _doc in sorted(_glob.glob(os.path.join(pyrometer.ROOT, "docs", "*.md"))):
         _a, _b, _pct, _ref = (_m.group("a"), _m.group("b"),
                               bool(_m.group("pct")), _m.group("ref"))
         try:
-            _ok = _marker_ok(_a, _b, _pct, _eval_ref(_ref))
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", DeprecationWarning)
+                _ok = _marker_ok(_a, _b, _pct, _eval_ref(_ref))
         except (AttributeError, KeyError, IndexError, ValueError,
                 TypeError) as _exc:
             _ok = False
@@ -3535,7 +3771,9 @@ def _run_notebook(path):
 
 
 def _missing(text, want):
-    miss = [w for w in want if w not in text]
+    """The strings of `want` absent from `text`; a tuple is alternatives."""
+    miss = [w for w in want if not any(
+        a in text for a in ((w,) if isinstance(w, str) else w))]
     if miss:
         print("     missing from the output: {}".format(miss))
     return miss
@@ -3561,7 +3799,8 @@ else:
         # branch would otherwise pass this check having computed nothing.
         check_true("the estimator ladder actually ran and reported",
                    not _missing(_text, (
-                       "T_lsq", "T_amb_E", "T_u", "Z_K", "verdict: coherent",
+                       ("T_rs", "T_lsq"), ("T_cm", "T_amb_E"), "T_u", "Z_K",
+                       "verdict: coherent",
                        "of pure recording artefact")))
         _nums = re.findall(r"T_u\s+(\d+\.\d+) K", _text)
         check_true("every temperature cell produced a finite number "
@@ -3573,21 +3812,25 @@ else:
         # The width is the store's BK-sweep-35V, 1.997 (lab record, tasks 125
         # and 241; 1.939 on the April 2025 N2 pseudo-atom fit).
         check_true("the walkthrough reports at tier 3 on its measured f, its "
-                   "diagnostics live and of record, and the ordered width",
+                   "diagnostics live and of record, and the chronological width",
                    not _missing(_text, (
                        "PRIMARY, tier 3 (per-condition self-consistent)",
                        "reported at tier 3 (per-condition self-consistent)",
                        "diagnostics of record, from the sidecar",
                        "live diagnostics, on this file's own",
                        "undetermined: 436 us < 3200 us",
-                       "ordered width at this condition (sc.ORDERED_WIDTHS): 2.00")))
+                       ("chronological width at this condition "
+                        "(sc.CHRONOLOGICAL_WIDTHS): 2.00",
+                        "ordered width at this condition "
+                        "(sc.ORDERED_WIDTHS): 2.00"))))
         check_true("its tier-2 companion value is printed beside the tier-3 "
                    "one", "the same, at tier 2 -- its companion value" in _text)
 
         # docs/reporting-guide.md's worked example quotes the notebook's
         # reported line verbatim; the numbers must still be the notebook's.
         # Same words, and every number within 2 % or its printed half-unit.
-        _NB_LINE = ("T_u  ", "T_amb_E  ", "width  ", "shape  ")
+        _NB_LINE = ("T_u  ", "T_u_f  ", "T_cm  ", "T_amb_E  ", "width  ",
+                    "shape  ")
         _got = [ln for ln in _text.splitlines() if ln.startswith(_NB_LINE)]
         with open(os.path.join(pyrometer.ROOT, "docs", "reporting-guide.md"),
                   encoding="utf-8") as _fh:
@@ -3606,9 +3849,9 @@ else:
             return True
         check_true("the reporting guide's worked example is the notebook's "
                    "reported line ({} lines)".format(len(_quoted)),
-                   len(_quoted) == 4 and len(_got) == 4
+                   len(_quoted) == len(_got) >= 4
                    and all(_same_line(q, g) for q, g in zip(_quoted, _got)))
-        if not (len(_quoted) == 4 and len(_got) == 4):
+        if not len(_quoted) == len(_got) >= 4:
             print("     guide {} lines, notebook {} lines".format(
                 len(_quoted), len(_got)))
 
@@ -3624,11 +3867,12 @@ else:
                        "1. T_u", "tier 3 (per-condition self-consistent)",
                        "tier 2 (recoil-corrected exogenous)")))
         # Until task 231 the 1+ contrast was refused its width; since task
-        # 230 both report the i.i.d. width as a control, the bimodality beside.
-        check_true("both files report the i.i.d. width as a control, each "
+        # 230 both report the resampled width as a control, the bimodality beside.
+        check_true("both files report the resampled width as a control, each "
                    "with its drive-axis bimodality beside it",
                    not _missing(_text, (
-                       "width    i.i.d. sigma_u/sigma_B",
+                       ("width    resampled sigma_u/sigma_B",
+                        "width    i.i.d. sigma_u/sigma_B"),
                        "drive-axis bimodality 1.00 of record",
                        "(undetermined)")))
         check_true("the one-tier demonstration: the mixed table resolves to "
@@ -3643,7 +3887,7 @@ else:
         check_true("the live self-consistent reproduction is off by default",
                    "RUN_SC is False: skipped." in _text)
         # the tier-3 arithmetic done in the open matches the package's own
-        _m = re.search(r"T_u tier 3\s+(\d+\.\d+) K.*?\n.*?\n"
+        _m = re.search(r"T_u(?:_f)? tier 3\s+(\d+\.\d+) K.*?\n.*?\n"
                        r"package's own\s+(\d+\.\d+) K", _text)
         check_true("the open tier-3 arithmetic equals mc.apply_tier's",
                    bool(_m) and _m.group(1) == _m.group(2))

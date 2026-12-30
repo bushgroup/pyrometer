@@ -102,7 +102,7 @@ class Dataset:
         """(v_ion [m/s, (N,3)], tof [us], ion_n) for this condition.
 
         `tof_range=(lo, hi)` reads only that half-open window off disk.
-        Collision rows only, as `open_trajectory`.
+        Collision records only, as `open_trajectory`.
         """
         return load_trajectory(
             self.fname, root=self.root, tof_range=tof_range,
@@ -146,7 +146,7 @@ DATASETS = {
                      "~400 us wide (3200-3600, 6800-7200) and finds **no "
                      "resolvable internal/translational equilibration lag** "
                      "through either one (+5.3+/-18.1 us and +4.1+/-23.2 us "
-                     "from a time-ordered internal-energy MC vs the "
+                     "from a chronological internal-energy MC vs the "
                      "translational trace) -- consistent with, and the first "
                      "real-data bound on, the project's assumed tens-of-us "
                      "equilibration."),
@@ -160,7 +160,7 @@ DATASETS = {
                      "210 m/s). Segment it before fitting. Matched partner to "
                      "the BK file at identical conditions, so the pair "
                      "isolates ion identity (CLOCK Tables S4 vs S5). Segment "
-                     "T_lsq reproduce Table S5 to +1.3 K, and the 25 V "
+                     "T_rs reproduce Table S5 to +1.3 K, and the 25 V "
                      "segment is the strongest REAL coherent case in hand: "
                      "Z_K = -17.6 against BK-CLOCK's -8.6. Loading it "
                      "unwindowed now prints a warning (metric.detect_pooling, "
@@ -214,7 +214,7 @@ DATASETS = {
 #              "condition is unknown.** Guard potential, wave height "
 #              "and pressure are independent per-trajectory parameters "
 #              "and only the guard potential is in the filename, so "
-#              "\'5 V guard\' does not pin a condition. T_lsq = 397.0 K "
+#              "\'5 V guard\' does not pin a condition. T_rs = 397.0 K "
 #              "matches neither published 5 V guard value (369.6 K at "
 #              "15 Vpp/3.0 Torr, Table S3; 347.0 K at 10 Vpp/2.5 Torr, "
 #              "Table S5), and it reads Z_K = -7.03 (coherent, bimodal "
@@ -226,7 +226,7 @@ DATASETS = {
 #              "from memory or lab records with usable fidelity. "
 #              "Condition is unrecoverable -- do not use this file as "
 #              "a calibration point or sweep member. It stays "
-#              "registered only for continuity (T_lsq, Z_K as an "
+#              "registered only for continuity (T_rs, Z_K as an "
 #              "internal check), superseded going forward by the "
 #              "documented sweep task 23 is generating."),
 # ---------------------------------------------------------------------------
@@ -267,11 +267,11 @@ DATASETS = {
 #
 # Measured on the CLOCK plateau at benchmark.METRIC_SETTINGS
 # (lab record, task 23 results.json), on the files as first recorded:
-# post-collision rows, re-recorded pre-collision 2026-10-10 (lab record,
-# task 127), so T_amb_E here sits below the files of record by the
+# post-collision records, re-recorded pre-collision 2026-10-10 (lab record,
+# task 127), so T_cm here sits below the files of record by the
 # post-collision term:
 #
-#   guard   T_lsq    T_amb_E    Z_K     dT_coll   excess_K   verdict
+#   guard   T_rs     T_cm       Z_K     dT_coll   excess_K   verdict
 #      5    369.6     365.2     -4.7     -0.46    -0.0036    coherent
 #     10    395.7     387.7    -12.9     -0.88    -0.0072    coherent
 #     15    423.8     412.0    -13.7     -1.20    -0.0097    coherent
@@ -285,12 +285,12 @@ DATASETS = {
 # The 40 V end reaches Z_K = -65.4, i.e. **past the synthetic coherent-1.0
 # extreme (-27.5)** and 3x the previous strongest real case (UBQ-CLOCK, -20.4).
 # The pre/post holds are all guard = 5 V: 16 independent segments give
-# T_lsq = 370.00 +/- 0.37 K against CLOCK Table S3's published 369.6 K at these
-# exact conditions (post-collision rows, like the published fit; 370.29 +/-
+# T_rs = 370.00 +/- 0.37 K against CLOCK Table S3's published 369.6 K at these
+# exact conditions (post-collision records, like the published fit; 370.29 +/-
 # 0.33 K on the pre-collision files of record, lab record, task 141), and they
 # measure the metric's own reproducibility on real
-# data -- Z_K sd/mean 16.6 %, dT_coll 14.6 %, excess_K 10.7 %, but T_lsq and
-# T_amb_E only 0.1 % (corroborating task 14 finding 4 on independent pools).
+# data -- Z_K sd/mean 16.6 %, dT_coll 14.6 %, excess_K 10.7 %, but T_rs and
+# T_cm only 0.1 % (corroborating task 14 finding 4 on independent pools).
 # ---------------------------------------------------------------------------
 
 T_CLOCK_SWEEP = (6300.0, 9500.0)
@@ -413,11 +413,11 @@ _BK_SWEEP_NOTE = (
 
 # Measured on the CLOCK plateau at benchmark.METRIC_SETTINGS
 # (lab record, task 23 results-bk.json and
-# estimators-bk.json), on the files as first recorded: post-collision rows,
-# re-recorded pre-collision 2026-10-10 (lab record, task 127), so T_amb_E and
+# estimators-bk.json), on the files as first recorded: post-collision records,
+# re-recorded pre-collision 2026-10-10 (lab record, task 127), so T_cm and
 # T_u here sit below the files of record by the post-collision term:
 #
-#   guard  T_lsq  T_amb_E    T_u    Z_K   dT_coll  sig_u/sig_B  verdict
+#   guard  T_rs   T_cm       T_u    Z_K   dT_coll  sig_u/sig_B  verdict
 #      5   388.0   380.5   379.4   +0.0   +0.19      1.009      boltzmann
 #     10   456.0   437.1   434.3   -4.6   +0.00      1.007      coherent
 #     15   518.7   486.3   481.2   -7.4   -1.55      1.009      coherent
@@ -445,9 +445,9 @@ _BK_SWEEP_NOTE = (
 #     2.93 at 5 V -- task 15 finding 4's omega/nu_drag mechanism (nu_drag ~
 #     m_g/m_i, so this ion's is ~8x ubiquitin's) seen as a threshold in guard
 #     potential rather than as a two-point mass ordering.
-#  3. **Reach.** T_lsq to 1421 K and dT_coll to -25.0 K. The pipe-weighting bias
-#     T_lsq - T_amb_E climbs monotonically to **+307 K** here, the largest in the
-#     project by a wide margin -- on these post-collision rows and the default
+#  3. **Reach.** T_rs to 1421 K and dT_coll to -25.0 K. The pipe-weighting bias
+#     T_rs - T_cm climbs monotonically to **+307 K** here, the largest in the
+#     project by a wide margin -- on these post-collision records and the default
 #     2000 m/s fit grid; on the pre-collision file of record and high=4000 it is
 #     +319 K (lab record, task 141). The pseudo-atom fit is still safely inside its
 #     range at the top: the highest per-ion internal temperature in any ensemble
@@ -658,8 +658,8 @@ DATASETS.update({
 # **Do not segment T_CLOCK_BK on these files.** On every other file in the
 # project, pooling two conditions is the task 08 mistake and `detect_pooling`
 # is the guard against it. Here the mixture *is* the object: the gate cycles
-# 16 times inside the hold, so no experiment integrating over the hold (which
-# dissociation does) can decompose the levels, and the duty-weighted mixture
+# 16 times inside the CLOCK duration, so no experiment integrating over it
+# (which dissociation does) can decompose the levels, and the duty-weighted mixture
 # P(u) is the only correct description of what governs the kinetics. Task 27's
 # operational distinction: artefact-mixture = segmentable faster than the
 # observable; physical mixture = not. `detect_pooling` will correctly flag
@@ -687,18 +687,18 @@ def bk_gate_key(hi, period):
 
 _BKG_NOTE = (
     "bradykinin 2+, TW-SLIM stationary wave, **guard duty-cycled during the "
-    "CLOCK hold** between 5 V and {hi} V at 50/50 duty, period {p:g} us with "
+    "CLOCK duration** between 5 V and {hi} V at 50/50 duty, period {p:g} us with "
     "{e:g} us linear edges (90 % of each half-period flat, {n:g} whole cycles "
-    "in the 3200 us hold). All other conditions are bk-2plus's: 15 Vpp / "
+    "in the 3200 us CLOCK duration). All other conditions are bk-2plus's: 15 Vpp / "
     "3.0 Torr / TW bias 10.0 V / RF 120 Vpp 943 kHz (applied phase 0 deg) / "
     "CCS 3.44 nm^2, N2 at 298.15 K, one ion, one row per HS1 collision. Task "
     "35, executing task 27's plan. **Segment structure is bk-2plus's exactly** "
     "-- T_PRE_BK / T_BIAS_BK / T_CLOCK_BK / T_BIAS2_BK / T_POST_BK -- because "
-    "_guard_rise_time was left at 100 us and only the hold's interior was "
-    "changed. The two gate levels are bk-2plus's own measured stationary "
+    "_guard_rise_time was left at 100 us and only the CLOCK plateau's interior "
+    "was changed. The two gate levels are bk-2plus's own measured stationary "
     "plateaus at guard 5 V and guard {hi} V, which is what makes this a "
     "composition of anchors rather than a new condition. **Do not sub-segment "
-    "the hold**: the mixture is the object (see the block comment above), and "
+    "the CLOCK window**: the mixture is the object (see the block comment above), and "
     "metric.detect_pooling flags these files correctly rather than wrongly. "
     "Phase-fold with (tof - 6300) mod {p:g} to recover the levels. Conditions "
     "table: data-project/bk-2plus-gated/conditions.csv; workbench facts and "
@@ -814,12 +814,12 @@ DATASETS.update({
             ion="bradykinin 2+", rep=0, dset="bk-2plus-hold-gated",
             cond="bk-2plus's conditions (15 Vpp, TW bias 10.0 V, 3.0 Torr, "
                  "RF 120 Vpp 943 kHz, CCS 3.44 nm^2) with the **guard "
-                 "duty-cycled during the CLOCK hold** between 5 V and {} V at "
+                 "duty-cycled during the CLOCK duration** between 5 V and {} V at "
                  "50/50 duty, period {:g} us, {:g} us linear edges ({:g} "
-                 "whole cycles in the hold),".format(hi, p, e, 3200.0 / p),
+                 "whole cycles in it),".format(hi, p, e, 3200.0 / p),
             segments="Segments are bk-2plus's: T_PRE_BK / T_BIAS_BK / "
                      "T_CLOCK_BK / T_BIAS2_BK / T_POST_BK; do not sub-segment "
-                     "the hold, phase-fold it.",
+                     "the CLOCK window, phase-fold it.",
             extra="the program is the hold program with the gate ported "
                   "(the set's sim/standard.lua). "))
     for hi, p, e in BK_GATES
@@ -851,7 +851,7 @@ def dataset(key):
 # per-ion collision rate needs. The convention mirrors
 # `iontemperature.relative_speed_distribution.import_trajectory_text`
 # (bushgroup/translational-temperature at commit 6b51d4c, the transcription
-# source named in physics.lsq_baseline).
+# source named in physics.relative_speed_fit).
 # ---------------------------------------------------------------------------
 
 
@@ -920,8 +920,8 @@ def open_trajectory(path, tof_range=None,
     yourself with `traj.read` and you get km/s; read it through this function
     and you get m/s, which is what every estimator in the package expects.
 
-    **Collision rows only.** Every estimator this triple feeds reads one row
-    per collision and de-weights it to the ambient pool, so a file whose
+    **Collision records only.** Every estimator this triple feeds reads one row
+    per collision and de-weights it to the time-weighted pool, so a file whose
     condition block declares `row_is: timestep` is refused with
     `traj.StreamMismatch` before a column is read; a file without `row_is` is
     collision (`traj.ROW_IS_DEFAULT`). `consumer` is the name the refusal
@@ -949,7 +949,7 @@ def load_trajectory(fname, root=None, tof_range=None,
     `tof_range=(lo, hi)` reads only the half-open window, skipping row groups
     on their `tof` statistics instead of materialising the whole flight. The
     arrays come back the same either way, and fully materialised -- mc.simulate
-    gathers by random index. Collision rows only, as `open_trajectory`.
+    gathers by random index. Collision records only, as `open_trajectory`.
     """
     return open_trajectory(_resolve_path(fname, root=root),
                            tof_range=tof_range, consumer=consumer)
@@ -964,16 +964,16 @@ class Flight:
     collision file names no companion -- every file of record, so far.
     `ticks` (int64) is each time row's weight: the time average of a
     quantity is `sum(ticks * q) / sum(ticks)`, a plain mean with no
-    `physics.ambient_weights`. `flight_id` is the shared identifier (None
+    `physics.time_weights`. `flight_id` is the shared identifier (None
     for a lone collision file that carries none); `paths` the two files;
     `dt_us` the time stream's declared interval (None without one), which
-    the ordered replay needs to drive from it
-    (`pyrometer.timeseries.ordered_width_report`).
+    the chronological replay needs to drive from it
+    (`pyrometer.timeseries.chronological_width_report`).
 
-    Every consumer that reads an ambient quantity takes `timestep` as its
+    Every consumer that reads a time-weighted quantity takes `timestep` as its
     `timestep=` argument and reads the time stream when it is not None,
-    de-weighting the collision rows otherwise, and says which in its
-    record's `ambient_path` (`physics.AMBIENT_PATHS`; lab record, task 138).
+    de-weighting the collision records otherwise, and says which in its
+    record's `time_weighted_path` (`physics.TIME_WEIGHTED_PATHS`; lab record, task 138).
     """
     collision: tuple
     timestep: tuple | None
@@ -990,7 +990,7 @@ def open_flight(path, tof_range=None, consumer="pyrometer.data.open_flight"):
     that is missing, or one whose `flight_id`, `recording_side` or condition
     disagrees, raises `traj.PairMismatch`. A collision file without a
     companion is legal: `Flight.timestep` is None, and a consumer that wants
-    the ambient pool falls back to de-weighting the collision rows and says
+    the time-weighted pool falls back to de-weighting the collision records and says
     so. `tof_range` applies to both streams. Velocities are m/s on both
     sides, as `open_trajectory`.
     """

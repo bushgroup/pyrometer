@@ -4,7 +4,7 @@ Contents: the IonSPA pseudo-atom mass fit, the Wannier / two-temperature
 closed form, the exogenous-drive recoil correction *bundled with its pairing
 convention* (see Convention -- the one place where this layout actively
 prevents a physics error), the temperature-free shape metrics, and the
-least-squares Boltzmann baseline that defines "the current method".
+relative-speed fit that defines "the current method".
 """
 
 import numpy as np
@@ -12,6 +12,7 @@ from scipy.special import erf
 from scipy.optimize import leastsq
 
 from . import KB, DA, MASTER_SEED, MG, MG_DA, T_GAS
+from . import deprecated
 from .rng import gas_draw as _gas_draw, stream as _stream
 
 # Exact reference values of the shape metrics for any Maxwell-Boltzmann
@@ -343,49 +344,53 @@ CONVENTIONS = {c.name: c for c in (IONSPA_PLAIN_MB, FLUX_PAIRED)}
 # project measures.
 #
 # Task 13's decision: that bias is a **bias**, not a reporting convention. It
-# is removed by `ambient_pool()` / `ambient_weights()`, whose analytic size is
+# is removed by `time_weighted_pool()` / `time_weights()`, whose analytic size is
 # `pipe_bias_dT()`. Full rationale, sizes and the ripple list:
 # the lab note weighting-convention.
 # ---------------------------------------------------------------------------
 
 REPORTED = {
-    "primary": "T_u_amb",
-    "primary_note": "steady-state internal temperature from the ambient-driven "
-                    "exogenous MC: pyrometer.mc.simulate on physics.ambient_pool(), "
+    "primary": "T_u",
+    "primary_note": "steady-state internal temperature from the exogenous "
+                    "MC driven from the time-weighted pool: "
+                    "pyrometer.mc.simulate on physics.time_weighted_pool(), "
                     "then recoil_correct -- the project's thesis quantity.",
-    "comparability": "T_amb_E",
-    "comparability_note": "mu <s^2>_amb/(3 k_B): the ambient relative-KE "
+    "comparability": "T_cm",
+    "comparability_note": "mu <s^2>_amb/(3 k_B): the center-of-mass "
+                          "temperature, i.e. the time average of the "
+                          "relative kinetic energy as a "
                           "temperature Allen eq 3 / Wannier / two-temperature "
                           "theory mean. Always print alongside the primary.",
-    "continuity": "T_lsq",
-    "continuity_note": "the current least-squares method, i.e. the published "
+    "continuity": "T_rs",
+    "continuity_note": "the relative-speed method, i.e. the published "
                        "CLOCK/Allen convention, fitted on the *recorded* pool "
                        "as published (the one reported quantity that is; "
-                       "lab record, task 104). Print in a continuity column "
-                       "with its measured pipe bias T_lsq - T_amb_E beside "
+                       "lab record, task 104). Print it "
+                       "with its measured pipe bias T_rs - T_cm beside "
                        "it, never as the answer.",
     "shape_diagnostic": "dT_coll",
-    "shape_diagnostic_note": "T_coll_E - T_amb_E: the ambient-vs-collision-"
+    "shape_diagnostic_note": "T_coll_E - T_cm: the time-average-vs-collision-"
                              "ensemble difference, which is pure shape and is "
                              "exactly zero on any Maxwellian (task 04).",
     "never": "T_pipe_E",
     "never_note": "as-recorded second moment. Not an estimator of any ensemble "
-                  "temperature; it is T_amb_E + pipe_bias_dT().",
+                  "temperature; it is T_cm + pipe_bias_dT().",
     # Which corrections a reported number carries -- see CORRECTION_TIERS.
     "tier_floor": 1,
     "tier_default": 2,
     "tier_best": 3,
     "tier_note": "every reported quantity states its correction tier. Tier 1 "
-                 "(ambient) is the mandatory floor, bar the continuity column "
-                 "(tier 0 by construction, bias stated); tier 2 is the standing "
-                 "default for T_u_amb; tier 3 applies wherever the condition's "
+                 "(time-weighted) is the mandatory floor, bar the "
+                 "relative-speed temperature T_rs (tier 0 by construction, "
+                 "bias stated); tier 2 is the standing "
+                 "default for T_u; tier 3 applies wherever the condition's "
                  "correction is measured. See CORRECTION_TIERS "
                  "and pyrometer.mc.tiered_report.",
     "tier_rule": "one tier per table or fit -- all points or none; a set "
                  "falls back to the highest tier every member can reach.",
     "time_resolved": "window_report",
     "time_resolved_note": "windowed T_u(t)/u(t): pyrometer.timeseries."
-                          "window_report -- per-window ambient weighting + "
+                          "window_report -- per-window time weighting + "
                           "reduced exogenous MC, tier-stamped, capped at "
                           "tier 2 (the per-condition tier-3 corrections are "
                           "steady-state measurements, not validated on "
@@ -448,35 +453,35 @@ CORRECTION_TIERS = (
                   "trajectory file writes it",
         removes=(),
         leaves=("the one-sided collision-rate weighting of the ion velocity, "
-                "which is shape-correlated and, as the continuity column's "
-                "bias T_lsq - T_amb_E, reaches +337 K at the hardest real "
+                "which is shape-correlated and, as the relative-speed temperature's "
+                "bias T_rs - T_cm, reaches +337 K at the hardest real "
                 "condition measured, in the hold region (+319 K in the stock "
-                "potential arrays; pre-collision rows, high=4000 grid; lab "
+                "potential arrays; pre-collision records, high=4000 grid; lab "
                 "record, tasks 141 and 175)",),
         validity="never, for any reported temperature, with one scoped "
-                 "exception: the continuity column T_lsq, which is a "
+                 "exception: the relative-speed temperature T_rs, which is a "
                  "recorded-pool fit by construction (so it can be set "
                  "beside published values) and is printed with this bias "
                  "stated beside it (REPORTED['continuity_note']).",
         prohibited=True,
         note="This is what `never`/`T_pipe_E` above names. Kept in the ladder "
              "so the prohibition is a rung with a reason rather than a bare "
-             "rule. The continuity column never passes through "
+             "rule. The relative-speed temperature never passes through "
              "mc.tiered_report, so the refusal there is unaffected by its "
              "exception."),
     CorrectionTier(
         1, "ambient",
-        transform="ambient_weights() / ambient_pool(): invert the HS1 "
+        transform="time_weights() / time_weighted_pool(): invert the HS1 "
                   "recording rule",
         removes=("the recording-rule weighting, exactly and without any "
                  "assumption about the ion's velocity distribution",),
         leaves=("everything downstream of the pool -- estimator bias, "
                 "modelling residuals",),
         validity="always; the mandatory floor for every reported quantity "
-                 "bar the continuity column (see tier 0). "
+                 "bar the relative-speed temperature (see tier 0). "
                  "Costs variance only mildly (1/nu up-weights the densely "
                  "sampled slow ions).",
-        note="T_amb_E and every pool-level quantity live at this tier."),
+        note="T_cm and every pool-level quantity live at this tier."),
     CorrectionTier(
         2, "recoil-corrected exogenous",
         transform="mc.simulate on the tier-1 pool, then recoil_correct()",
@@ -484,13 +489,14 @@ CORRECTION_TIERS = (
                  "stream, exactly at both anchors: T_gas at zero field and "
                  "the Wannier form in the drift limit",),
         leaves=("the exogenous-driving residual against a self-consistent, "
-                "recoiling ion -- a few per cent of the excess over T_gas, "
+                "recoiling ion -- a few per cent of the excess temperature, "
                 "quoted as a systematic rather than removed",
                 "the velocity-dependent pseudo-atom mass, and with it the "
                 "speed at which its fit is read. The fit is the published "
                 "one (Green and Prell 2026, pseudo-monatomic N2, AMBER99), "
                 "read as its authors' code reads it, at the ion's speed in "
-                "the frame of the gas. There T_u sits 0.8 to 1.0 % of the excess below "
+                "the frame of the gas. There T_u sits 0.8 to 1.0 % of the "
+                "excess temperature below "
                 "its value at a constant mass (three pools of record); read "
                 "at the secular speed it would be that much higher. Read at "
                 "the collision speed it is 1.3 to 1.6 % lower, but a model "
@@ -500,12 +506,12 @@ CORRECTION_TIERS = (
                 "between zero and 751 m/s, where these ions move (lab "
                 "record, task 240). The self-consistent model reads the "
                 "same fit at the same argument and is lowered more: 2.2 to "
-                "3.1 % of the excess, where the estimator on the model's "
+                "3.1 % of the excess temperature, where the estimator on the model's "
                 "own pools is lowered by 0.4 to 1.1 %, both against a "
                 "constant mass. The fit enters the model's balance twice: "
                 "in the energy exchanged per collision, as here, and in the "
                 "rate at which collisions are accepted (0.2 to 1.1 % and "
-                "1.8 to 2.0 % of the excess). The band therefore contains "
+                "1.8 to 2.0 % of the excess temperature). The band therefore contains "
                 "the term: 57 to 71 % of the residual is the speed "
                 "dependence of the mass, at the constant mass matched to "
                 "each condition (2+ bradykinin and 6+ ubiquitin, the test "
@@ -515,13 +521,14 @@ CORRECTION_TIERS = (
                  "above); the residual band was measured on coherent and "
                  "Boltzmann-type driving and does not transfer to mixture or "
                  "DC-drift conditions unchanged.",
-        note="The standing default for T_u_amb, and the fallback wherever "
+        note="The standing default for T_u, and the fallback wherever "
              "tier 3 is unavailable. `pyrometer.sc.BAND` carries the "
              "systematic this tier leaves in place."),
     CorrectionTier(
         3, "per-condition self-consistent",
-        transform="tier 2 divided through by the condition's own measured "
-                  "exogenous residual: T_gas + (T_u - T_gas)/(1 + f)",
+        transform="T_u_f = T_gas + (T_u - T_gas)/(1 + f): the excess "
+                  "temperature of tier 2 divided through by the condition's "
+                  "own measured residual f",
         removes=("the exogenous-driving residual itself, at this condition "
                  "rather than pooled -- worth -1.1 to -29.4 K on the 78 "
                  "conditions measured",),
@@ -539,13 +546,13 @@ CORRECTION_TIERS = (
                 "falls from 0.026-0.036 to 0.008-0.017, so 57 to 71 % of f "
                 "is this term at the constant mass matched to each "
                 "condition, and a tier-3 temperature would be 2.2 to 3.1 % "
-                "of the excess higher at a constant mass or with the fit "
+                "of the excess temperature higher at a constant mass or with the fit "
                 "read at the secular speed. f contains the term "
                 "because the fit enters the self-consistent balance in the "
                 "rate at which collisions are accepted as well as in the "
                 "energy exchanged per collision. With the fit read at the "
                 "collision speed in both models a tier-3 temperature is 6.8 "
-                "to 9.4 K lower (1.6 to 10.9 % of the excess, four "
+                "to 9.4 K lower (1.6 to 10.9 % of the excess temperature, four "
                 "conditions), and that model reads 7.7 K below "
                 "the bath at zero field: it fails the zero-field control "
                 "and is not an alternative reading of the fit (2+ "
@@ -598,7 +605,7 @@ def record_rate(v_ion, T_gas=T_GAS, mg=MG, lam=0.0):
     Proportional to `nu_HS(|v_i|) = mean_rel_speed(|v_i|)`: the trajectory
     export records a line when a collision happens, and HS1's collision
     probability at a given ion velocity is set by the mean relative speed
-    against the ambient gas. Task 04 confirmed the premise empirically on all
+    against the bath gas. Task 04 confirmed the premise empirically on all
     three sample files (local event rate vs local `nu_HS`, log-log slope
     0.89-0.93, against 1 for rate-weighted and 0 for fixed-time-step
     recording).
@@ -617,13 +624,13 @@ def record_rate(v_ion, T_gas=T_GAS, mg=MG, lam=0.0):
     return (1.0 - lam) * nu + lam * float(np.mean(nu))
 
 
-def ambient_weights(v_ion, T_gas=T_GAS, mg=MG, lam=0.0):
-    """Importance weights taking the recorded pool back to the ambient ion.
+def time_weights(v_ion, T_gas=T_GAS, mg=MG, lam=0.0):
+    """Importance weights taking the recorded pool back to the time-weighted ion.
 
     `w ~ 1/record_rate(v_i)`, normalised to mean 1. Exact for **any** ion
     velocity distribution, Boltzmann or not: the recording rule depends only on
     `|v_i|`, so inverting it makes no assumption about shape. What the operator
-    does assume is that every recorded row is one HS1 collision and that
+    does assume is that every collision record is one HS1 collision and that
     nothing else gates the export (task 20's open item).
 
     Note this is `1/nu(|v_i|)`, a function of the *recorded ion velocity* --
@@ -643,10 +650,10 @@ def effective_sample_size(w):
     return float(w.sum() ** 2 / np.dot(w, w))
 
 
-def ambient_pool(v_ion, rng, n=None, T_gas=T_GAS, mg=MG, lam=0.0):
-    """Resample the recorded pool into an ambient (time-averaged) one.
+def time_weighted_pool(v_ion, rng, n=None, T_gas=T_GAS, mg=MG, lam=0.0):
+    """Resample the recorded pool into a time-weighted one.
 
-    Weighted resampling with replacement under `ambient_weights`, so the result
+    Weighted resampling with replacement under `time_weights`, so the result
     is a plain event pool that any estimator written for `f_pipe` consumes
     unchanged -- in particular `pyrometer.mc.simulate`, which resamples its driving
     velocities uniformly. `n` defaults to the input size.
@@ -656,7 +663,7 @@ def ambient_pool(v_ion, rng, n=None, T_gas=T_GAS, mg=MG, lam=0.0):
     `1/pipe_bias_factor(...)` to sampling accuracy.
     """
     v_ion = np.asarray(v_ion)
-    w = ambient_weights(v_ion, T_gas, mg, lam)
+    w = time_weights(v_ion, T_gas, mg, lam)
     n_out = v_ion.shape[0] if n is None else int(n)
     idx = rng.choice(v_ion.shape[0], size=n_out, replace=True, p=w / w.sum())
     v_amb = v_ion[idx]
@@ -669,69 +676,69 @@ def ambient_pool(v_ion, rng, n=None, T_gas=T_GAS, mg=MG, lam=0.0):
 
 
 # ---------------------------------------------------------------------------
-# Which stream an ambient quantity reads (lab record, task 134, decided
+# Which stream a time-weighted quantity reads (lab record, task 134, decided
 # 2026-10-28; task 138 moved the consumers).
 #
 # A flight may carry two files: the collision stream (one row per HS1
 # collision, the pre-collision velocity) and a `row_is: timestep` companion
 # (the velocity sampled every `dt` of flight time, each row weighted by its
-# `ticks`). The ambient -- time-averaged -- distribution of the ion is reached
+# `ticks`). The time-weighted -- time-averaged -- distribution of the ion is reached
 # from either: the time stream is already a time average, its plain
 # `ticks`-weighted mean; the collision stream becomes one under
-# `ambient_weights`, which inverts the recording rule exactly. Paired over 54
-# flights the two agree in `T_amb_E` to 0.03 % of its value, and everything
+# `time_weights`, which inverts the recording rule exactly. Paired over 54
+# flights the two agree in `T_cm` to 0.03 % of its value, and everything
 # driven from the pool follows (`T_u` 1.08 : 1). So the choice is not about
 # accuracy: it is about what a reader must be told. Files of record without a
 # companion keep the de-weighting path; a file with one reads the time
-# stream. **Every number states which path it took** (`ambient_path`), and
-# `AMBIENT_PATHS` is the sentence that travels with it.
+# stream. **Every number states which path it took** (`time_weighted_path`), and
+# `TIME_WEIGHTED_PATHS` is the sentence that travels with it.
 #
 # What stays on the collision stream whatever the file carries: the
 # collision ensemble (`T_coll_E`, `dT_coll`'s collision leg), the event rate
 # (a row count), the shape statistics (`pyrometer.metric`, whose Maxwellian
-# null *is* the recorded pool), the continuity column `T_lsq`, and
+# null *is* the recorded pool), the relative-speed temperature `T_rs`, and
 # `recoil_correct`.
 # ---------------------------------------------------------------------------
 
-AMBIENT_PATH_TIME = "time stream"
-AMBIENT_PATH_DEWEIGHTED = "de-weighted collision stream"
+TIME_WEIGHTED_PATH_TIME = "time stream"
+TIME_WEIGHTED_PATH_DEWEIGHTED = "de-weighted collision stream"
 
 #: What a reader of a number must be told, per path.
-AMBIENT_PATHS = {
-    AMBIENT_PATH_TIME: (
-        "the ambient mean is a plain mean over the flight's time stream, the "
+TIME_WEIGHTED_PATHS = {
+    TIME_WEIGHTED_PATH_TIME: (
+        "the time average is a plain mean over the flight's time stream, the "
         "velocity sampled every dt of flight time (each row weighted by the "
         "ticks it stands for); the sample is the velocity the step flew with, "
         "which makes it the time average (a tick lands in a step with "
         "probability proportional to the step's length), and no reweighting "
         "is applied"),
-    AMBIENT_PATH_DEWEIGHTED: (
-        "the ambient mean is the collision stream de-weighted by 1/nu(|v|), "
-        "the inverse of the hard-sphere recording rate (`ambient_weights`), "
+    TIME_WEIGHTED_PATH_DEWEIGHTED: (
+        "the time average is the collision stream de-weighted by 1/nu(|v|), "
+        "the inverse of the hard-sphere recording rate (`time_weights`), "
         "exact for any velocity distribution given one row per collision "
         "carrying the pre-collision velocity; the weight carries the flown "
         "gas (T_gas, m_g) and costs a few per cent of effective sample size"),
 }
 
 
-def ambient_source(v_ion, timestep=None, T_gas=T_GAS, mg=MG):
-    """The pool an ambient quantity is a weighted mean over. -> (v, w, path).
+def time_weighted_source(v_ion, timestep=None, T_gas=T_GAS, mg=MG):
+    """The pool a time-weighted quantity is a weighted mean over. -> (v, w, path).
 
     `v_ion` is the collision stream's velocities (m/s, (N, 3)); `timestep`
     is the flight's time stream as `pyrometer.data.Flight.timestep` carries
     it, `(v (M, 3) m/s, tof us, ticks)`, or None for a file without a
     companion. With a time stream the pool is its rows and the weights its
-    `ticks` (`path` = `AMBIENT_PATH_TIME`); without one the pool is the
-    collision rows under `ambient_weights` (`AMBIENT_PATH_DEWEIGHTED`). Any
-    ambient mean is then `np.average(q, weights=w)` on either path, and a
+    `ticks` (`path` = `TIME_WEIGHTED_PATH_TIME`); without one the pool is the
+    collision records under `time_weights` (`TIME_WEIGHTED_PATH_DEWEIGHTED`). Any
+    time average is then `np.average(q, weights=w)` on either path, and a
     row sampler for the exogenous MC takes `w` as `pyrometer.mc.simulate`'s
-    `weights`. The two paths are the same number to 0.03 % of `T_amb_E`
+    `weights`. The two paths are the same number to 0.03 % of `T_cm`
     (lab record, task 134); a consumer reports `path` so a reader knows
-    which sentence of `AMBIENT_PATHS` applies.
+    which sentence of `TIME_WEIGHTED_PATHS` applies.
     """
     if timestep is None:
         v = np.asarray(v_ion)
-        return v, ambient_weights(v, T_gas, mg), AMBIENT_PATH_DEWEIGHTED
+        return v, time_weights(v, T_gas, mg), TIME_WEIGHTED_PATH_DEWEIGHTED
     v_t, _, ticks = timestep
     v_t = np.asarray(v_t)
     ticks = np.asarray(ticks, dtype=float)
@@ -741,7 +748,7 @@ def ambient_source(v_ion, timestep=None, T_gas=T_GAS, mg=MG):
         raise ValueError("the time stream holds no rows in this window")
     if not np.all(ticks >= 1.0):
         raise ValueError("every time row stands for at least one tick")
-    return v_t, ticks, AMBIENT_PATH_TIME
+    return v_t, ticks, TIME_WEIGHTED_PATH_TIME
 
 
 # ---------------------------------------------------------------------------
@@ -765,15 +772,16 @@ def ambient_source(v_ion, timestep=None, T_gas=T_GAS, mg=MG):
 #   fractional bias of a reported temperature *excess* is exactly this ratio.
 # ---------------------------------------------------------------------------
 
-def T_translational_from_amb(T_amb, m_da, T_gas=T_GAS):
-    """Invert T_amb = (m_g T_tr + m_i T_gas)/(m_i + m_g) for T_tr.
+@deprecated.old_keywords("physics.T_translational_from_cm")
+def T_translational_from_cm(T_cm, m_da, T_gas=T_GAS):
+    """Invert T_cm = (m_g T_tr + m_i T_gas)/(m_i + m_g) for T_tr.
 
-    The ion translational temperature a measured ambient relative-KE
-    temperature implies -- far above it (T_amb = 485 K needs T_tr = 7568 K for
+    The ion translational temperature a measured center-of-mass temperature
+    implies -- far above it (T_cm = 485 K needs T_tr = 7568 K for
     bradykinin), which is why the bias is invisible at Allen's low-E/P
     validation conditions and large at CLOCK-level driving.
     """
-    return ((m_da + MG_DA) * T_amb - m_da * T_gas) / MG_DA
+    return ((m_da + MG_DA) * T_cm - m_da * T_gas) / MG_DA
 
 
 def _ab2(T_tr, m_da, T_gas):
@@ -794,10 +802,10 @@ def pipe_bias_s2_ratio(T_tr, m_da, lam=0.0, T_gas=T_GAS):
 
 
 def pipe_bias_dT(T_tr, m_da, lam=0.0, T_gas=T_GAS):
-    """T_pipe_E - T_amb_E in Kelvin, closed form, for a Maxwellian ion.
+    """T_pipe_E - T_cm in Kelvin, closed form, for a Maxwellian ion.
 
         = (mu/m_i) T_tr (1 - lam) x/3,   x = a^2/(a^2 + b^2)
-        = (mu/m_i)^2 T_tr^2/(3 T_amb)    at lam = 0.
+        = (mu/m_i)^2 T_tr^2/(3 T_cm)    at lam = 0.
 
     Supersedes the measured bias table in task 04 Finding 2, which was a
     least-squares difference and so had the fitter's 0.35-0.53 K stochastic
@@ -808,9 +816,10 @@ def pipe_bias_dT(T_tr, m_da, lam=0.0, T_gas=T_GAS):
     return (MG_DA / (m_da + MG_DA)) * T_tr * (1.0 - lam) * (a2 / (a2 + b2)) / 3.0
 
 
-def pipe_bias_dT_from_amb(T_amb, m_da, lam=0.0, T_gas=T_GAS):
-    """`pipe_bias_dT` entered from the measurable ambient temperature."""
-    return pipe_bias_dT(T_translational_from_amb(T_amb, m_da, T_gas), m_da,
+@deprecated.old_keywords("physics.pipe_bias_dT_from_cm")
+def pipe_bias_dT_from_cm(T_cm, m_da, lam=0.0, T_gas=T_GAS):
+    """`pipe_bias_dT` entered from the measurable center-of-mass temperature."""
+    return pipe_bias_dT(T_translational_from_cm(T_cm, m_da, T_gas), m_da,
                         lam, T_gas)
 
 
@@ -841,7 +850,7 @@ def shape_R(s, w=None):
 def T_mean_energy(s, w=None, mu=None, dof=3.0):
     """mu <s^2>_w / (dof k_B) -- the mean-relative-energy temperature.
 
-    dof = 3 for an unweighted (ambient or pipeline) sample. For a
+    dof = 3 for an unweighted (time-weighted or pipeline) sample. For a
     collision-weighted sample use dof = 3 + x with x the hard-sphere fraction
     of the rate (task 04); that self-consistent solve lives in the task 04
     exploration because it needs a cross-section model.
@@ -850,7 +859,7 @@ def T_mean_energy(s, w=None, mu=None, dof=3.0):
 
 
 # ---------------------------------------------------------------------------
-# The current method: least-squares Boltzmann fit of f(s).
+# The relative-speed method: a least-squares Boltzmann fit of f(s).
 #
 # Transcribed from `src/iontemperature.py:relative_speed_distribution` in
 # bushgroup/translational-temperature at commit 6b51d4c -- the grid
@@ -881,7 +890,7 @@ def T_mean_energy(s, w=None, mu=None, dof=3.0):
 # ---------------------------------------------------------------------------
 
 class _SpeedDistribution:
-    """The fitted relative-speed distribution `lsq_baseline` returns.
+    """The fitted relative-speed distribution `relative_speed_fit` returns.
 
     Exposes exactly the four members lab code touches on the object the
     published class used to return -- `v_centers`, `density`, `residual(T)`
@@ -912,7 +921,7 @@ class _SpeedDistribution:
         return self.boltzmann_speeds(T) - self.density
 
 
-def lsq_grid(high=2000.0, low=0.0, step=20.0):
+def relative_speed_grid(high=2000.0, low=0.0, step=20.0):
     """(edges, centers) of the current method's speed grid.
 
     `np.arange` excludes the stop, so `high=2000` gives edges 0..1980 and 99
@@ -923,9 +932,10 @@ def lsq_grid(high=2000.0, low=0.0, step=20.0):
     return edges, 0.5 * (edges[:-1] + edges[1:])
 
 
-def lsq_baseline(v_ion, m_da, T_gas=T_GAS, high=2000.0, T0=None,
-                 seed=MASTER_SEED, rng=None, v_gas=None):
-    """(T_star, misfit, dist) for the current least-squares Boltzmann method.
+def relative_speed_fit(v_ion, m_da, T_gas=T_GAS, high=2000.0, T0=None,
+                       seed=MASTER_SEED, rng=None, v_gas=None):
+    """(T_rs, misfit, dist) of the relative-speed method: a least-squares
+    Boltzmann fit of the relative-speed distribution.
 
     misfit is ||residual|| / ||density||, the relative fit residual used as
     task 08's metric (i) numerator. `dist` carries `v_centers`, `density`,
@@ -936,7 +946,7 @@ def lsq_baseline(v_ion, m_da, T_gas=T_GAS, high=2000.0, T0=None,
     partner, so the relative-speed histogram -- and the temperature fitted to
     it -- is a single realisation. Measured run-to-run sd 0.35 K (GRGDS2+) to
     0.53 K (UBQ 5Vguard), range up to 1.4 K, with misfit sd ~7e-4. The
-    archived T_lsq values are therefore each a single draw, and any estimator
+    archived T_rs values are therefore each a single draw, and any estimator
     comparison at the ~1 K level must treat this as a noise floor (relevant to
     task 08 metric (i)).
 
@@ -948,7 +958,7 @@ def lsq_baseline(v_ion, m_da, T_gas=T_GAS, high=2000.0, T0=None,
     * `rng` takes a Generator, overriding `seed`.
     * `v_gas` takes the drawn gas velocities themselves, shape `v_ion.shape`.
       This is what makes **common random numbers** possible here: hand the
-      same `rng.gas_draw(...)` array to `lsq_baseline` and to the estimators
+      same `rng.gas_draw(...)` array to `relative_speed_fit` and to the estimators
       it is differenced against, and the difference stops being swamped by
       independent sampling noise (`rng.py` requirement 2). The published class
       drew internally and could not be handed a pool, so the baseline was the
@@ -956,7 +966,7 @@ def lsq_baseline(v_ion, m_da, T_gas=T_GAS, high=2000.0, T0=None,
     """
     mi = m_da * DA
     mu = mi * MG / (mi + MG)
-    edges, centers = lsq_grid(high)
+    edges, centers = relative_speed_grid(high)
     if v_gas is None:
         if rng is None:
             rng = (_stream("lsq-gas", seed=seed) if seed is not None
@@ -989,3 +999,8 @@ def fit_maxwell(density, v_cent, mu, T0=400.0, kernel=None):
     T = abs(float(leastsq(lambda p: fam(abs(p[0])) - density, [T0])[0][0]))
     r = fam(T) - density
     return T, float(np.linalg.norm(r) / np.linalg.norm(density))
+
+
+def __getattr__(name):
+    """The renamed names' deprecated aliases (`pyrometer.deprecated`)."""
+    return deprecated.module_attribute(__name__, name)

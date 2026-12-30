@@ -3,7 +3,7 @@
 Deliberately small: this module holds only what is (a) already duplicated
 across explorations, or (b) must not be allowed to drift between them --
 physical constants, the dataset registry, trajectory ingestion, the heat
-capacity, the least-squares baseline, the shape metrics, and the
+capacity, the relative-speed fit, the shape metrics, and the
 pairing/recoil convention guard.
 
 Everything else lives as plain per-task scripts in the private lab repo

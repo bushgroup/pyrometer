@@ -10,7 +10,7 @@ Drives the IonSPA/IICT per-collision internal-energy update
 (`external/GetIonSPA/release/ionspa/spa_heat.py` `steptime()`, collision branch,
 `c=1` head-on) with *exogenous* per-collision ion velocity vectors resampled
 from a recorded event pool, paired with a fresh Maxwell-Boltzmann gas vector at
-`T_GAS` -- exactly how `pyrometer.physics.lsq_baseline` / the Bush pipeline's
+`T_GAS` -- exactly how `pyrometer.physics.relative_speed_fit` / the Bush pipeline's
 `generate_density()` builds `f(s)`. This is the `IONSPA_PLAIN_MB` convention in
 `pyrometer.physics`: its `recoil_correct()` is calibrated to the exogenous-velocity
 bias this stepper introduces, and must be applied to any temperature computed
@@ -20,6 +20,8 @@ from its output (see the lab note exogenous-velocity-recoil-bias).
 import numpy as np
 
 from . import DA, KB, MG, MG_DA, T_GAS
+from . import deprecated
+from .deprecated import TierRecord
 from .physics import pseudoatom_mass_n2
 
 
@@ -49,12 +51,12 @@ def simulate(v_ion, mi_kg, hc, rng, n_ens=10000, n_steps=20000, T0=T_GAS,
 
     `weights` (lab record, task 108): per-row sampling weights. Given, each
     step draws rows with probability proportional to them (inverse CDF)
-    instead of uniformly -- pass `physics.ambient_weights(v_ion)` to drive
-    from the ambient distribution of a *recorded* pool directly, which is
-    `physics.ambient_pool` followed by a uniform draw without the resample's
+    instead of uniformly -- pass `physics.time_weights(v_ion)` to drive
+    from the time-weighted distribution of a *recorded* pool directly, which is
+    `physics.time_weighted_pool` followed by a uniform draw without the resample's
     own noise; or pass a flight's time stream as `v_ion` with its `ticks` as
     `weights`, and the driver is the time average read directly
-    (`physics.ambient_source` hands back the pair for either path; lab
+    (`physics.time_weighted_source` hands back the pair for either path; lab
     record, task 138). `trace_moments=True` appends a fifth return value, the
     ensemble sums `{"s1": sum u, "s2": sum u^2, "n": n_ens}` at every
     recorded step, which is what lets shards' traces merge exactly
@@ -130,7 +132,7 @@ class _Weighted:
 
     `m_b` is block `b`'s multiplicity: 1 for every block of a plain weighted
     draw, or its count in one contiguous-block bootstrap resample -- the
-    ambient distribution of the resampled recording, exactly, without
+    time-weighted distribution of the resampled recording, exactly, without
     materialising the resample. The row alias tables (`_alias_tables`) and
     the block boundaries are shared by every shard; a shard owns only an
     alias table over its `n_blocks` block masses. A draw is two uniforms:
@@ -278,21 +280,21 @@ def steady_state_report(u, hc, m_da, mg_da=MG_DA):
 #
 # `recorded_pool_report` is the reported estimator on a *recorded* pool. Each
 # shard drives its own contiguous-block bootstrap resample of the recording
-# (`rng.block_multiplicity`, never i.i.d. rows) from that resample's ambient
+# (`rng.block_multiplicity`, never i.i.d. rows) from that resample's time-weighted
 # distribution (`_Weighted`), so the shard-to-shard spread carries the finite-recording
 # noise as well as the Monte Carlo noise, and `combined_error` splits them.
 # ---------------------------------------------------------------------------
 
 #: Contiguous blocks per bootstrap resample -- the count `sc.diagnose_condition`
-#: uses for the `T_amb_E` sd, so the two error bars of one row are commensurable.
+#: uses for the `T_cm` sd, so the two error bars of one row are commensurable.
 N_BLOCKS = 50
 
 # The between-recording calibration (lab record, task 109). A block bootstrap
 # sees only the variance a recording's own blocks carry, and a single ion's
-# ambient <v^2> keeps correlated power out to hundreds of microseconds (the
+# time-weighted <v^2> keeps correlated power out to hundreds of microseconds (the
 # ion's energy switching between its guard-lateral and board-normal motions),
 # so independent recordings of one condition scatter more than it says. With
-# S(L) the variance per microsecond of the ambient <v^2> series at batch
+# S(L) the variance per microsecond of the time-weighted <v^2> series at batch
 # length L, a length-W recording bootstrapped over n_b equal blocks is short
 # by
 #
@@ -527,12 +529,12 @@ def combined_error(u_shards, hc, m_da, mg_da=MG_DA, span_us=None,
 
 def _recorded_spec(v_ion, n_blocks, mg, T_gas, ticks=None):
     """A pool's row-sampler spec, bootstrapped over `n_blocks` contiguous
-    blocks (or not at all, `n_blocks=None`): a recorded pool's ambient
+    blocks (or not at all, `n_blocks=None`): a recorded pool's time-weighted
     weights, or, given `ticks`, a time stream's own row weights (lab record,
     task 138) -- on a time stream the blocks are blocks of time."""
     from . import physics
     if ticks is None:
-        w = physics.ambient_weights(v_ion, T_gas, mg)
+        w = physics.time_weights(v_ion, T_gas, mg)
     else:
         w = np.asarray(ticks, dtype=float)
         if w.shape != (v_ion.shape[0],) or not np.all(w >= 1.0):
@@ -610,30 +612,30 @@ def recorded_pool_shards(v_ion, hc, label, *, n_ens=10000, n_steps=16000,
         T_gas=T_gas, T0=T0, ticks=[ticks])[0]
 
 
+@deprecated.old_keywords("mc.recorded_pool_record")
 def recorded_pool_record(u_shards, hc, m_da, *, label=None, case=None,
                          tier="auto", resolved=None, n_steps=None,
                          n_blocks=N_BLOCKS, span_us=None, mg_da=MG_DA,
-                         T_gas=T_GAS, ambient_path=None):
+                         T_gas=T_GAS, time_weighted_path=None):
     """`tiered_report` on the pooled shards, with `combined_error` attached
     (between-recording when `span_us` is given, see `recorded_pool_report`).
-    `ambient_path` names the stream the shards drove from
-    (`physics.AMBIENT_PATH_TIME` / `AMBIENT_PATH_DEWEIGHTED`); it defaults
+    `time_weighted_path` names the stream the shards drove from
+    (`physics.TIME_WEIGHTED_PATH_TIME` / `TIME_WEIGHTED_PATH_DEWEIGHTED`); it defaults
     to the de-weighted collision stream, the only path before task 138."""
     from . import physics
     u = np.concatenate(u_shards)
     rec = tiered_report(u, hc, m_da, case=case, tier=tier, mg_da=mg_da,
                         T_gas=T_gas, resolved=resolved)
-    rec["ambient_path"] = (physics.AMBIENT_PATH_DEWEIGHTED
-                          if ambient_path is None else ambient_path)
+    rec["time_weighted_path"] = (physics.TIME_WEIGHTED_PATH_DEWEIGHTED
+                                 if time_weighted_path is None
+                                 else time_weighted_path)
     err = combined_error(u_shards, hc, m_da, mg_da, span_us=span_us,
                          n_blocks=n_blocks)
-    scale = 1.0 / (1.0 + rec["correction_f"]) if rec["tier"] >= 3 else 1.0
-    rec["T_u_sd_tier2"] = err["sd_K"]
-    rec["T_u_ci95_tier2"] = err["ci95_K"]
-    rec["T_u_sd"] = err["sd_K"] * scale
-    rec["T_u_ci95"] = err["ci95_K"] * scale
-    rec["T_u_sd_within"] = err["sd_within_K"] * scale
-    rec["T_u_ci95_within"] = err["ci95_within_K"] * scale
+    rec["T_u_sd"] = err["sd_K"]
+    rec["T_u_ci95"] = err["ci95_K"]
+    rec["T_u_sd_within"] = err["sd_within_K"]
+    rec["T_u_ci95_within"] = err["ci95_within_K"]
+    _scale_errors(rec)
     rec["error_kind"] = err["kind"]
     rec["error"] = err
     rec["error_settings"] = {
@@ -657,7 +659,7 @@ def recorded_pool_report(v_ion, m_da, hc, label, *, n_ens=10000,
     what preserves its autocorrelation. Shard `k` draws its block
     multiplicities and then its members from
     `rng.stream(shard.shard_label(label, k))`, and drives
-    `shard.sizes(n_ens, n_shards)[k]` members from that resample's ambient
+    `shard.sizes(n_ens, n_shards)[k]` members from that resample's time-weighted
     distribution. The reported `T_u` is the pooled (all-shard) ensemble's,
     stamped through `tiered_report`; `combined_error` supplies the error bar.
     Pass `n_blocks=None` to drive every shard from the original pool
@@ -666,11 +668,11 @@ def recorded_pool_report(v_ion, m_da, hc, label, *, n_ens=10000,
     **Or the flight's time stream** (lab record, task 138): pass the time
     stream's velocities as `v_ion` and its `ticks` as `ticks`, and every
     shard drives from the time average directly -- rows drawn in proportion
-    to their `ticks`, no `physics.ambient_weights` -- with the bootstrap's
-    contiguous blocks now blocks of time. The record's `ambient_path` says
-    which stream drove it (`physics.AMBIENT_PATHS` has the sentence a reader
+    to their `ticks`, no `physics.time_weights` -- with the bootstrap's
+    contiguous blocks now blocks of time. The record's `time_weighted_path` says
+    which stream drove it (`physics.TIME_WEIGHTED_PATHS` has the sentence a reader
     needs); the two paths give the same `T_u` to the paired scatter of the
-    recording itself (`T_u` follows its ambient pool 1.08 : 1, task 134).
+    recording itself (`T_u` follows its time-weighted pool 1.08 : 1, task 134).
 
     Keys added to `tiered_report`'s record:
 
@@ -685,12 +687,12 @@ def recorded_pool_report(v_ion, m_da, hc, label, *, n_ens=10000,
     Keys added to `tiered_report`'s record:
 
     * `T_u_sd` / `T_u_ci95` -- the combined statistical sd and 95 %
-      half-width of the reported `T_u` (at tier 3 scaled by `1/(1 + f)`,
-      exactly as the correction scales the excess); `T_u_sd_tier2` /
-      `T_u_ci95_tier2` the same for `T_u_tier2`; `error_kind` --
+      half-width of `T_u`; at tier 3 also `T_u_f_sd` / `T_u_f_ci95`, the
+      same scaled by `1/(1 + f)`, as the residual scales the excess
+      temperature; `error_kind` --
       `"between-recording"` or `"within-recording"`;
     * `T_u_sd_within` / `T_u_ci95_within` -- the uncalibrated
-      within-recording error, the same scale;
+      within-recording error of `T_u`;
     * `error` -- `combined_error`'s full split (`sd_rec_K`, `sd_mc_K`,
       `between_factor`, `between_extrapolated`, ..., on the tier-2 scale),
       and `error_settings`.
@@ -712,16 +714,17 @@ def recorded_pool_report(v_ion, m_da, hc, label, *, n_ens=10000,
         u_shards, hc, m_da, label=label, case=case, tier=tier,
         resolved=resolved, n_steps=n_steps, n_blocks=n_blocks,
         span_us=span_us, mg_da=mg_da, T_gas=T_gas,
-        ambient_path=(physics.AMBIENT_PATH_DEWEIGHTED if ticks is None
-                      else physics.AMBIENT_PATH_TIME))
+        time_weighted_path=(physics.TIME_WEIGHTED_PATH_DEWEIGHTED
+                            if ticks is None
+                            else physics.TIME_WEIGHTED_PATH_TIME))
 
 
 # ---------------------------------------------------------------------------
 # The tiered reporting pathway.
 #
-# `steady_state_report` above returns a tier-2 temperature: ambient-driven
-# exogenous MC plus the recoil correction. Which further corrections a
-# reported number carries is declared in `physics.CORRECTION_TIERS`, and the
+# `steady_state_report` above returns a tier-2 temperature: the exogenous MC
+# driven from the time-weighted pool, plus the recoil correction. Which further
+# corrections a reported number carries is declared in `physics.CORRECTION_TIERS`, and the
 # per-condition measurements that reach tier 3 live in `pyrometer.sc`. These
 # wrappers apply that ladder and stamp the result, so the tier of a reported
 # temperature travels with it instead of living in prose.
@@ -833,7 +836,7 @@ def resolve_tier(cases, tier="auto"):
             raise ValueError(
                 "tier {} ({}) is a pool-level tier; an internal temperature "
                 "is a tier-2 quantity by construction (it is the exogenous MC "
-                "plus the recoil correction). Report T_amb_E at tier 1."
+                "plus the recoil correction). Report T_cm at tier 1."
                 .format(t.level, t.name))
         if t.level > reachable:
             short = {c: d["reason"] for c, d in per_case.items()
@@ -860,15 +863,33 @@ def resolve_tier(cases, tier="auto"):
             "diagnostics_warnings": diagnostics_warnings}
 
 
+def _scale_errors(rec):
+    """Fill `T_u_f_sd` / `T_u_f_ci95` from `T_u`'s own pair at tier 3."""
+    if rec["tier"] >= 3:
+        for k in ("sd", "ci95"):
+            v = rec.get("T_u_" + k)
+            rec["T_u_f_" + k] = None if v is None else v / (1.0 + rec["f"])
+
+
 def apply_tier(T_u, case=None, tier="auto", T_u_ci95=None, T_gas=T_GAS,
                resolved=None, mg_da=MG_DA):
     """Report an already-computed tier-2 `T_u` at a declared correction tier.
 
-    Returns a dict carrying the temperature, the tier it is reported at, what
-    that tier does *not* remove, and either the correction applied (tier 3) or
-    the systematic left standing (tier 2). Pass `resolved` (from
-    `resolve_tier`) when reporting one member of a set, so every member is
-    stamped with the set's shared tier. `case` is a store key, `None`, or an
+    Returns a dict (`deprecated.TierRecord`) carrying the temperature, the
+    tier it is reported at, what that tier does *not* remove, and either the
+    correction applied (tier 3) or the systematic left standing (tier 2).
+
+    **`T_u` is the same quantity at every tier**: the exogenous estimate with
+    the recoil correction, the `T_u` handed in. At tier 3 the record also
+    carries the measured residual `f` and the residual-corrected temperature
+    `T_u_f = T_gas + (T_u - T_gas)/(1 + f)`, with `T_u_f_sd` and `T_u_f_ci95`
+    (`T_u`'s own pair over `1 + f`, None where `T_u` has none);
+    `dT_correction_K` is `T_u_f - T_u`. Below tier 3 there is no `f` and no
+    `T_u_f`. `dT_K` is the excess temperature `T_u - T_gas`. (Until lab
+    record, task 255 a tier-3 record's `T_u` was the corrected value.)
+
+    Pass `resolved` (from `resolve_tier`) when reporting one member of a
+    set, so every member is stamped with the set's shared tier. `case` is a store key, `None`, or an
     `sc.Correction` (a sidecar); the record's `case` is always the name.
 
     `domain_warning` (lab record, task 225) is `None` unless a tier-3
@@ -883,23 +904,25 @@ def apply_tier(T_u, case=None, tier="auto", T_u_ci95=None, T_gas=T_GAS,
     level = resolved["level"]
     t = physics.tier(level)
     case, corr = _case_correction(case)
-    excess = float(T_u) - T_gas
+    dT = float(T_u) - T_gas
 
-    rec = {"case": case, "tier": level, "tier_name": t.name,
+    rec = TierRecord({
+           "case": case, "tier": level, "tier_name": t.name,
            "tier_transform": t.transform, "leaves": t.leaves,
            "requested_tier": resolved["requested"],
            "fallback_reason": resolved["fallback_reason"],
-           "T_u_tier2": float(T_u), "T_u_ci95": T_u_ci95,
-           "T_gas": T_gas, "excess_K": excess}
+           "T_u": float(T_u), "T_u_ci95": T_u_ci95,
+           "T_gas": T_gas, "dT_K": dT})
     if level >= 3:
-        rec["T_u"] = float(corr.apply(T_u, T_gas))
-        rec["dT_correction_K"] = rec["T_u"] - float(T_u)
-        rec["correction_f"] = corr.f
+        rec["f"] = corr.f
+        rec["T_u_f"] = float(corr.apply(T_u, T_gas))
+        _scale_errors(rec)
+        rec["dT_correction_K"] = rec["T_u_f"] - float(T_u)
         rec["correction_sig_stat"] = corr.sig_stat
         rec["correction_sig_match"] = corr.sig_match
         rec["correction_sd_K"] = corr.uncertainty_K(T_u, T_gas)
         rec["correction_source"] = corr.source
-        rec["correction_diagnostics"] = dict(corr.diagnostics)
+        rec["correction_diagnostics"] = corr.diagnostics.copy()
         rec["systematic_frac_excess"] = None
         rec["systematic_K"] = None
         gas = next((k for k, g in physics.GASES.items()
@@ -914,13 +937,11 @@ def apply_tier(T_u, case=None, tier="auto", T_u_ci95=None, T_gas=T_GAS,
         rec["domain_warning"] = " | ".join(msgs) if msgs else None
         rec["diagnostics_warning"] = corr.diagnostics_warning
     else:
-        rec["T_u"] = float(T_u)
         rec["dT_correction_K"] = 0.0
-        rec["correction_f"] = None
         rec["systematic_frac_excess"] = sc.BAND
         # what tier 3 would take off, if the pooled band applied here
         rec["systematic_K"] = tuple(
-            -excess * f / (1.0 + f) for f in sc.BAND)
+            -dT * f / (1.0 + f) for f in sc.BAND)
         rec["systematic_note"] = sc.BAND_NOTE
         rec["domain_warning"] = None
         rec["diagnostics_warning"] = None
@@ -931,9 +952,9 @@ def tiered_report(u, hc, m_da, case=None, tier="auto", mg_da=MG_DA,
                   T_gas=T_GAS, resolved=None):
     """`steady_state_report` plus the correction tier, as one stamped dict.
 
-    The width statistics are unchanged by the tier: a tier-3 correction is a
-    multiplicative shift of the mean, so `sig_ratio` and `sigma_T` describe
-    the same ensemble either way.
+    The width statistics are unchanged by the tier: a tier-3 correction
+    scales the excess temperature of the mean, so `sig_ratio` and `sigma_T`
+    describe the same ensemble either way.
     """
     T_u, sig_ratio, sigma_T = steady_state_report(u, hc, m_da, mg_da)
     rec = apply_tier(T_u, case=case, tier=tier, T_gas=T_gas,
@@ -952,6 +973,8 @@ def tiered_report_set(entries, tier="auto", T_gas=T_GAS):
     (optionally `T_u_ci95` and any extra keys, which are carried through).
     Returns `(rows, resolved)`; every row is stamped with the same tier, and
     `resolved` says why that tier and what each condition could have reached.
+    An entry's own `f` and `T_u_f*` are not carried through: a row holds the
+    ones applied here, or none.
     """
     entries = list(entries)
     resolved = resolve_tier([e.get("case") for e in entries], tier)
@@ -961,7 +984,9 @@ def tiered_report_set(entries, tier="auto", T_gas=T_GAS):
                          T_u_ci95=e.get("T_u_ci95"), T_gas=T_gas,
                          resolved=resolved)
         for k, v in e.items():
-            if k not in ("T_u", "case", "T_u_ci95"):
+            if k not in ("T_u", "case", "T_u_ci95", "f", "T_u_f",
+                         "T_u_f_sd", "T_u_f_ci95"):
                 rec.setdefault(k, v)
+        _scale_errors(rec)
         rows.append(rec)
     return rows, resolved

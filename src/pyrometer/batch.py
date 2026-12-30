@@ -12,17 +12,17 @@ The recipe, per file:
 1. Read the file -- a SIMION text export (`.txt`/`.txt.gz`, via
    `traj.read_simion_text`, velocities km/s -> m/s exactly as
    `data.open_trajectory` converts them, nothing written beside the source)
-   or a converted `.parquet` (`data.open_flight`: the collision rows, which
+   or a converted `.parquet` (`data.open_flight`: the collision records, which
    a `row_is: timestep` file is refused as, plus the flight's time stream
    when the file names a companion). Keep only the
    events inside the CLOCK window, half-open `[lo, hi)` in microseconds like every
    `tof_range` in the package. The window is **not universal** -- it is a
    property of the flight programme, and it is a required parameter here for
    that reason. Fewer than `MIN_EVENTS` events in it is an error row.
-2. Reach the ambient pool: the flight's time stream at its `ticks` when
+2. Reach the time-weighted pool: the flight's time stream at its `ticks` when
    the file has one, else the recorded pool re-weighted
-   (`physics.ambient_weights`). Not optional: the recorded pool
-   over-represents fast ions. The row's `ambient_path` says which (lab
+   (`physics.time_weights`). Not optional: the recorded pool
+   over-represents fast ions. The row's `time_weighted_path` says which (lab
    record, task 138).
 3. Drive the IonSPA collision update from it (heat capacity
    `data.HeatCapacity(natoms, "peptide")`), at the worked example's sizes, as
@@ -37,8 +37,8 @@ The recipe, per file:
    `mc.resolve_tier` resolves it to **tier 2** by construction, and the row
    carries the tier-2 systematic rather than a correction.
 5. Read the condition's diagnostics (`sc.diagnose_condition`: the shape
-   statistics on the recorded pool, the ambient readings on the same path as
-   step 2), which also gives `T_amb_E` with its contiguous-block bootstrap
+   statistics on the recorded pool, the time-weighted readings on the same
+   path as step 2), which also gives `T_cm` with its contiguous-block bootstrap
    sd.
 
 The diagnostics gate nothing (lab record, task 230): they are reported, the
@@ -58,7 +58,7 @@ Columns of the CSV, in order (`COLUMNS`):
   sha256            of the input file's bytes
   status            `ok`, or `error`
   error             `ExceptionType: message` on an error row, else empty
-  T_u_K             the reported steady-state internal temperature, K
+  T_u_K             the steady-state internal temperature, K
   T_u_sd_K          its combined statistical sd, K: the finite length of
                       this recording plus the Monte Carlo (`mc.combined_error`),
                       *within-recording* -- not calibrated to the scatter
@@ -79,24 +79,25 @@ Columns of the CSV, in order (`COLUMNS`):
                       refused (lab record, task 225). Always empty here,
                       where every row is N2 at tier 2
   dT_sys_lo_K,      the tier-2 systematic, K: the shift the pooled band
-  dT_sys_hi_K         (`sc.BAND`, a fraction of the excess over T_gas) would
+  dT_sys_hi_K         (`sc.BAND`, a fraction of the excess temperature) would
                       take off if it held at this condition. Both are
                       negative -- `T_u` reads high -- and `T_u_K + dT_sys_*`
                       spans the band. A systematic, not an error bar; empty
                       at tier 3, where a measured correction replaces it
   sigma_T_spread_K  ion-to-ion spread of the internal temperature,
                       sigma_u / C(T). **A spread, not a standard error of
-                      `T_u`**, from the i.i.d. width: the ion's own
-                      time-ordered width is wider (`sc.ORDERED_WIDTHS`)
-  T_amb_E_K         ambient mean-relative-energy temperature, K
-  T_amb_E_sd_K      its contiguous-block bootstrap sd, K
+                      `T_u`**, from the resampled width: the ion's own
+                      chronological width is wider (`sc.CHRONOLOGICAL_WIDTHS`)
+  T_cm_K            center-of-mass temperature (the time-averaged
+                      mean-relative-energy temperature), K
+  T_cm_sd_K         its contiguous-block bootstrap sd, K
   shape_class       `metric.classify` on the recorded pool (boltzmann /
                       coherent / mixture)
   Q_het_longest_window
                     `Q_het` at the longest dwell window (50 us); empty
                       (`nan`) on a window too short for it (below ~150 us)
-  bimodality_ambient
-                    the drive-axis bimodality of the ambient pool
+  bimodality_time_weighted
+                    the drive-axis bimodality of the time-weighted pool
   bimodality_undetermined
                     `yes` on a window shorter than
                       `sc.BIMODALITY_MIN_SPAN_US` (3200 us), else `no`
@@ -105,9 +106,10 @@ Columns of the CSV, in order (`COLUMNS`):
                       longest window above `sc.Q_HET_WARN_MAX` fires
                       `sc.diagnostics_warning`; a warning, not a refusal
   n_events          events inside the CLOCK window
-  ambient_path      which stream the ambient legs read: `time stream` or
+  time_weighted_path
+                    which stream the time-weighted legs read: `time stream` or
                       `de-weighted collision stream`
-                      (`physics.AMBIENT_PATHS` is the sentence that must
+                      (`physics.TIME_WEIGHTED_PATHS` is the sentence that must
                       travel with the number)
   n_time_rows       time-stream rows inside the window (0 without one)
   m_da, natoms,     the shared parameters the row was computed under
@@ -134,6 +136,11 @@ window pools several conditions (an activation sequence fitted whole) gets a
 something in the window is not one steady deterministic drive; an empty one is
 not proof that the window was segmented correctly.
 
+A CSV written before lab record, task 255 (`COLUMNS_V2`) reads with
+`read_csv` under the current names (`V2_RENAMES`); a queue will not append to
+it. A row answers to an old column name with a `DeprecationWarning`
+(`pyrometer.deprecated`).
+
 A CSV written before lab record, task 231 (`COLUMNS_V1`: `licensed`,
 `failing_gates`, `shape_verdict`) still reads with `read_csv`, its retired
 columns as `legacy_licensed` and `legacy_failing_gates`, `shape_verdict` as
@@ -151,6 +158,7 @@ import time
 import numpy as np
 
 from . import DA, ROOT
+from .deprecated import RECORD_KEYS, BatchRow
 
 #: The worked example's Monte Carlo sizes (section 7).
 N_ENS = 10000
@@ -182,20 +190,25 @@ PARAMS = ("m_da", "natoms", "clock_lo_us", "clock_hi_us", "n_ions",
 COLUMNS = (("file", "path", "sha256", "status", "error",
             "T_u_K", "T_u_sd_K", "T_u_ci95_K", "T_u_sd_rec_K", "T_u_sd_mc_K",
             "tier", "tier_name", "domain_warning", "dT_sys_lo_K", "dT_sys_hi_K",
-            "sigma_T_spread_K", "T_amb_E_K", "T_amb_E_sd_K",
-            "shape_class", "Q_het_longest_window", "bimodality_ambient",
+            "sigma_T_spread_K", "T_cm_K", "T_cm_sd_K",
+            "shape_class", "Q_het_longest_window", "bimodality_time_weighted",
             "bimodality_undetermined", "diagnostics_warning", "n_events",
-            "ambient_path", "n_time_rows")
+            "time_weighted_path", "n_time_rows")
            + PARAMS + ("seed_label", "commit", "elapsed_s", "finished_utc"))
 
-#: The columns before lab record, task 231, and how `read_csv` renames the
-#: retired ones (gating nothing; history).
-COLUMNS_V1 = (COLUMNS[:COLUMNS.index("shape_class")]
+#: The columns before lab record, task 255, and how `read_csv` renames them.
+V2_RENAMES = dict(RECORD_KEYS["BatchRow"])
+_OLD = {new: old for old, new in V2_RENAMES.items()}
+COLUMNS_V2 = tuple(_OLD.get(c, c) for c in COLUMNS)
+
+#: The columns before lab record, task 231, and how `read_csv` renames them
+#: (the retired ones gate nothing; history).
+COLUMNS_V1 = (COLUMNS_V2[:COLUMNS_V2.index("shape_class")]
               + ("licensed", "failing_gates", "shape_verdict")
-              + COLUMNS[COLUMNS.index("n_events"):])
-V1_RENAMES = {"licensed": "legacy_licensed",
-              "failing_gates": "legacy_failing_gates",
-              "shape_verdict": "shape_class"}
+              + COLUMNS_V2[COLUMNS_V2.index("n_events"):])
+V1_RENAMES = dict(V2_RENAMES, licensed="legacy_licensed",
+                  failing_gates="legacy_failing_gates",
+                  shape_verdict="shape_class")
 
 from .shard import THREAD_VARS as _THREAD_VARS                  # noqa: E402
 
@@ -232,7 +245,7 @@ def check_params(*, m_da, natoms, clock_lo_us, clock_hi_us, n_ions,
     """Refuse a parameter set before any file is touched."""
     if gas not in GASES:
         raise ValueError(
-            "gas {!r} refused: this queue runs N2 only. The ambient "
+            "gas {!r} refused: this queue runs N2 only. The time-weighted "
             "re-weighting and the MC take a gas mass, but the shape metrics "
             "and the diagnostics have no other branch, so a row on another gas "
             "would report N2 physics as if it were that gas.".format(gas))
@@ -254,7 +267,7 @@ def read_window(path, clock_lo_us, clock_hi_us):
     """(v_ion m/s, tof us) inside `[clock_lo_us, clock_hi_us)`, and the
     file's own condition block (Parquet only, else None).
 
-    Collision rows only: a Parquet file declaring `row_is: timestep` is
+    Collision records only: a Parquet file declaring `row_is: timestep` is
     refused (`traj.StreamMismatch`), which `run_queue` turns into an error
     row. A text export carries no condition block, so it is taken as what
     SIMION's recording writes, one row per collision. `read_flight_window`
@@ -268,7 +281,7 @@ def read_flight_window(path, clock_lo_us, clock_hi_us):
     -> (v_ion, tof, condition, timestep): `timestep` is `(v m/s, tof us,
     ticks)` when a Parquet file names a companion (`data.open_flight`,
     which checks the pair's tie and refuses a broken one), else None -- a
-    text export, or a collision file without one. The recipe's ambient
+    text export, or a collision file without one. The recipe's time-weighted
     legs read the time stream when it is there (lab record, task 138)."""
     from . import data, traj
     if path.endswith(".parquet"):
@@ -318,7 +331,7 @@ def estimate_file(path, *, m_da, natoms, clock_lo_us, clock_hi_us, n_ions=1,
     path = os.path.abspath(path)
     base = os.path.basename(path)
     label = "batch:" + base
-    row = dict(file=base, path=path, sha256=_sha256(path), **params,
+    row = BatchRow(file=base, path=path, sha256=_sha256(path), **params,
                seed_label=label, commit=commit_id or commit())
 
     v_ion, tof, cond, ts = read_flight_window(path, clock_lo_us, clock_hi_us)
@@ -357,13 +370,13 @@ def estimate_file(path, *, m_da, natoms, clock_lo_us, clock_hi_us, n_ions=1,
         dT_sys_lo_K=min(sys_k) if sys_k[0] is not None else None,
         dT_sys_hi_K=max(sys_k) if sys_k[0] is not None else None,
         sigma_T_spread_K=rec["sigma_T"],
-        T_amb_E_K=lic["T_amb_E"], T_amb_E_sd_K=lic["sd_T_amb_E"],
+        T_cm_K=lic["T_cm"], T_cm_sd_K=lic["sd_T_cm"],
         shape_class=dg["shape_class"],
         Q_het_longest_window=dg["Q_het_longest_window"],
-        bimodality_ambient=dg["bimodality_ambient"],
+        bimodality_time_weighted=dg["bimodality_time_weighted"],
         bimodality_undetermined="yes" if dg["bimodality_undetermined"] else "no",
         diagnostics_warning=lic["warning"] or "", n_events=n,
-        ambient_path=rec["ambient_path"],
+        time_weighted_path=rec["time_weighted_path"],
         n_time_rows=0 if ts is None else int(ts[0].shape[0]),
         elapsed_s=time.perf_counter() - t0)
     return row
@@ -388,7 +401,7 @@ def _run_one(job):
         row = estimate_file(path, commit_id=commit_id, **params)
     except Exception as exc:                           # noqa: BLE001
         p = os.path.abspath(path)
-        row = dict(file=os.path.basename(p), path=p, status="error",
+        row = BatchRow(file=os.path.basename(p), path=p, status="error",
                    error="{}: {}".format(type(exc).__name__, exc)
                    .replace("\n", " ").replace("\r", " "),
                    seed_label="batch:" + os.path.basename(p),
@@ -431,8 +444,9 @@ def read_csv(out_csv, current_only=False):
 
     A row cut short by an interrupted write (missing fields, or a status that
     is neither `ok` nor `error`) is ignored. A CSV written before lab record,
-    task 231 (`COLUMNS_V1`) reads with its retired columns renamed
-    (`V1_RENAMES`), unless `current_only`; any other header is refused: the
+    task 255 (`COLUMNS_V2`) or task 231 (`COLUMNS_V1`) reads with its columns
+    renamed (`V2_RENAMES`, `V1_RENAMES`), unless `current_only`; any other
+    header is refused: the
     CSV belongs to another version of this tool. A queue reads with
     `current_only`, so it never appends to an old CSV.
     """
@@ -444,17 +458,18 @@ def read_csv(out_csv, current_only=False):
         if header is None:
             return []
         cols = tuple(header)
-        if cols != COLUMNS and (current_only or cols != COLUMNS_V1):
+        renames = {COLUMNS: {}, COLUMNS_V2: V2_RENAMES,
+                   COLUMNS_V1: V1_RENAMES}.get(cols)
+        if renames is None or (current_only and cols != COLUMNS):
             raise ValueError(
                 "{} has a different column set from this version of the "
                 "queue; write to a new CSV".format(out_csv))
-        names = tuple(V1_RENAMES.get(c, c) for c in cols) \
-            if cols == COLUMNS_V1 else cols
+        names = tuple(renames.get(c, c) for c in cols)
         rows = []
         for vals in rd:
             if len(vals) != len(names):
                 continue
-            row = dict(zip(names, vals))
+            row = BatchRow(zip(names, vals))
             if row["status"] in ("ok", "error"):
                 rows.append(row)
     return rows

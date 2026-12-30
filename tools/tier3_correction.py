@@ -58,7 +58,7 @@ def parse(argv):
     p.add_argument("--timestep", choices=("auto", "on", "off"),
                    default="auto",
                    help="use the file's time-stream companion: auto (if it "
-                        "names one), on (require it), off (collision rows "
+                        "names one), on (require it), off (collision records "
                         "only, as every store entry)")
     p.add_argument("--stream-prefix", default="tier3")
     p.add_argument("--label", help="stream label (default: flight_id or "

@@ -11,7 +11,7 @@ Two requirements drove this, both measured rather than stylistic:
    place cannot shift another place's numbers.
 
 2. **Common random numbers, deliberately.** Task 04 found that differencing
-   two estimators (`dT_coll = T_coll_E - T_amb_E`) resolves ~0.3 K only when
+   two estimators (`dT_coll = T_coll_E - T_cm`) resolves ~0.3 K only when
    both consume a *shared* gas draw; differencing independent estimates loses
    that resolution. `gas_draw()` makes the shared draw an explicit object that
    several estimators can be handed, rather than an accident of a shared

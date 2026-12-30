@@ -65,6 +65,7 @@ import os
 import time
 
 from . import T_GAS, sc
+from .deprecated import Record
 
 #: Optional condition-block fields this module reads (see the docstring).
 DRIVE_AXIS_KEY = "drive_axis"            # "vx" / "vy" / "vz", or 0 / 1 / 2
@@ -80,7 +81,7 @@ T_U_SIZES = {"n_ens": 10000, "n_steps": 16000, "n_shards": None}
 REFUSALS = {
     "plateau_unknown": "the plateau is not a workbench segment of this file "
                        "or not a window (lo, hi) with hi > lo",
-    "plateau_empty": "no collision rows fall inside the plateau",
+    "plateau_empty": "no collision records fall inside the plateau",
     "drive_frequency_unknown": "neither the file (condition block "
                                "drive_omega_rad_s) nor the call gives the "
                                "drive's frequency, so the drive cannot be "
@@ -360,7 +361,7 @@ def measure_trajectory(path, plateau, *, omega_rad_s=None, drive_axis=None,
     `mc.recorded_pool_report` runs on the plateau at `T_U_SIZES` (override
     with `T_u_sizes`), on the time stream when one is used. `timestep`:
     `"auto"` uses the file's companion when it names one, `False` the
-    collision rows only (every store entry's path), `True` requires one.
+    collision records only (every store entry's path), `True` requires one.
 
     Streams: the condition record draws `rng.stream("<prefix>:license:<label>")`
     (the stream name predates task 231 and is kept, so every archived record
@@ -392,6 +393,7 @@ def measure_trajectory(path, plateau, *, omega_rad_s=None, drive_axis=None,
     inp, doc, cpath = inventory(path, plateau, omega_rad_s=omega_rad_s,
                                 drive_axis=drive_axis, gas=gas, T_gas=T_gas,
                                 hc=hc, hc_profile=hc_profile)
+    inp = Record(inp)
     lo, hi = inp["plateau_us"]["value"]
     span = inp["span_us"]["value"]
     m_da = inp["m_da"]["value"]
@@ -436,12 +438,12 @@ def measure_trajectory(path, plateau, *, omega_rad_s=None, drive_axis=None,
     inp["n_ions"] = {"value": n_ions,
                      "from": "data: distinct ion_n in the plateau",
                      "file_says": cond.get("n_ions")}
-    inp["ambient_path"] = {
-        "value": (physics.AMBIENT_PATH_TIME if ts is not None
-                  else physics.AMBIENT_PATH_DEWEIGHTED),
+    inp["time_weighted_path"] = {
+        "value": (physics.TIME_WEIGHTED_PATH_TIME if ts is not None
+                  else physics.TIME_WEIGHTED_PATH_DEWEIGHTED),
         "from": ("the file's companion ({})".format(
             os.path.basename(fl.paths[1])) if ts is not None
-            else "collision rows only" + (" (timestep=False)"
+            else "collision records only" + (" (timestep=False)"
                                           if fl.timestep is not None else
                                           "; the file names no companion"))}
     hc_v = inp["heat_capacity"]["value"]
@@ -458,7 +460,7 @@ def measure_trajectory(path, plateau, *, omega_rad_s=None, drive_axis=None,
             n_steps=tu["n_steps"], n_shards=tu["n_shards"], span_us=span,
             workers=workers, tier=2, mg_da=mg_da, T_gas=Tg,
             ticks=None if ts is None else ts[2])
-        T_u, T_u_ci95 = float(rec["T_u_tier2"]), float(rec["T_u_ci95_tier2"])
+        T_u, T_u_ci95 = float(rec["T_u"]), float(rec["T_u_ci95"])
         inp["T_u"] = {"value": T_u, "ci95": T_u_ci95,
                       "from": "mc.recorded_pool_report on the plateau "
                               "({})".format(rec["error_kind"]),
@@ -492,15 +494,15 @@ def measure_trajectory(path, plateau, *, omega_rad_s=None, drive_axis=None,
     result["diagnostics_warning"] = lic["warning"]
     if verbose:
         print("{}: shape class {}, Q_het(longest dwell window) {:.2g}, "
-              "drive-axis bimodality {:.3f}{} -- T_u {:.2f} K, T_amb_E "
+              "drive-axis bimodality {:.3f}{} -- T_u {:.2f} K, T_cm "
               "{:.2f} +/- {:.2f} K, omega/nu_drag {:.3f} ({})".format(
                   case, dg["shape_class"], dg["Q_het_longest_window"],
-                  dg["bimodality_ambient"],
+                  dg["bimodality_time_weighted"],
                   " (undetermined: pool shorter than {:g} us)".format(
                       sc.BIMODALITY_MIN_SPAN_US)
                   if dg["bimodality_undetermined"] else "",
-                  T_u, lic["T_amb_E"], lic["sd_T_amb_E"],
-                  lic["omega_over_nu_drag"], dg["ambient_path"]), flush=True)
+                  T_u, lic["T_cm"], lic["sd_T_cm"],
+                  lic["omega_over_nu_drag"], dg["time_weighted_path"]), flush=True)
     if dry_run:
         result["wall_s"]["total"] = time.time() - t_start
         if verbose:

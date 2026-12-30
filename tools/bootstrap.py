@@ -32,7 +32,7 @@ EXTERNAL = os.path.join(ROOT, "external")
 # bushgroup/translational-temperature was cloned here too until task 61
 # (2026-08-29) retired the dependency. Kept as provenance rather than deleted:
 # https://github.com/bushgroup/translational-temperature at commit 6b51d4c is
-# the source `physics.lsq_baseline`'s least-squares baseline was transcribed
+# the source the relative-speed fit (`physics.relative_speed_fit`) was transcribed
 # from, and the origin of the two trajectory files now in the lab repo's
 # data-sample/. That repo is public and frozen at that commit, so it is also
 # where anything dropped is re-fetched from.
