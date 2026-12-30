@@ -57,11 +57,11 @@ The CSV holds the same numbers and more, e.g., `T_cm_K`, the temperature of two-
 condition, `f`, ships beside the flight. This command divides it out of the `T_u` above:
 
 ```
-uv run python -c "from pyrometer import mc, sc; f = sc.load_correction('examples/data/bradykinin-2plus-35Vguard.correction.json'); r = mc.apply_tier(717.3, case=f, tier=3); print('T_u_f = {:.1f} K, f = {:.4f}'.format(r['T_u_f'], r['f']))"
+uv run python -c "from pyrometer import mc, sc; f = sc.load_correction('examples/data/bradykinin-2plus-35Vguard.correction.json'); r = mc.apply_tier(717.3, case=f, tier=3, T_u_ci95=14.3); print('T_u_f = {:.1f} +/- {:.1f} K (95 %), f = {:.4f}'.format(r['T_u_f'], r['T_u_f_ci95'], r['f']))"
 ```
 
 ```
-T_u_f = 703.7 K, f = 0.0335
+T_u_f = 703.7 +/- 13.8 K (95 %), f = 0.0335
 ```
 
 `T_u_f` is the residual-corrected temperature, tier 3. The 13.6 K that it removes is slightly more

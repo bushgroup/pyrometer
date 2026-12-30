@@ -4,14 +4,14 @@ pyrometer estimates the internal temperature of an ion that is activated by coll
 from a trajectory of that ion simulated in SIMION. This file tells a coding agent how to help a
 person get that number and report it correctly. The person is usually a mass spectrometrist who
 knows SIMION, has a device and an ion of their own, and has not seen this code. The shipped flights
-are worked examples from one device, so do not carry their settings or values over. The last section
-is for contributors to the code.
+are worked examples from one device, so do not carry their settings or values over to a flight of
+the user. The last section is for contributors to the code.
 
 The [quick start](README.md#quick-start) goes from a clone to a temperature for a shipped example
 in four commands. Run it first in a new clone: if it prints `T_u 717.3 +/- 14.3 K`, the
 installation works.
 
-Before you run anything, find out four things about the flight of the user, because no tool can
+Before you run anything on a flight of the user, find out four things about it, because no tool can
 read them from the numbers in a file:
 
 1. **What is in the file.** One row per collision, with the velocity before the collision? Recorded
@@ -21,7 +21,8 @@ read them from the numbers in a file:
 4. **The time window.** Which part of the flight holds one steady condition, in µs of flight?
 
 If one of these is unknown, ask. Do not guess, because a wrong value yields a normal-looking
-temperature.
+temperature. For the shipped examples the answers are in `examples/README.md` and in the
+`.condition.json` and `.workbench.json` files beside each flight in `examples/data/`.
 
 ## 1. Install
 
@@ -37,7 +38,8 @@ uv run tools/check_public.py
   the first time. Never use the `python` on `PATH`.
 - `tools/bootstrap.py` downloads IonSPA into `external/`. IonSPA has its own license, which allows
   non-profit research use within an institution and no redistribution. Point the user to
-  `external/GetIonSPA/LICENSE`.
+  `external/GetIonSPA/LICENSE`. It also downloads two references for a file format of acquired
+  data, which no temperature needs.
 - `tools/check_public.py` is the self-check. It takes several minutes and is optional for a user.
 
 ## 2. Record
@@ -85,7 +87,8 @@ uv run tools/flight_queue.py examples/data/bradykinin-2plus-35Vguard.txt.gz --ou
   that of the example, so ask the user for the axis of their device. It changes only the drive-axis
   bimodality.
 
-From Python, the same estimate of one flight is:
+From Python, the estimate of one flight is as follows. It reads the Parquet file of section 3. Save
+it as a script in `examples/out/` and run it with `uv run`:
 
 ```python
 from pyrometer import data, mc
@@ -97,8 +100,15 @@ print(rec["T_u"], rec["T_u_ci95"], rec["tier"], rec["systematic_K"])
 ```
 
 Give `recorded_pool_report` the recorded velocities in recorded order. It applies the time weighting
-itself, so do not weight them first. With `span_us`, the error bar covers the scatter between
-independent recordings, which the queue does not include, and is therefore wider.
+itself, so do not weight them first. This is a separate Monte Carlo run under another seed label, so
+its `T_u` differs from that of the queue by a few kelvin (720.5 against 717.3 K for the example).
+Quote the numbers of one run and do not mix two.
+
+The two error bars differ. The interval of the queue is the error within one recording. With
+`span_us`, i.e., the duration of the recording in µs, the interval also covers the scatter between
+independent recordings and is wider (17.3 against 14.3 K for the example). For a paper, take
+the interval with `span_us`, or quote that of the queue and say that it is the error within one
+recording.
 
 For time-resolved temperatures use `pyrometer.timeseries.window_report`. For a notebook that shows
 each step, use `examples/trajectory-walkthrough.ipynb`.
@@ -111,10 +121,18 @@ Quote, in this order:
    (`dT_sys_lo_K` to `dT_sys_hi_K`). The band is stated beside `T_u` and never applied to it.
 2. **`T_u_f`** with `f`, only where `f` was measured for this condition, beside `T_u`.
 3. **`T_cm`**, to compare with two-temperature theory.
-4. **`diagnostics_warning`**, if there is one.
+4. **How the time average was obtained**, once per table: `time_weighted_path` of the record, with
+   the sentence that `pyrometer.physics.TIME_WEIGHTED_PATHS` holds for it.
+5. **`diagnostics_warning`**, if there is one.
 
-For the example, a complete line is: "`T_u` = 717 ± 14 K (95 %, tier 2; reads high by 6 to 13 K),
-`T_cm` = 722 K, no diagnostics warning."
+The example is one of the few flights with a measured `f`: it is in
+`examples/data/bradykinin-2plus-35Vguard.correction.json`, and the
+[quick start](README.md#quick-start) has the command that applies it. A complete line for the
+example is therefore: "`T_u` = 717 ± 14 K (95 %, error within one recording; tier 2, with a stated
+band of 6 to 13 K that is not applied) and `T_u_f` = 704 ± 14 K (tier 3; measured residual
+`f` = 0.0335), `T_cm` = 722 K; time average by weighting the collision records; no diagnostics
+warning; the rotation of nitrogen is not modelled." For a flight without a measured `f`, the same
+line has no `T_u_f`.
 
 `T_rs`, from the relative-speed method, is only for comparison with published values that used that
 method. Print its bias, `T_rs − T_cm`, beside it, and never give it as the temperature of the ion.
