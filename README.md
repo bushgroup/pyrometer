@@ -267,7 +267,7 @@ names what to fetch.
 `T_rs` reproduces the published relative-speed method. Its fit,
 `pyrometer.physics.relative_speed_fit`, is transcribed from
 **[bushgroup/translational-temperature](https://github.com/bushgroup/translational-temperature)**,
-which is public and no longer developed. The comments above the function name the source and state
+which is public and archived. The comments above the function name the source and state
 the two differences from it, i.e., the value of the Boltzmann constant and the source of random
 numbers.
 
