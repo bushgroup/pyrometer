@@ -5,11 +5,11 @@ came from other work, and its terms apply to them.
 
 ## translational-temperature (Apache License 2.0)
 
-`pyrometer.physics.lsq_baseline`, and the speed grid and `boltzmann_speeds` in `pyrometer.metric`,
+`pyrometer.physics.relative_speed_fit`, and the speed grid and `boltzmann_speeds` in `pyrometer.metric`,
 are transcribed from `src/iontemperature.py` in
 [bushgroup/translational-temperature](https://github.com/bushgroup/translational-temperature) at
 commit `6b51d4c`. The changes are the value of the Boltzmann constant and the source of random
-numbers, and the comments above `lsq_baseline` describe them. The license text is in
+numbers, and the comments above `relative_speed_fit` describe them. The license text is in
 [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt).
 
 ## Pseudo-atom mass in nitrogen (CC BY 4.0)

@@ -65,7 +65,7 @@ def main(argv=None):
                          "programme, and one window must hold one condition")
     ap.add_argument("--n-ions", type=int, default=1,
                     help="ions flown per file (default 1); sets the per-ion "
-                         "collision rate the licence uses")
+                         "collision rate the diagnostics use")
     ap.add_argument("--drive-axis", type=int, default=1, choices=(0, 1, 2),
                     help="velocity component the confinement drive acts "
                          "along, 0/1/2 = vx/vy/vz (default 1, the lateral "

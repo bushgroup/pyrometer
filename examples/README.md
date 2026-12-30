@@ -12,7 +12,7 @@ the stored correction of the 2+ file reported at tier 3.
 ```bash
 uv run tools/bootstrap.py          # once, for sections 7-8 and the companion
 uv sync --group dev                # once, to run the notebooks
-uv run jupyter lab examples/trajectory-walkthrough.ipynb
+uv run --with jupyterlab jupyter lab examples/trajectory-walkthrough.ipynb
 ```
 
 Sections 1–6 of the walkthrough run in a bare clone with nothing fetched.

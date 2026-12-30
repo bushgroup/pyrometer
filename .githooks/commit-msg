@@ -6,7 +6,7 @@
 # with NO email address. It replaces the default
 # `Co-Authored-By: <name> <noreply@anthropic.com>`.
 #
-# Why a hook and not just a line in CLAUDE.md: the old form is baked into the
+# Why a hook and not just a line in AGENTS.md: the old form is baked into the
 # tooling that writes most of this repo's commits, so a convention recorded
 # only in prose drifts back the first time someone works from habit. The hook
 # rewrites rather than rejects, so that habit costs nobody a retry.
@@ -14,7 +14,7 @@
 # Idempotent -- a message already in the correct form passes through unchanged.
 #
 # Requires `git config core.hooksPath .githooks`, which is per-clone and not
-# tracked. A fresh clone must run it once; see CLAUDE.md.
+# tracked. A fresh clone must run it once; see AGENTS.md.
 
 msg="$1"
 tmp="$msg.trailer-tmp"
