@@ -1,0 +1,193 @@
+# Helping someone use pyrometer
+
+pyrometer estimates the internal temperature of an ion that is activated by collisions with a gas,
+from a trajectory of that ion simulated in SIMION. This file tells a coding agent how to help a
+person get that number and report it correctly. The person is usually a mass spectrometrist who
+knows SIMION and has not seen this code. The last section is for contributors to the code.
+
+The [quick start](README.md#quick-start) goes from a clone to a temperature for a shipped example
+in four commands. Run it first in a new clone: if it prints `T_u 717.3 +/- 14.3 K`, the
+installation works.
+
+Before you run anything, find out four things about the flight of the user, because no tool can
+read them from the numbers in a file:
+
+1. **What is in the file.** One row per collision, with the velocity before the collision? Recorded
+   with `examples/simion/pyrometer_hs1.lua`, or in another way?
+2. **The ion.** Its mass in Da and its number of atoms.
+3. **The gas.** The batch queue takes nitrogen at 298 K and nothing else.
+4. **The time window.** Which part of the flight holds one steady condition, in µs of flight?
+
+If one of these is unknown, ask. Do not guess, because a wrong value yields a normal-looking
+temperature.
+
+## 1. Install
+
+The user needs [git](https://git-scm.com/) and
+[uv](https://docs.astral.sh/uv/getting-started/installation/). In the clone:
+
+```
+uv run tools/bootstrap.py
+uv run tools/check_public.py
+```
+
+- Run every script as `uv run <path/to/script.py>`. It installs the pinned Python and packages
+  the first time. Never use the `python` on `PATH`.
+- `tools/bootstrap.py` downloads IonSPA into `external/`. IonSPA has its own license, which allows
+  non-profit research use within an institution and no redistribution. Point the user to
+  `external/GetIonSPA/LICENSE`.
+- `tools/check_public.py` is the self-check. It takes several minutes and is optional for a user.
+
+## 2. Record
+
+SIMION must write one row per collision, with the velocity of the ion **before** that collision.
+A recording made by SIMION itself holds the velocity after it, and a temperature from such a file
+reads too low. The program `examples/simion/pyrometer_hs1.lua` writes the right rows, and a second file with
+the velocity at equal intervals of flight time.
+[docs/simion-recording-guide.md](docs/simion-recording-guide.md) gives the settings, the pitfalls,
+and the checks. Follow it in order, and do not write a recording program of your own.
+
+A flight should hold one ion and one condition. For its length, see
+[how long to fly](docs/simion-recording-guide.md#how-long-to-fly).
+
+## 3. Convert
+
+Conversion is optional for the batch queue, which also reads SIMION text exports. Convert to keep a
+flight with its record, to use the time stream of a flight, or to measure a residual at tier 3.
+
+```
+uv run tools/simion_to_parquet.py examples/data/bradykinin-2plus-35Vguard.txt.gz --out-dir examples/out --condition "@examples/data/bradykinin-2plus-35Vguard.condition.json" --workbench "@examples/data/bradykinin-2plus-35Vguard.workbench.json"
+```
+
+- The two JSON files say what the ion, the instrument, and the axes were. Help the user to write
+  them from the shipped pair, and ask for each value that you do not know.
+- Quote each argument that begins with `@`, because PowerShell reads a bare `@` as its own syntax.
+- [docs/trajectory-format.md](docs/trajectory-format.md) describes the file.
+
+## 4. Run
+
+For one file or a folder of files, use the queue:
+
+```
+uv run tools/flight_queue.py examples/data/bradykinin-2plus-35Vguard.txt.gz --out examples/out/quickstart.csv --m-da 1060 --natoms 150 --clock-us 0 436
+```
+
+- It takes about one minute per file and runs one file per core. The same command again skips the
+  finished files and retries those that failed.
+- It exits with 0 when every row is `ok`, with 1 when a file failed or none matched, and with 2 when
+  the parameters or paths were refused.
+- Read the CSV and not only the printed line.
+  [docs/batch-columns.md](docs/batch-columns.md) describes every column.
+- `--drive-axis` is the velocity component along which the confinement drive acts. It changes only
+  the drive-axis bimodality.
+
+From Python, the same estimate of one flight is:
+
+```python
+from pyrometer import data, mc
+
+v_ion, tof, ion_n = data.open_trajectory("examples/out/bradykinin-2plus-35Vguard.parquet")
+hc = data.HeatCapacity(150, "peptide")
+rec = mc.recorded_pool_report(v_ion, 1060.0, hc, "my-flight", span_us=436.0)
+print(rec["T_u"], rec["T_u_ci95"], rec["tier"], rec["systematic_K"])
+```
+
+Give `recorded_pool_report` the recorded velocities in recorded order. It applies the time weighting
+itself, so do not weight them first. With `span_us`, the error bar covers the scatter between
+independent recordings, which the queue does not include, and is therefore wider.
+
+For time-resolved temperatures use `pyrometer.timeseries.window_report`. For a notebook that shows
+each step, use `examples/trajectory-walkthrough.ipynb`.
+
+## 5. Report
+
+Quote, in this order:
+
+1. **`T_u`** with its 95 % interval, its correction tier, and the systematic band of tier 2
+   (`dT_sys_lo_K` to `dT_sys_hi_K`). The band is stated beside `T_u` and never applied to it.
+2. **`T_u_f`** with `f`, only where `f` was measured for this condition, beside `T_u`.
+3. **`T_cm`**, to compare with two-temperature theory.
+4. **`diagnostics_warning`**, if there is one.
+
+For the example, a complete line is: "`T_u` = 717 ± 14 K (95 %, tier 2; reads high by 6 to 13 K),
+`T_cm` = 722 K, no diagnostics warning."
+
+`T_rs`, from the relative-speed method, is only for comparison with published values that used that
+method. Print its bias, `T_rs − T_cm`, beside it, and never give it as the temperature of the ion.
+`sigma_T_spread_K` is the spread from ion to ion and is not the uncertainty of `T_u`.
+
+[docs/reporting-guide.md](docs/reporting-guide.md) has the full order and a worked example, and
+[docs/reported-quantities.md](docs/reported-quantities.md) defines each number. For what to cite,
+see [the README](README.md#what-to-cite).
+
+## 6. Caveats that travel with a number
+
+- **Tier 2 or tier 3.** `T_u` is the same quantity on every report, i.e., the tier-2 temperature.
+  `T_u_f` exists only where the residual `f` was measured for exactly that ion and condition, in the
+  store of the package (`pyrometer.sc.CORRECTIONS`) or in a `.correction.json` file. Never carry an
+  `f` to another ion or condition: `pyrometer.mc.apply_tier` does not check for this. To measure
+  one, follow [docs/tier3-guide.md](docs/tier3-guide.md). It takes about 40 min of one core for a
+  small peptide.
+- **One tier per table or fit.** One row without a measured `f` puts the whole table at tier 2.
+- **Where it was validated.** Every stored `f` was measured in nitrogen at 298 K, on 2+ bradykinin
+  and 6+ ubiquitin under a coherent radiofrequency drive. Outside that bath a tier-3 record carries a
+  `domain_warning`, which is quoted with the number. Nothing checks the drive: under a DC drift the
+  bias of tier 2 rises to 10 or 11 % of the excess temperature `T_u − T_gas`, several times the
+  stated band.
+- **The rotation of nitrogen is not modelled.** If it takes up energy from the ion, `T_u` in nitrogen
+  reads high by an amount that was not measured. No tier and no band contains it. State it beside a
+  temperature in nitrogen.
+- **The diagnostics warning.** It means that the window may pool several conditions or be gated. The
+  number is kept and the warning is quoted with it. An empty warning does not prove that the window
+  holds one condition, so check the window against the time program of the flight.
+- **The width.** The width ratio reported with `T_u` reads near 1 whether or not the internal energy of the
+  ion is thermal, so never cite it as evidence that it is. The chronological width is the width of
+  the ion ([definition](docs/reported-quantities.md#chronological-width)).
+- **Old names.** Code, CSV files, and notes written before the names changed use, e.g., `T_amb_E`
+  (now `T_cm`), `T_lsq` (`T_rs`), `ambient_*` (`time_weighted_*`), `ordered_*` (`chronological_*`),
+  and `tools/tint_queue.py` (`tools/flight_queue.py`). The old names still work and raise a
+  `DeprecationWarning`. The full table is in `src/pyrometer/deprecated.py`. Write new code with the
+  new names. One change has no alias: `T_u` on an older tier-3 record was the corrected
+  temperature, which is now `T_u_f`.
+
+[docs/glossary.md](docs/glossary.md) defines the words. Use them in what you write for the user.
+
+## For contributors
+
+**Running and checking**
+
+- Run everything with `uv run <path/to/script.py>`, with no flags and no activated environment.
+- Run `uv run tools/check_public.py` after a change to `src/pyrometer/`, `examples/`, or `docs/`. It
+  needs no data and is seeded. For the full check, first run `uv run tools/bootstrap.py`, which
+  enables the checks that need `external/`, and `uv sync --group dev`, which enables the execution
+  of the notebooks.
+- `examples/` ships with the outputs of the notebooks stripped, and `check_public.py` fails on a
+  notebook that has them. After running one, clear its outputs before you commit it. Generated
+  files belong in `examples/out/`, which is ignored.
+
+**Files**
+
+- `external/` is read-only. It is the published code of another group, fetched at a pinned commit.
+  Never copy it into this repository, edit it, or reformat it. `pyrometer.external` is the only
+  module that knows its layout.
+- `docs/` is ignored by git, because it also holds copyrighted papers. Each public document is
+  re-included by name with one line in `.gitignore`, e.g., `!docs/glossary.md`. A document that
+  defines terms uses the heading form that is stated at the top of `docs/glossary.md`.
+  `check_public.py` checks that every `pyrometer.*` name, quoted constant, and link in `docs/`
+  resolves.
+- Line endings are LF in every file (`.gitattributes`). A script that writes a file on Windows must
+  ask for them, e.g., `newline="\n"` in Python.
+- No file over 5 MiB is committed.
+
+**Commits**
+
+- Run `git config core.hooksPath .githooks` once per clone. The `commit-msg` hook puts the trailer
+  in the right form, and the `pre-commit` hook refuses files over 5 MiB.
+- A commit message is a statement of the change that can be understood on its own.
+- Work done with an AI model carries the trailer `Assisted-by: <model name>`, without an email
+  address, and never `Co-Authored-By:`.
+
+**License**
+
+- pyrometer is under the BSD 3-Clause license (`LICENSE`). Code or numbers that are taken from
+  elsewhere get an entry in `THIRD-PARTY-NOTICES.md`, with their source and terms.
